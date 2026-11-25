@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "kedt-api",
-      "runtimeExecutable": "/Users/maro/dev/K_E_DT/backend/.venv/bin/uvicorn",
-      "runtimeArgs": ["kedt.api:app", "--app-dir", "/Users/maro/dev/K_E_DT/backend", "--port", "8000"],
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": ["-ic", "cd /Users/maro/dev/K_E_DT/backend && exec .venv/bin/uvicorn kedt.api:app --port 8000"],
       "port": 8000
     },
     {

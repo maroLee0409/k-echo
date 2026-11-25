@@ -1,6 +1,7 @@
 """FRED·ECOS·SF 연준 로컬 파일 수집 → SQLite observation (추가 전용).
 
 실행: cd backend && python3 -m kedt.ingest   (us_mps*는 pandas·openpyxl 필요, 없으면 그 줄만 실패)
+백그라운드 작업: refresh(con, ids) (출력·예외 없이 시리즈별 결과 dict)
 DB: 환경변수 KEDT_DB, 없으면 <저장소>/data/kedt.sqlite
 """
 import csv
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS observation (
 # ponytail: 키 없는 CSV 엔드포인트. 막히거나(rate limit) ALFRED 빈티지가 필요해지면
 # 공식 api.stlouisfed.org + FRED_API_KEY로 바꾼다.
 FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
+FRED_CYCLE = {"M": (7, ""), "D": (10, "2000-01-01")}  # 코드 'ID[/주기]'의 주기(없으면 M) → (기간 자릿수, 첫 날짜)
 
 # ponytail: 매번 처음부터 ECOS_PAGE행씩 순서대로 전부 다시 받는다(일별 시리즈 하나에 약 7회 요청).
 # 느려지거나 요청 한도에 걸리면 DB의 마지막 기간 이후만 받도록 바꾼다.
@@ -72,15 +74,18 @@ def by_period(pairs):
 
 
 def parse_fred(text, code):
-    """FRED CSV → {'YYYY-MM': 값}. 결측('', '.')은 건너뛴다."""
+    """FRED CSV → 월간 코드('GS2')면 {'YYYY-MM': 값}, 일별 코드('DFF/D')면 2000-01-01부터 {'YYYY-MM-DD': 값}.
+    결측('', '.')은 건너뛴다. 같은 기간이 2번이면(월간 코드에 일별 계열, 일별 코드에 같은 날 2행) 예외."""
+    fid, _, cycle = code.partition("/")
+    n, start = FRED_CYCLE[cycle or "M"]
     rows = list(csv.reader(io.StringIO(text)))
-    if not rows or rows[0] != ["observation_date", code]:
+    if not rows or rows[0] != ["observation_date", fid]:
         raise ValueError("FRED 응답 형식이 예상과 다르다: %r" % (rows[0][:2] if rows else None))
-    return by_period((d[:7], float(v)) for d, v in rows[1:] if v not in ("", "."))
+    return by_period((d[:n], float(v)) for d, v in rows[1:] if v not in ("", ".") and d >= start)
 
 
 def fetch_fred(code):
-    with urllib.request.urlopen(FRED_URL + code, timeout=60) as r:
+    with urllib.request.urlopen(FRED_URL + code.partition("/")[0], timeout=60) as r:
         return parse_fred(r.read().decode("utf-8-sig"), code)
 
 
@@ -162,10 +167,10 @@ def parse_fomc(df, col, start):
     return {p: v for p, v in obs.items() if not math.isnan(v)}
 
 
-def fetch_mps(code):
+def fetch_mps(code, log=None):
     """로컬 파일 MPS_FILE에서 읽는다. 네트워크를 쓰지 않는다. pandas·openpyxl 필요.
     '시트/열' → Year·Month 시트면 {'YYYY-MM': 값}(parse_mps), Date 시트면 {'YYYY-MM-DD': 값}(parse_fomc).
-    '시트/y열~x열' → {마지막 발표 달: 기울기}(parse_kappa, n·R² 출력).
+    '시트/y열~x열' → {마지막 발표 달: 기울기}(parse_kappa, log가 있으면 n·R²를 log로).
 
     갱신: https://www.frbsf.org/research-and-insights/data-and-indicators/monetary-policy-surprises/ 에서
     새 파일을 받아 MPS_FILE 자리의 파일을 바꿔 넣고, series.py의 us_mps·us_mps_kappa·us_mps_fomc 코드에서 시트 이름
@@ -179,39 +184,62 @@ def fetch_mps(code):
         return parse_fomc(df, col, FOMC_FROM) if "Date" in df else parse_mps(df, col)
     y, x = col.split("~")
     obs, n, r2 = parse_kappa(df, y, x, FOMC_FROM)
-    print("%s ~ %s 회귀(%s 이후 발표): n %d  R² %.4f  기울기 %.6f" % (y, x, FOMC_FROM, n, r2, next(iter(obs.values()))))
+    if log:
+        log("%s ~ %s 회귀(%s 이후 발표): n %d  R² %.4f  기울기 %.6f" % (y, x, FOMC_FROM, n, r2, next(iter(obs.values()))))
     return obs
+
+
+NO_KEY = "ECOS_API_KEY 미설정"
+
+
+def refresh(con, ids=None, log=None):
+    """ids(기본: SERIES 전체)를 받아 저장하고 시리즈마다 {"id", "fetched"(받은 관측 수), "new"(새로 넣은 행 수),
+    "last"(받은 최신 기간), "error"(성공이면 None)}를 ids 순서로 돌려준다. 한 시리즈의 실패(키 없음 = NO_KEY,
+    없는 id 포함)는 그 dict의 error에만 남고 예외를 올리지 않는다. error엔 URL·키가 없다. 출력하지 않는다
+    (log를 주면 kappa 회귀 요약만 log로)."""
+    con.execute(SCHEMA)
+    key = os.environ.get("ECOS_API_KEY")
+    vintage = datetime.date.today().isoformat()
+    out = []
+    for sid in SERIES if ids is None else ids:
+        r = {"id": sid, "fetched": 0, "new": 0, "last": None, "error": None}
+        out.append(r)
+        try:
+            source, code, _ = SERIES[sid]
+            if source == "ecos" and not key:
+                r["error"] = NO_KEY
+                continue
+            if source == "fred":
+                obs = fetch_fred(code)
+            elif source == "frbsf":
+                obs = fetch_mps(code, log)
+            else:
+                obs = fetch_ecos(code, key)
+            if not obs:
+                raise ValueError("관측치 0개")
+            r.update(fetched=len(obs), new=store(con, sid, obs, vintage), last=max(obs))
+        except Exception as e:
+            # ECOS 메시지엔 줄바꿈이 있다. KeyError 등은 형식명이 없으면 뜻을 알 수 없다.
+            # fetch_ecos가 URL을 버리지만, 어디서 오든 키는 한 번 더 가린다.
+            msg = "%s: %s" % (type(e).__name__, " ".join(str(e).split()))
+            r["error"] = msg.replace(key, "<ECOS_API_KEY>") if key else msg
+    return out
 
 
 def main():
     path = os.environ.get("KEDT_DB") or os.path.join(ROOT, "data", "kedt.sqlite")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     con = sqlite3.connect(path)
-    con.execute(SCHEMA)
-    key = os.environ.get("ECOS_API_KEY")
-    vintage = datetime.date.today().isoformat()
     ok = True
-    for sid, (source, code, _) in SERIES.items():
-        if source == "ecos" and not key:
-            print("%-12s 건너뜀: ECOS_API_KEY 미설정" % sid)
-            ok = False
-            continue
-        try:
-            if source == "fred":
-                obs = fetch_fred(code)
-            elif source == "frbsf":
-                obs = fetch_mps(code)
-            else:
-                obs = fetch_ecos(code, key)
-            if not obs:
-                raise ValueError("관측치 0개")
-            n = store(con, sid, obs, vintage)
-        except Exception as e:
-            # ECOS 메시지엔 줄바꿈이 있다. KeyError 등은 형식명이 없으면 뜻을 알 수 없다.
-            print("%-12s 실패: %s: %s" % (sid, type(e).__name__, " ".join(str(e).split())))
-            ok = False
-            continue
-        print("%-12s 관측 %5d  신규 %5d  최신 %s" % (sid, len(obs), n, max(obs)))
+    for sid in SERIES:  # 한 시리즈씩: 받는 대로 한 줄 출력
+        r = refresh(con, [sid], print)[0]
+        if r["error"] == NO_KEY:
+            print("%-12s 건너뜀: %s" % (sid, NO_KEY))
+        elif r["error"]:
+            print("%-12s 실패: %s" % (sid, r["error"]))
+        else:
+            print("%-12s 관측 %5d  신규 %5d  최신 %s" % (sid, r["fetched"], r["new"], r["last"]))
+        ok = ok and not r["error"]
     con.close()
     return 0 if ok else 1
 

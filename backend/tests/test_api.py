@@ -3,6 +3,7 @@ urllib로 부른다. localhost 밖 네트워크·실제 DB·실제 아티팩트 
 
 실행: cd backend && .venv/bin/python tests/test_api.py
 """
+import datetime
 import http.client
 import json
 import logging
@@ -25,14 +26,16 @@ import pandas as pd
 import uvicorn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import issues, model  # noqa: E402
+from kedt import issues, llmforecast, model, refresh  # noqa: E402
 from kedt.annotate import NOTE_SCHEMA  # noqa: E402
 from kedt.api import COLLECTING, app  # noqa: E402
-from kedt.ingest import SCHEMA, store  # noqa: E402
+from kedt.ingest import SCHEMA, asof, store  # noqa: E402
 from kedt.model import SPEC, build, dumps, save, simulate  # noqa: E402
 from kedt.series import LABELS, SERIES, UNITS  # noqa: E402
 from test_events import synth_daily  # noqa: E402
 from test_issues import stub  # noqa: E402
+from test_llm import Standin, completion  # noqa: E402  (KEDT_LLM_*를 지운다: 시험마다 llm_env로 켠다)
+from test_llm import env as llm_env  # noqa: E402
 
 
 def no_network(url):
@@ -40,7 +43,11 @@ def no_network(url):
 
 
 issues.fetch = no_network   # POST /api/events/collect는 호출 때 issues.fetch를 찾는다. 시험마다 대역으로 바꾼다
-NO_RUNS = {"latest": None, "by_source": {}}
+os.environ["KEDT_REFRESH_MIN"] = "0"   # 앱 시작 때의 자동 수집을 끈다. test_auto_refresh만 직접 켠다
+AUTO_OFF = {"enabled": False, "interval_min": 0, "last": None, "next": None, "market_last": None}
+NO_RUNS = {"latest": None, "by_source": {}, "auto": AUTO_OFF}
+ANALYSIS_KEYS = ["categories", "countries", "direction", "direction_label", "tone", "korea", "importance", "matched",
+                 "cluster", "cluster_size"]
 SOURCE_KEYS = ["source", "fetched", "new", "decisions", "skipped", "latest", "error"]
 
 TMP = tempfile.mkdtemp(prefix="kedt_api_")
@@ -58,7 +65,8 @@ BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("ecb", "", "Monetary policy decisions", "2026-01-01T00:00:00Z"),                               # decision, since 경계
     ("fedreg", "", "Fiscal Year 2027 Tariff-Rate Quota Allocations", "2025-12-31T23:59:59Z"),     # other
 ]
-EVENT_KEYS = ["id", "source", "category", "kind", "published", "title", "url", "country", "lat", "lon", "status", "note"]
+EVENT_KEYS = ["id", "source", "category", "kind", "published", "title", "url", "country", "lat", "lon", "status", "note",
+              "analysis", "type"]
 FED_ID = issues.event_id("fed", "https://x.org/%d" % EVENTS.index(FED))
 FED_NOTE = {"model": "claude-opus-5-5", "title_ko": "연준, FOMC 성명 발표", "category": "us_mp", "kind": "decision",
             "relevance": 2, "reason": "미국 기준금리 결정은 환율과 금리에 바로 닿는다."}
@@ -172,15 +180,21 @@ def test_meta():
     s = m["series"]
     assert list(s) == list(SERIES)
     assert s["us_ffr"] == {"label": "미국 연방기금금리", "unit": "%", "n_obs": 312, "last_period": "2024-12",
-                           "last_value": 9.5, "vintage": "2025-02-01"}                       # 개정된 최신 값
+                           "last_value": 9.5, "prev_period": "2024-11", "prev_value": RAW["us_ffr"]["2024-11"],
+                           "vintage": "2025-02-01"}                                           # 개정된 최신 값과 그 직전
     assert s["kr_fx"] == {"label": "원·달러 환율", "unit": "원", "n_obs": 300, "last_period": "2024-12",
-                          "last_value": RAW["kr_fx"]["2024-12"], "vintage": "2025-01-01"}
+                          "last_value": RAW["kr_fx"]["2024-12"], "prev_period": "2024-11",
+                          "prev_value": RAW["kr_fx"]["2024-11"], "vintage": "2025-01-01"}
     assert s["kr_base"] == {"label": "한국은행 기준금리", "unit": "%", "n_obs": 0, "last_period": None,
-                            "last_value": None, "vintage": None}                               # DB에 없는 시리즈
+                            "last_value": None, "prev_period": None, "prev_value": None,
+                            "vintage": None}                                                   # DB에 없는 시리즈
+    assert s["us_mps_kappa"]["prev_period"] is None and s["us_mps_kappa"]["prev_value"] is None   # 관측 1개
     assert s["us_mps_kappa"]["n_obs"] == 1 and s["us_mps_kappa"]["last_value"] == 0.08
     fx = RAW["kr_fx_d"]
+    prev = sorted(fx)[-2]
     assert s["kr_fx_d"] == {"label": "원·달러 환율 종가", "unit": "원", "n_obs": len(fx), "last_period": max(fx),
-                            "last_value": fx[max(fx)], "vintage": "2025-01-01"}             # 일별 시리즈
+                            "last_value": fx[max(fx)], "prev_period": prev, "prev_value": fx[prev],
+                            "vintage": "2025-01-01"}                                         # 일별 시리즈
     assert s["us_mps_fomc"]["n_obs"] == len(RAW["us_mps_fomc"]) and len(s["us_mps_fomc"]["last_period"]) == 10
     assert all(s[x]["label"] == LABELS[x] and s[x]["unit"] == UNITS[x] for x in SERIES)
 
@@ -261,12 +275,23 @@ def test_events():
     assert code == 200 and list(r) == ["events", "collected", "labels"], (code, r)
     assert r["collected"] == NO_RUNS                                                   # event_run 테이블 없음
     assert r["labels"] == issues.LABELS and r["labels"]["source"]["fedreg"] == "미 연방관보"
-    assert [e["title"] for e in r["events"]] == [x[2] for x in EVENTS]                 # 최신순, 기본 limit 200
+    assert [e["title"] for e in r["events"]] == [x[2] for x in EVENTS]                 # 최신순, 기본 limit 300
     assert all(list(e) == EVENT_KEYS for e in r["events"])                             # fetched는 빼고 정확히 이 키
+    assert all(list(e["analysis"]) == ANALYSIS_KEYS for e in r["events"])
     url = "https://x.org/%d" % EVENTS.index(ROBOT)
-    assert r["events"][2] == {"id": issues.event_id("fedreg", url), "source": "fedreg", "category": "trade",
-                              "kind": "decision", "published": ROBOT[3], "title": ROBOT[2], "url": url, "country": "US",
-                              "lat": 38.9072, "lon": -77.0369, "status": "auto", "note": None}
+    rid = issues.event_id("fedreg", url)
+    robot = r["events"][2]
+    assert dict(robot, analysis=None) == {
+        "id": rid, "source": "fedreg", "category": "trade", "kind": "decision", "published": ROBOT[3], "title": ROBOT[2],
+        "url": url, "country": "US", "lat": 38.9072, "lon": -77.0369, "status": "auto", "note": None, "analysis": None,
+        "type": "trade"}
+    assert robot["analysis"] == {"categories": [{"id": "trade", "score": 5}], "countries": ["US"], "direction": None,
+                                 "direction_label": None, "tone": None, "korea": 0, "importance": 45,
+                                 "matched": ["Imports"], "cluster": rid, "cluster_size": 1}, robot["analysis"]
+    assert [e["type"] for e in r["events"]] == ["kr_mp", "us_mp", "trade", "eu_mp", "trade"]
+    assert [e["analysis"]["categories"][0]["id"] for e in r["events"]] == ["kr_mp", "us_mp", "trade", "eu_mp", "trade"]
+    assert r["events"][0]["analysis"]["korea"] == 2 and r["events"][0]["country"] == "KR"   # 한국은행 출처
+    assert titles(kind="news") == [] and titles(category="geo") == [] and titles(category="general") == []
     assert r["events"][1]["id"] == FED_ID and r["events"][1]["note"] == FED_NOTE              # LLM 제안(미검토)
     assert r["events"][1]["kind"] == "decision" and [e["note"] for e in r["events"]].count(None) == 4
     assert r["labels"]["status"] == {"auto": "자동 분류", "approved": "승인", "rejected": "기각"}
@@ -293,7 +318,7 @@ def test_events_422():
     for name, bad in (("kind", "decided"), ("kind", ""), ("kind", "Decision"), ("category", "cn_mp"),
                       ("category", "US"), ("category", "us_mp|trade"), ("since", "2026-1-01"), ("since", "20260101"),
                       ("since", "2026-01-01T00:00:00Z"), ("since", "yesterday"), ("since", " 2026-01-01"),
-                      ("limit", 0), ("limit", 501), ("limit", -1), ("limit", "abc"), ("limit", 2.5), ("limit", ""),
+                      ("limit", 0), ("limit", 1001), ("limit", -1), ("limit", "abc"), ("limit", 2.5), ("limit", ""),
                       ("status", "approve"), ("status", ""), ("status", "AUTO"), ("status", "auto|approved")):
         code, r = get("/api/events", **{name: bad})
         assert code == 422 and r["detail"][0]["loc"] == ["query", name], (name, bad, code, r)
@@ -335,7 +360,8 @@ def test_events_no_note_table():
     finally:
         os.environ["KEDT_DB"] = DB
     con = sqlite3.connect(path)
-    assert con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall() == [("event",)]
+    assert con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall() == [("event",),
+                                                                                                  ("event_analysis",)]
     con.close()
 
 
@@ -403,18 +429,26 @@ def test_collect():
         issues.fetch = get_
         code, r = post("/api/events/collect", {})
         assert code == 200 and list(r) == ["ok", "sources"] and r["ok"] is True, (code, r)
-        assert len(calls) == len(issues.SOURCES) + 1                                     # fedreg는 요청 2번
+        assert len(calls) == len(issues.SOURCES) + 4                 # fedreg 요청 2번, gdelt lastupdate 2개 + zip 2개
         assert [x["source"] for x in r["sources"]] == list(issues.SOURCES)
         assert all(list(x) == SOURCE_KEYS for x in r["sources"])
         assert r["sources"][0] == {"source": "fed", "fetched": 2, "new": 2, "decisions": 0, "skipped": 0,
                                    "latest": "2026-11-19T09:00:00Z", "error": None}
-        assert r["sources"][-1] == {"source": "fedreg", "fetched": 6, "new": 3, "decisions": 2, "skipped": 8,
-                                    "latest": "2026-10-28T00:00:00Z", "error": None}
+        assert r["sources"][4] == {"source": "fedreg", "fetched": 6, "new": 3, "decisions": 2, "skipped": 8,
+                                   "latest": "2026-10-28T00:00:00Z", "error": None}
+        assert r["sources"][5] == {"source": "gdelt", "fetched": 5, "new": 5, "decisions": 0, "skipped": 4,
+                                   "latest": "2026-11-25T01:30:00Z", "error": None}   # 영어·번역 흐름, 같은 링크는 한 번
         code, g = get("/api/events", limit=500)
         c = g["collected"]
         assert list(c["by_source"]) == list(issues.SOURCES) and len(set(c["by_source"].values())) == 1, c
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", c["latest"]) and c["latest"] == c["by_source"]["fed"]
-        assert len(g["events"]) == len(EVENTS) + 2 * 4 + 3                                # 출처 4곳 × 2건 + 연방관보 3건
+        assert len(g["events"]) == len(EVENTS) + 2 * 4 + 3 + 5                            # RSS 4곳 × 2건 + 연방관보 3건 + gdelt 5건
+        n = get("/api/events", kind="news")[1]["events"]
+        assert [(e["source"], e["kind"], e["category"], e["type"], e["country"]) for e in n] == [
+            ("gdelt", "news", "us_mp", "us_mp", "US"), ("gdelt", "news", "general", None, "US"),
+            ("gdelt", "news", "fx", None, "JP"), ("gdelt", "news", "markets", None, "KR"),
+            ("gdelt", "news", "markets", None, "KR")], n                                  # 분석이 정한 범주·위치
+        assert all(e["analysis"]["cluster_size"] == 1 for e in n)
         code, r = post("/api/events/collect", {})                                         # 다시: 신규 0, 그래도 확인 시각은 갱신
         assert code == 200 and r["ok"] and [x["new"] for x in r["sources"]] == [0] * len(issues.SOURCES)
         with closing(sqlite3.connect(path)) as con, con:
@@ -473,6 +507,65 @@ def test_collect_415_422_409():
     finally:
         issues.fetch = no_network
         os.environ["KEDT_DB"] = DB
+
+
+def test_auto_refresh():
+    """자동 수집: 이 시험이 직접 켠다(KEDT_REFRESH_MIN=1). 첫 실행은 바로, 상태는 GET /api/events의 collected.auto.
+    수집 엔드포인트가 잠금을 쥐고 있으면 자동 수집은 그 차례를 건너뛰고, 자동 수집이 쥐고 있으면 엔드포인트는 409."""
+    path = copy_db("auto.sqlite")
+    saved = dict(refresh.STATE)
+    os.environ["KEDT_REFRESH_MIN"], os.environ["KEDT_MARKET_REFRESH_MIN"] = "1", "0"
+    get_, calls = stub()
+    issues.fetch = get_
+    stop = None
+    try:
+        stop = refresh.start(COLLECTING)
+        deadline = time.time() + 20
+        while refresh.STATE["last"] is None:
+            assert time.time() < deadline
+            time.sleep(0.02)
+        auto = get("/api/events")[1]["collected"]["auto"]
+        assert auto["enabled"] is True and auto["interval_min"] == 1 and auto["market_last"] is None, auto
+        assert auto["last"] == get("/api/events")[1]["collected"]["latest"]               # 그 실행이 event_run에 남았다
+        assert len(calls) == len(issues.SOURCES) + 4 and len(titles(kind="news")) == 5
+        stop.set()
+        base, started, release = stub()[0], threading.Event(), threading.Event()
+
+        def slow(url):
+            started.set()
+            assert release.wait(20)
+            return base(url)
+        issues.fetch = slow
+        first = []
+        t = threading.Thread(target=lambda: first.append(post("/api/events/collect", {})))
+        t.start()
+        try:
+            assert started.wait(20)
+            assert refresh.tick(COLLECTING, False) is False                                 # 엔드포인트가 수집 중: 건너뜀
+        finally:
+            release.set()
+            t.join(60)
+        assert first[0][0] == 200
+        started.clear()
+        release.clear()
+        t = threading.Thread(target=refresh.tick, args=(COLLECTING, False))
+        t.start()
+        try:
+            assert started.wait(20)
+            assert post("/api/events/collect", {})[0] == 409                                # 자동 수집 중: 409
+        finally:
+            release.set()
+            t.join(60)
+        assert not COLLECTING.locked()
+    finally:
+        if stop:
+            stop.set()
+        refresh.STATE.update(saved)
+        os.environ["KEDT_REFRESH_MIN"] = "0"
+        del os.environ["KEDT_MARKET_REFRESH_MIN"]
+        issues.fetch = no_network
+        os.environ["KEDT_DB"] = DB
+    assert os.path.exists(path)
 
 
 def test_versions():
@@ -551,6 +644,110 @@ def test_db_read_only():
         logging.disable(logging.NOTSET)
         os.environ["KEDT_DB"] = DB
     assert not os.path.exists(missing)
+
+
+LLM_STATUS_KEYS = ["configured", "host", "model", "reachable", "models", "checked", "error", "no_ai_sources"]
+FORECAST_KEYS = ["targets", "horizons", "latest", "history", "score", "runs", "limits"]
+ITEM_KEYS = ["target", "k", "target_date", "point", "lo68", "hi68", "lo90", "hi90", "p_up", "rw", "reason"]
+RUN = "/api/llm/forecast/run"
+
+
+def test_llm_status():
+    with llm_env(None):
+        assert get("/api/llm/status") == (200, {"configured": False, "host": None, "model": None, "reachable": None,
+                                                "models": [], "checked": None, "error": None,
+                                                "no_ai_sources": ["gdelt", "yna"]})
+    s = Standin(models=("test-model", "other"))
+    try:
+        with llm_env(s.base, "test-model", "sk-api-SECRET"):
+            code, r = get("/api/llm/status")
+            assert code == 200 and list(r) == LLM_STATUS_KEYS, r
+            assert (r["configured"], r["host"], r["model"], r["reachable"], r["models"], r["error"]) == (
+                True, "127.0.0.1:%d" % s.port, "test-model", True, ["other", "test-model"], None), r
+            assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", r["checked"]) and "SECRET" not in json.dumps(r)
+            assert get("/api/llm/status")[1] == r and len(s.requests) == 1                     # 1분 캐시
+    finally:
+        s.close()
+
+
+def test_llm_forecasts_empty():
+    code, r = get("/api/llm/forecasts")                                    # 실행 전: llm 테이블이 없다
+    assert code == 200 and list(r) == FORECAST_KEYS, r
+    assert r["targets"] == {t: {"label": LABELS[t], "unit": UNITS[t]} for t in llmforecast.TARGETS}
+    assert r["horizons"] == [1, 5] and r["latest"] is None and r["history"] == [] and r["runs"] == []
+    assert r["score"] == {t: {k: {"n": 0, "rmse": None, "rmse_rw": None, "ratio": None, "cover68": None, "cover90": None,
+                                  "hit": None} for k in ("1", "5")} for t in llmforecast.TARGETS}
+    assert r["limits"] and all(isinstance(x, str) for x in r["limits"])
+
+
+def llm_db(name):
+    """합성 DB 사본에 대상 4개의 오늘(KST) 관측을 더한다: 기준일 = 오늘, 1영업일 목표일은 아직 오지 않았다."""
+    path = copy_db(name)
+    today = datetime.datetime.now(llmforecast.KST).date().isoformat()
+    with closing(sqlite3.connect(path)) as con:
+        for t in llmforecast.TARGETS:
+            obs = asof(con, t)
+            store(con, t, {today: obs[max(obs)]}, today)
+    return path, today
+
+
+def test_llm_run():
+    path, today = llm_db("llm.sqlite")
+    s = Standin()
+    try:
+        with llm_env(None):
+            assert post(RUN, {}, "text/plain")[0] == 415
+            code, r = post(RUN, {})
+            assert code == 503 and "KEDT_LLM_BASE_URL" in r["detail"], (code, r)
+        with llm_env(s.base, "test-model"):
+            for ctype, body in (("text/plain", {}), ("application/x-www-form-urlencoded", b""), (None, {}), ("", {})):
+                code, r = post(RUN, body, ctype)
+                assert code == 415 and "application/json" in r["detail"], (ctype, code, r)
+            for body in ({"x": 1}, [], "go", None, b"", b"{"):
+                code, r = post(RUN, body)
+                assert code == 422 and r["detail"][0]["loc"][0] == "body", (body, code, r)
+            assert s.requests == [] and get(RUN)[0] == 405
+            with closing(sqlite3.connect(path)) as con:
+                assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'llm_run'").fetchone()
+            code, r = post(RUN, {})
+            assert code == 200 and list(r) == ["ok", "run_id", "error"] and r["ok"] is True and r["error"] is None, r
+            (_, path_, _, body), = s.requests
+            assert path_ == "/v1/chat/completions" and body["model"] == "test-model"
+            assert body["response_format"]["json_schema"]["schema"] == llmforecast.ANSWER
+            assert json.loads(body["messages"][1]["content"].split("\n", 1)[1])["origin"] == today
+            assert post(RUN, {}) == (200, {"ok": True, "run_id": r["run_id"], "error": None}) and len(s.requests) == 1
+            code, f = get("/api/llm/forecasts")
+            assert code == 200 and list(f) == FORECAST_KEYS
+            assert list(f["latest"]) == ["run_id", "made_at", "model", "origin", "items"]
+            assert (f["latest"]["run_id"], f["latest"]["model"], f["latest"]["origin"]) == (r["run_id"], "test-model", today)
+            assert [list(x) for x in f["latest"]["items"]] == [ITEM_KEYS] * 8
+            assert [(x["target"], x["k"]) for x in f["latest"]["items"]] == [(t, k) for t in llmforecast.TARGETS for k in (1, 5)]
+            assert all(x["point"] == x["rw"] and x["target_date"] > today for x in f["latest"]["items"])
+            assert len(f["history"]) == 8 and all(x["actual"] is None and x["error"] is None and x["run_id"] == r["run_id"]
+                                                  and x["origin"] == today for x in f["history"])
+            assert [(x["run_id"], x["ok"], x["error"]) for x in f["runs"]] == [(r["run_id"], True, None)]
+            assert f["score"]["kr_fx_d"]["1"]["n"] == 0
+            assert llmforecast.RUNNING.acquire(blocking=False)
+            try:
+                code, x = post(RUN, {})
+                assert code == 409 and "진행 중" in x["detail"], (code, x)
+            finally:
+                llmforecast.RUNNING.release()
+        s.reply = lambda m, p, b: (200, completion({"kr_fx_d": {}}))
+        with llm_env(s.base, "model-b"):
+            code, x = post(RUN, {})                                                          # 검증 실패: 200, ok false
+            assert code == 200 and x["ok"] is False and x["run_id"] and "대상이" in x["error"], x
+        s.reply = lambda m, p, b: (500, b"internal BODY")
+        with llm_env(s.base, "model-b", "sk-SECRET"):
+            code, x = post(RUN, {})                                                          # 서버 오류: 200, ok false
+            assert code == 200 and x["ok"] is False and x["error"] == "127.0.0.1:%d: HTTP 500 Internal Server Error" % s.port
+        runs = get("/api/llm/forecasts")[1]["runs"]
+        assert [y["ok"] for y in runs] == [False, False, True] and runs[0]["error"].endswith("Internal Server Error")
+        assert get("/api/llm/forecasts")[1]["latest"]["run_id"] == r["run_id"]               # 실패는 latest가 아니다
+        assert not llmforecast.RUNNING.locked()
+    finally:
+        s.close()
+        os.environ["KEDT_DB"] = DB
 
 
 def serve():

@@ -1,10 +1,12 @@
 """시리즈 카탈로그: id -> (출처, 코드, 변환). ECOS 코드는 '통계표/주기/항목1[/항목2]'.
+FRED 코드는 'ID[/주기]': 주기가 없으면 월간(기간 'YYYY-MM'), '/D'면 일별(기간 'YYYY-MM-DD', 2000-01-01부터).
 frbsf 코드는 '시트/열'(Year·Month 열이 있는 시트면 월별 값, Date 열이 있는 발표 단위 시트면 발표일별 값)
 또는 '시트/y열~x열'(발표 단위로 y를 상수와 x에 회귀한 기울기 1개).
 
 변환: 'log' = 저장값 → 100·ln, 'level' = 그대로(%).
 us_mps·us_mps_kappa는 패널·VAR 변수가 아니라 us_rate 충격의 식별 도구와 정규화 상수(model.py)다.
-*_d(ECOS 주기 D, 기간 'YYYY-MM-DD')와 us_mps_fomc(발표일 'YYYY-MM-DD')는 일별 사건 연구(events.py)에만 쓴다.
+*_d(일별, 기간 'YYYY-MM-DD')와 us_mps_fomc(발표일 'YYYY-MM-DD')는 월간 모델에 들어가지 않는다:
+일별 사건 연구(events.py, OUTCOMES에 든 것만)와 대시보드 머리글의 최신 일별 값에 쓴다.
 """
 
 SERIES = {
@@ -25,6 +27,9 @@ SERIES = {
     "kr_rate10_d": ("ecos", "817Y002/D/010210000", "level"),
     "kr_kospi_d": ("ecos", "802Y001/D/0001000", "log"),
     "us_mps_fomc": ("frbsf", "FOMC (update 2023)/MPS_ORTH", "level"),
+    "us_ffr_d": ("fred", "DFF/D", "level"),
+    "us_rate_d": ("fred", "DGS2/D", "level"),
+    "kr_base_d": ("ecos", "722Y001/D/0101000", "level"),
 }
 
 # 화면 표시 이름
@@ -46,6 +51,9 @@ LABELS = {
     "kr_rate10_d": "국고채 10년 금리 일별",
     "kr_kospi_d": "KOSPI",
     "us_mps_fomc": "FOMC 서프라이즈(발표별)",
+    "us_ffr_d": "미국 연방기금 실효금리",
+    "us_rate_d": "미국 국채 2년 금리(일별)",
+    "kr_base_d": "한국은행 기준금리(일별)",
 }
 
 # 저장된 원자료 값의 단위(변환 전). us_mps = 금리 선물 변화(%p) 기준 서프라이즈, kappa = 2년물 %p / 서프라이즈 1단위
@@ -67,4 +75,7 @@ UNITS = {
     "kr_rate10_d": "%",
     "kr_kospi_d": "지수",
     "us_mps_fomc": "%p",
+    "us_ffr_d": "%",
+    "us_rate_d": "%",
+    "kr_base_d": "%",
 }

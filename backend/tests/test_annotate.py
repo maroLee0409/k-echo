@@ -14,6 +14,7 @@ import sqlite3
 import sys
 import tempfile
 import types
+from contextlib import closing
 
 import anthropic
 import httpx2
@@ -23,6 +24,8 @@ from anthropic.types.beta import BetaMessage
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kedt import annotate, issues  # noqa: E402
 from kedt.annotate import FIELDS, FORMAT, MODEL, SENT, SYSTEM, check, main, request, run  # noqa: E402
+from test_llm import Standin, completion  # noqa: E402  (OpenAI 호환 서버 대역, KEDT_LLM_*를 지운다)
+from test_llm import env as llm_env  # noqa: E402
 
 URL = "https://secret.example.org/press/"
 
@@ -323,6 +326,108 @@ def test_no_credentials():
         assert f.read() == before
     assert not os.path.exists(os.path.join(tmp, "missing.sqlite"))
     shutil.rmtree(tmp)
+
+
+YNA = ["%016x" % (900 + i) for i in range(4)]
+
+
+def add_yna(con):
+    """AI 이용 금지 출처(연합뉴스)의 이슈 4건, 가장 최신이고 종류도 decision·other·news가 섞였다."""
+    with con:
+        con.executemany("INSERT INTO event (id, source, category, kind, published, title, url, country, lat, lon, fetched)"
+                        " VALUES (?, 'yna', 'kr_econ', ?, '2026-11-30T00:00:00Z', 'YNA title', ?, 'KR', 37.5, 127.0,"
+                        " '2026-11-24T00:00:00Z')", [(i, k, URL + i) for i, k in zip(YNA, ("decision", "other", "news",
+                                                                                          "other"))])
+
+
+def test_no_ai_sources():
+    """연합뉴스(kedt.llm.NO_AI_SOURCES)는 고르지도 보내지도 않는다: 선택 쿼리가 빼고, 보내기 직전에 다시 막는다."""
+    assert "yna" in annotate.llm.NO_AI_SOURCES
+    con = db(3, 3)
+    add_yna(con)
+    con.execute(annotate.NOTE_SCHEMA)
+    assert {e["source"] for e in annotate.pending(con, "all", 100)} == {"fed"}
+    stub = Stub()
+    assert quiet(run, con, stub, "all", 100)[0] == 0
+    assert [len(sent(c)) for c in stub.calls] == [6] and not set(YNA) & {e["id"] for e in sent(stub.calls[0])}
+    assert not set(YNA) & {r[0] for r in notes(con)}
+    batch = [{"id": YNA[0], "source": "yna", "category": "kr_econ", "kind": "other", "title": "YNA title"}]
+    for fn in (request, lambda b: annotate.llm.guard(e["source"] for e in b)):
+        try:
+            fn(batch)
+        except ValueError as e:
+            assert "yna" in str(e)
+        else:
+            raise AssertionError("yna 묶음을 막지 않았다")
+
+
+def notes_reply(bad=False):
+    """OpenAI 호환 대역의 응답: 보낸 이슈마다 노트(bad면 첫 노트의 category가 틀렸다)."""
+    def reply(method, path, body):
+        items = json.loads(body["messages"][1]["content"])
+        out = [{"id": e["id"], "title_ko": "제목 " + e["title"], "category": e["category"], "kind": e["kind"]
+                if e["kind"] in issues.KINDS else "other", "relevance": 1, "reason": "대역 응답이다."} for e in items]
+        if bad:
+            out[0]["category"] = "nope"
+        return 200, completion({"notes": out})
+    return reply
+
+
+def test_openai_backend():
+    tmp = tempfile.mkdtemp(prefix="kedt_annotate_")
+    path = os.path.join(tmp, "k.sqlite")
+    con = db(3, 2, path)
+    add_yna(con)
+    con.close()
+    old = os.environ.get("KEDT_DB")
+    os.environ["KEDT_DB"] = path
+    s = Standin(notes_reply())
+    try:
+        with llm_env(None):
+            with open(path, "rb") as f:
+                before = f.read()
+            assert quiet(main, ["--backend", "openai"]) == (2, [annotate.NO_LLM_CONFIG])      # 설정 없음: 아무것도 안 한다
+            with open(path, "rb") as f:
+                assert f.read() == before
+        with llm_env(s.base, "Qwen/Qwen3-32B", "sk-ann-SECRET"):
+            code, lines = quiet(main, ["--backend", "openai", "--kind", "all"])
+            assert code == 0, lines
+            assert lines[0] == "대상 5건 (kind all, limit 200), 50건씩, 모델 Qwen/Qwen3-32B (OpenAI 호환 127.0.0.1:%d)" % s.port
+            assert lines[1:] == ["묶음 1: 보냄 5  저장 5"], lines
+            (method, p, headers, body), = s.requests
+            assert (method, p, headers["Authorization"]) == ("POST", "/v1/chat/completions", "Bearer sk-ann-SECRET")
+            assert body == {"model": "Qwen/Qwen3-32B", "temperature": 0, "seed": 0,
+                            "chat_template_kwargs": {"enable_thinking": False},
+                            "response_format": {"type": "json_schema", "json_schema": {
+                                "name": "notes", "schema": FORMAT["schema"], "strict": True}},
+                            "messages": [{"role": "system", "content": SYSTEM}, body["messages"][1]]}, body
+            items = json.loads(body["messages"][1]["content"])
+            assert [list(e) for e in items] == [list(SENT)] * 5 and {e["source"] for e in items} == {"fed"}
+            assert URL.encode() not in json.dumps(body).encode() and "YNA" not in json.dumps(body)
+            with closing(sqlite3.connect(path)) as c:
+                assert sorted(r[:2] for r in notes(c)) == [("%016x" % i, "Qwen/Qwen3-32B") for i in range(5)]
+            assert quiet(main, ["--backend", "openai", "--kind", "all"]) == (
+                0, ["대상 0건 (kind all, limit 200), 50건씩, 모델 Qwen/Qwen3-32B (OpenAI 호환 127.0.0.1:%d)" % s.port])
+            assert len(s.requests) == 1                                                     # 이미 요약된 이슈는 다시 보내지 않는다
+        with closing(sqlite3.connect(path)) as c, c:
+            c.execute("DELETE FROM event_note")
+        s.reply = notes_reply(bad=True)
+        with llm_env(s.base, "m"):
+            code, lines = quiet(main, ["--backend", "openai", "--kind", "decision"])
+            assert code == 1 and lines[1] == "묶음 1: 보냄 3  저장 2" and "nope" in lines[2], lines   # 맞는 것만 저장
+        s.reply = lambda m, p, b: (500, b"BODY sk-ann-SECRET")
+        with llm_env(s.base, "m", "sk-ann-SECRET"):
+            code, lines = quiet(main, ["--backend", "openai", "--kind", "other"])
+            assert code == 1 and lines[1] == ("묶음 1: 보냄 2  저장 0  127.0.0.1:%d: HTTP 500 Internal Server Error. "
+                                              "남은 묶음은 보내지 않는다" % s.port), lines
+            assert "SECRET" not in "\n".join(lines)
+    finally:
+        s.close()
+        if old is None:
+            os.environ.pop("KEDT_DB", None)
+        else:
+            os.environ["KEDT_DB"] = old
+        shutil.rmtree(tmp)
 
 
 if __name__ == "__main__":

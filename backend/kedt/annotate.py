@@ -1,10 +1,13 @@
 """수집한 이슈 제목 → LLM 제안(한국어 제목·유형·종류·관련도·이유) → event_note. DESIGN.md §11.
 
-실행: cd backend && .venv/bin/python -B -m kedt.annotate [--limit N] [--kind decision|other|all]
-      기본 --kind decision --limit 200. 호출마다 비용이 든다(끝에 추정 비용을 출력한다).
+실행: cd backend && .venv/bin/python -B -m kedt.annotate [--limit N] [--kind decision|other|all] [--backend anthropic|openai]
+      기본 --kind decision --limit 200 --backend anthropic. 호출마다 비용이 든다(끝에 추정 비용을 출력한다).
 자격증명: Anthropic SDK가 환경에서 찾는다(ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, `ant auth login` 프로필).
          없으면 안내 한 줄을 출력하고 종료 코드 2. DB는 열지도 않는다.
+--backend openai: OpenAI 호환 서버(kedt.llm, KEDT_LLM_BASE_URL·KEDT_LLM_MODEL, 예: vLLM 위의 Qwen3)에 같은 지시문과
+         스키마로 보낸다. 설정이 없으면 안내 한 줄과 종료 코드 2. 토큰·비용은 출력하지 않는다(자체 서버).
 보내는 것: 이슈마다 id, 출처, 현재 category·kind, 제목뿐. URL을 포함해 다른 것은 DB에서 읽지도 않는다.
+AI 이용을 금지한 출처(kedt.llm.NO_AI_SOURCES, 연합뉴스)의 이슈는 두 경로 모두 고르지도 보내지도 않는다.
 event 행은 고치지 않는다. 결과는 event_note에만 쓰고, 화면에는 "LLM 제안, 미검토"로 보인다.
 DB: 환경변수 KEDT_DB, 없으면 <저장소>/data/kedt.sqlite (없는 파일은 만들지 않는다)
 """
@@ -18,7 +21,7 @@ import sys
 
 import anthropic
 
-from kedt import issues
+from kedt import issues, llm
 
 MODEL = "claude-opus-5-5"
 # 100만 토큰당 달러, Opus 5.5 표준 가격(2026-11 기준). 가격은 바뀔 수 있다. 비용 추정 출력에만 쓴다.
@@ -32,6 +35,8 @@ FIELDS = ("id", "title_ko", "category", "kind", "relevance", "reason")
 RELEVANCE = (0, 1, 2)
 NO_CREDENTIALS = ("Anthropic 자격증명이 없다: 환경변수 ANTHROPIC_API_KEY를 설정한 뒤 다시 실행하라"
                   " (아무것도 보내지 않았고 DB도 건드리지 않았다).")
+NO_LLM_CONFIG = ("OpenAI 호환 서버 설정이 없다: KEDT_LLM_BASE_URL과 KEDT_LLM_MODEL을 설정한 뒤 다시 실행하라"
+                 " (아무것도 보내지 않았고 DB도 건드리지 않았다).")
 
 NOTE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS event_note (
@@ -90,7 +95,9 @@ FORMAT = {"type": "json_schema", "schema": {
 def request(batch):
     """client.beta.messages.create에 넘기는 인자 전부. batch: SENT 키만 가진 dict 목록.
     생각은 이 모델에서 늘 켜져 있다(끄기·budget_tokens는 400): thinking을 보내지 않고 effort로 낮춘다.
-    temperature·top_p·top_k, assistant prefill, 강제 tool_choice는 쓰지 않는다(이 모델에서 400)."""
+    temperature·top_p·top_k, assistant prefill, 강제 tool_choice는 쓰지 않는다(이 모델에서 400).
+    AI 이용 금지 출처가 섞여 있으면 ValueError(kedt.llm.guard)."""
+    llm.guard(e["source"] for e in batch)
     return {
         "model": MODEL,
         "max_tokens": MAX_TOKENS,
@@ -156,11 +163,13 @@ def annotate(client, batch):
 
 
 def pending(con, kind, limit):
-    """노트가 없는 이슈 최신순 최대 limit개. kind가 'all'이면 종류 무관. SENT 열만 읽는다."""
+    """노트가 없는 이슈 최신순 최대 limit개. kind가 'all'이면 종류 무관. AI 이용 금지 출처는 뺀다. SENT 열만 읽는다."""
+    banned = sorted(llm.NO_AI_SOURCES)
     cur = con.execute("SELECT " + ", ".join("e." + k for k in SENT) + " FROM event e"
                       " WHERE NOT EXISTS (SELECT 1 FROM event_note n WHERE n.id = e.id)"
+                      " AND e.source NOT IN (%s)" % ",".join("?" * len(banned))
                       + ("" if kind == "all" else " AND e.kind = ?") + " ORDER BY e.published DESC, e.id LIMIT ?",
-                      ([] if kind == "all" else [kind]) + [limit])
+                      banned + ([] if kind == "all" else [kind]) + [limit])
     return [dict(zip(SENT, r)) for r in cur]
 
 
@@ -224,6 +233,35 @@ def run(con, client, kind="decision", limit=200):
     return 0 if ok else 1
 
 
+def run_openai(con, kind="decision", limit=200, chat=None):
+    """run과 같은 일을 OpenAI 호환 서버(kedt.llm.chat, 같은 SYSTEM·스키마)로. 묶음마다 한 줄.
+    보낸 것이 모두 저장되면 0, 아니면 1. 서버 오류가 나면 남은 묶음은 보내지 않는다."""
+    con.execute(NOTE_SCHEMA)
+    model = llm.config()[1]
+    todo = pending(con, kind, limit)
+    print("대상 %d건 (kind %s, limit %d), %d건씩, 모델 %s (OpenAI 호환 %s)"
+          % (len(todo), kind, limit, BATCH, model, llm.host(llm.config()[0])))
+    ok = True
+    for k, i in enumerate(range(0, len(todo), BATCH), 1):
+        batch = todo[i:i + BATCH]
+        llm.guard(e["source"] for e in batch)
+        msgs = [{"role": "system", "content": SYSTEM},
+                {"role": "user", "content": json.dumps([{x: e[x] for x in SENT} for e in batch], ensure_ascii=False)}]
+        try:
+            answer = (chat or llm.chat)(msgs, FORMAT["schema"], name="notes")
+        except llm.LLMError as e:
+            print("묶음 %d: 보냄 %d  저장 0  %s. 남은 묶음은 보내지 않는다" % (k, len(batch), e))
+            ok = False
+            break
+        notes, problems = check(json.dumps(answer), [e["id"] for e in batch])
+        n = store(con, notes, model, datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        print("묶음 %d: 보냄 %d  저장 %d" % (k, len(batch), n))
+        for p in problems:
+            print("  " + p)
+        ok = ok and n == len(batch)
+    return 0 if ok else 1
+
+
 def positive(s):
     n = int(s)
     if n < 1:
@@ -235,7 +273,19 @@ def main(argv=None, make_client=anthropic.Anthropic):
     p = argparse.ArgumentParser(prog="python -m kedt.annotate", description="이슈 제목의 LLM 제안을 event_note에 쓴다")
     p.add_argument("--limit", type=positive, default=200, help="보낼 최대 이슈 수 (기본 200)")
     p.add_argument("--kind", choices=("decision", "other", "all"), default="decision", help="대상 종류 (기본 decision)")
+    p.add_argument("--backend", choices=("anthropic", "openai"), default="anthropic",
+                   help="anthropic(기본, Anthropic SDK) 또는 openai(kedt.llm, KEDT_LLM_BASE_URL의 OpenAI 호환 서버)")
     args = p.parse_args(argv)
+    path = os.environ.get("KEDT_DB") or os.path.join(issues.ROOT, "data", "kedt.sqlite")
+    if args.backend == "openai":
+        if not llm.configured():
+            print(NO_LLM_CONFIG)
+            return 2
+        con = sqlite3.connect("file:%s?mode=rw" % path, uri=True)
+        try:
+            return run_openai(con, args.kind, args.limit)
+        finally:
+            con.close()
     try:
         client = make_client()   # 인자 없이: 자격증명은 환경에서. 생성만으로는 아무것도 보내지 않는다
     except anthropic.CredentialsError as e:   # ANTHROPIC_PROFILE·ANTHROPIC_CONFIG_DIR이 가리키는 설정이 없거나 깨졌다
@@ -244,7 +294,6 @@ def main(argv=None, make_client=anthropic.Anthropic):
     if not (client.api_key or client.auth_token or client.credentials):
         print(NO_CREDENTIALS)
         return 2
-    path = os.environ.get("KEDT_DB") or os.path.join(issues.ROOT, "data", "kedt.sqlite")
     con = sqlite3.connect("file:%s?mode=rw" % path, uri=True)
     try:
         return run(con, client, args.kind, args.limit)

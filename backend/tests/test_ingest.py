@@ -2,6 +2,7 @@
 
 실행: cd backend && python3 tests/test_ingest.py   (pytest도 가능. pandas가 없으면 test_parse_mps·kappa·fomc를 건너뛴다)
 """
+import contextlib
 import datetime
 import io
 import json
@@ -133,6 +134,12 @@ def test_parse_fred():
     head = "observation_date,GS2\n"
     assert parse_fred(head + "2026-09-01,3.5\n2026-10-01,.\n2026-11-01,\n", "GS2") == {"2026-09": 3.5}
     assert "같은 기간" in raises(parse_fred, head + "2026-09-01,3.5\n2026-09-02,3.6\n", "GS2")  # 일간 계열
+    day = "observation_date,DFF\n1999-12-31,5.0\n2000-01-01,5.5\n2000-01-03,.\n2026-11-19,3.87\n2026-11-20,3.88\n2026-11-23,\n"
+    assert parse_fred(day, "DFF/D") == {"2000-01-01": 5.5, "2026-11-19": 3.87, "2026-11-20": 3.88}  # 날짜 그대로, 2000-01-01부터
+    assert "같은 기간" in raises(parse_fred, day, "DFF")                         # 같은 자료라도 월간 코드면 예외
+    assert "같은 기간" in raises(parse_fred, day + "2026-11-20,3.9\n", "DFF/D")  # 같은 날 2행
+    assert "형식" in raises(parse_fred, day, "DGS2/D")                           # 머리글 = 코드의 ID 부분
+    assert all((c + "/M").split("/")[1] in ingest.FRED_CYCLE for src, c, _ in SERIES.values() if src == "fred")
 
 
 def test_parse_mps():
@@ -258,6 +265,58 @@ def test_parse_fomc():
         assert ingest.fetch_mps("Monthly (update 2023)/MPS_ORTH") == {"2023-11": 0.0, "2023-12": -0.08}
     finally:
         pd.read_excel = real
+
+
+def test_refresh():
+    """refresh: 시리즈별 결과 dict, 한 시리즈 실패·키 없음·없는 id가 다른 시리즈를 막지 않고, 예외·출력 없음."""
+    key = os.urandom(8).hex()
+    csvs = {"DFF": "observation_date,DFF\n2026-11-20,3.88\n2026-11-21,3.88\n",
+            "GS2": "observation_date,GS2\n2026-10-01,3.5\n"}
+    urls = []
+
+    def fake(url, timeout):
+        urls.append(url)
+        if url.startswith(ingest.FRED_URL):
+            fid = url[len(ingest.FRED_URL):]
+            if fid not in csvs:
+                raise ValueError("HTTP Error 404")
+            return io.BytesIO(csvs[fid].encode())
+        return io.BytesIO(json.dumps(ecos([("20261120", "2.5"), ("20261123", "2.5")])).encode())
+    ids = ["us_rate_d", "us_ffr_d", "nope", "kr_base_d", "us_rate"]
+    real, ingest.urllib.request.urlopen = ingest.urllib.request.urlopen, fake
+    old = os.environ.pop("ECOS_API_KEY", None)
+    out = io.StringIO()
+    try:
+        con = db()
+        with contextlib.redirect_stdout(out):
+            res = ingest.refresh(con, ids)
+        assert [r["id"] for r in res] == ids and all(set(r) == {"id", "fetched", "new", "last", "error"} for r in res)
+        bad, ffr, nope, base, rate = res
+        assert bad["error"].startswith("ValueError: HTTP Error 404") and bad["new"] == 0, bad  # DGS2 없음
+        assert ffr == {"id": "us_ffr_d", "fetched": 2, "new": 2, "last": "2026-11-21", "error": None}, ffr
+        assert nope["error"].startswith("KeyError"), nope
+        assert base == {"id": "kr_base_d", "fetched": 0, "new": 0, "last": None, "error": "ECOS_API_KEY 미설정"}, base
+        assert rate == {"id": "us_rate", "fetched": 1, "new": 1, "last": "2026-10", "error": None}, rate
+        assert urls == [ingest.FRED_URL + "DGS2", ingest.FRED_URL + "DFF", ingest.FRED_URL + "GS2"], urls  # ECOS 요청 없음
+        assert asof(con, "us_ffr_d") == {"2026-11-20": 3.88, "2026-11-21": 3.88} and asof(con, "us_rate_d") == {}
+        os.environ["ECOS_API_KEY"] = key
+        with contextlib.redirect_stdout(out):
+            res = ingest.refresh(con, ["kr_base_d", "us_ffr_d"])
+        assert [(r["new"], r["last"], r["error"]) for r in res] == [(2, "2026-11-23", None), (0, "2026-11-21", None)], res
+        assert len(ingest.refresh(con)) == len(SERIES)                                 # 기본 = 전체
+        real_ecos, ingest.fetch_ecos = ingest.fetch_ecos, lambda code, k: {}["no %s" % k]  # 키가 담긴 예외
+        try:
+            err = ingest.refresh(con, ["kr_base_d"])[0]["error"]
+        finally:
+            ingest.fetch_ecos = real_ecos
+        assert key not in err and "<ECOS_API_KEY>" in err, err
+        assert out.getvalue() == "", out.getvalue()
+    finally:
+        ingest.urllib.request.urlopen = real
+        if old is None:
+            os.environ.pop("ECOS_API_KEY", None)
+        else:
+            os.environ["ECOS_API_KEY"] = old
 
 
 if __name__ == "__main__":

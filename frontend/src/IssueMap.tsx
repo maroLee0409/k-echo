@@ -4,7 +4,7 @@ import { feature } from 'topojson-client'
 import world from 'world-atlas/countries-110m.json'
 import type { Events } from './api'
 import { Chart, palette, type Option } from './Chart'
-import { shapeOf, type Marker, type Pick } from './lib'
+import { countryName, shapeOf, sourceName, type Marker, type Pick } from './lib'
 
 // 국가 경계는 번들에 들어 있다(런타임에 받지 않는다). 남극(010)은 기본 보기 밖이라 뺀다
 const countries = feature(world, world.objects.countries)
@@ -30,7 +30,7 @@ export type MapPalette = ReturnType<typeof mapPalette>
 
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const row = (k: string, v: string) => `<div class="tt-row"><span>${esc(k)}</span><b>${v}</b></div>`
-export const isPicked = (m: Marker, pick: Pick | null) => !pick || (m.category === pick.category && m.sources.some(([s]) => pick.sources.includes(s)))
+export const isPicked = (m: Marker, pick: Pick | null) => !pick || (m.category === pick.category && m.country === pick.country)
 
 /**
  * 등장방형(ECharts 기본, 세로 0.75배) 2D 지도. 기본 보기 = 북미 서해안 ~ 일본(경도 −128 ~ 150), 위도 10 ~ 66을 상자 안에 다 넣고
@@ -44,8 +44,8 @@ export function mapOption(ms: Marker[], L: Labels, pick: Pick | null, P: MapPale
       textStyle: { color: P.ink, fontSize: 12, fontFamily: P.font },
       formatter: (p: unknown) => {
         const m = ms[(p as { dataIndex: number }).dataIndex]
-        return `<div class="tt-head">${esc(L.category[m.category] ?? m.category)}</div>` +
-          m.sources.map(([s, n]) => row(L.source[s] ?? s, `${n}건`)).join('')
+        return `<div class="tt-head">${esc(countryName(m.country))} · ${esc(L.category[m.category] ?? m.category)}</div>` +
+          m.sources.map(([s, n]) => row(sourceName(L.source, s), `${n}건`)).join('')
       },
     },
     geo: {
@@ -73,20 +73,15 @@ export function mapOption(ms: Marker[], L: Labels, pick: Pick | null, P: MapPale
   }
 }
 
-/** 화면 낭독기용 요약: 범주별 건수와 출처 */
+/** 화면 낭독기용 요약: 범주별 건수와 국가 */
 export function mapSummary(ms: Marker[], L: Labels): string {
   if (!ms.length) return '이슈 지도: 지금 조건에 맞는 표식이 없다.'
-  const by = new Map<string, Map<string, number>>()
-  for (const m of ms) {
-    const src = by.get(m.category) ?? by.set(m.category, new Map()).get(m.category)!
-    for (const [s, n] of m.sources) src.set(s, (src.get(s) ?? 0) + n)
-  }
+  const by = new Map<string, [string, number][]>()
+  for (const m of ms) by.set(m.category, [...(by.get(m.category) ?? []), [m.country, m.count]])
   const rank = (c: string) => { const i = Object.keys(L.category).indexOf(c); return i < 0 ? Infinity : i }
-  const parts = [...by].sort((a, b) => rank(a[0]) - rank(b[0])).map(([c, src]) => {
-    const n = [...src.values()].reduce((a, b) => a + b, 0)
-    return `${L.category[c] ?? c} ${n}건(${[...src].map(([s, k]) => `${L.source[s] ?? s} ${k}`).join(', ')})`
-  })
-  return `이슈 지도, 출처 위치별 표식. ${parts.join('; ')}. 표식을 누르면 목록이 그 출처와 범주로 좁혀진다.`
+  const parts = [...by].sort((a, b) => rank(a[0]) - rank(b[0])).map(([c, xs]) =>
+    `${L.category[c] ?? c} ${xs.reduce((a, [, n]) => a + n, 0)}건(${xs.map(([k, n]) => `${countryName(k)} ${n}`).join(', ')})`)
+  return `이슈 지도, 관련 국가별 표식. ${parts.join('; ')}. 표식을 누르면 목록이 그 국가와 범주로 좁혀진다.`
 }
 
 export function IssueMap({ ms, labels, pick, onPick }: { ms: Marker[]; labels: Labels; pick: Pick | null; onPick: (m: Marker) => void }) {

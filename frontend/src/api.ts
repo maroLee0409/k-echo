@@ -14,6 +14,12 @@ export interface Identification {
   normalization: { method: string; kappa: number; period: string }
 }
 
+/** 카탈로그 시리즈의 최신 관측. 일별 id(*_d)는 기간이 'YYYY-MM-DD'. prev_* = 그 직전 관측(예전 API에는 없다) */
+export interface SeriesInfo {
+  label: string; unit: string; n_obs: number; last_period: string | null; last_value: number | null; vintage: string | null
+  prev_period?: string | null; prev_value?: number | null
+}
+
 export interface Meta {
   version: string
   schema: number
@@ -31,7 +37,7 @@ export interface Meta {
   identification: Identification
   with_crisis: { identification: Identification }
   pre2020: { sample: { start: string; end: string }; n_obs: number; lag_order: number; stable: boolean; identification: Identification }
-  series: Record<string, { label: string; unit: string; n_obs: number; last_period: string | null; last_value: number | null; vintage: string | null }>
+  series: Record<string, SeriesInfo>
   event_study?: EventStudyMeta // 예전 모델에는 없다
 }
 
@@ -138,26 +144,48 @@ export type Status = 'auto' | 'approved' | 'rejected'
 /** LLM 제안(미검토). 수치는 없다 */
 export interface Note { model: string; title_ko: string; category: string; kind: string; relevance: number; reason: string }
 
-/** 이슈 한 건: 공식 출처의 제목과 링크만(본문 없음). 분류는 규칙 기반, status = 'auto'(검토 전) */
+/** 규칙 기반 분석(LLM 아님). 예전 이슈·API에는 없다 */
+export interface Analysis {
+  categories: { id: string; score: number }[]
+  countries: string[] // ISO 코드
+  direction: 'up' | 'down' | 'hold' | null
+  direction_label: string | null
+  tone: 'hawkish' | 'dovish' | null
+  korea: 0 | 1 | 2
+  importance: number // 0~100
+  cluster: string
+  cluster_size: number
+  matched: string[]
+  publisher?: string | null // GDELT: 기사를 낸 언론사 도메인
+  gdelt_tone?: number | null
+  gdelt_themes?: string[]
+}
+
+/** 이슈 한 건: 공식 출처·뉴스의 제목과 링크만(본문 없음). 분류는 규칙 기반, status = 'auto'(검토 전) */
 export interface IssueEvent {
   id: string
   source: string
   category: string
-  kind: 'decision' | 'other'
+  kind: 'decision' | 'other' | 'news'
   published: string // ISO, UTC
   title: string
   url: string
   country: string
-  lat: number
+  lat: number // 언급된 국가 위치
   lon: number
   status: Status
   note?: Note | null
+  analysis?: Analysis | null
+  type?: string | null // 유형별 사건 연구의 유형 id. 키가 없으면(예전 API) 범주로 찾는다
 }
+
+/** 서버 자동 수집. 시각은 ISO(UTC) */
+export interface Auto { enabled: boolean; interval_min: number; last: string | null; next: string | null; market_last?: string | null }
 
 export interface Events {
   events: IssueEvent[] // 최신 먼저
-  labels: Record<'category' | 'source' | 'kind', Record<string, string>> & { status?: Record<string, string> }
-  collected?: { latest: string | null; by_source?: Record<string, string> } // 마지막 수집 시각(UTC). 예전 API에는 없다
+  labels: Record<'category' | 'source' | 'kind', Record<string, string>> & { status?: Record<string, string>; source_note?: Record<string, string> } // source_note = 출처별 이용 조건 한 문장
+  collected?: { latest: string | null; by_source?: Record<string, string>; auto?: Auto } // 마지막 수집 시각(UTC). 예전 API에는 없다
 }
 
 /** status 0 = 연결 실패. detail = API가 준 메시지(문자열로 정리) */
@@ -191,11 +219,11 @@ async function call<T>(url: string, init: RequestInit): Promise<T> {
 
 export const fetchMeta = (version: string | null) => get<Meta>('meta', { version })
 export const fetchValidation = (version: string) => get<Validation>('validation', { version })
-export const fetchSeries = (id: string, start: string, version: string) => get<Series>(`series/${id}`, { start, version })
+export const fetchSeries = (id: string, start: string, version: string | null) => get<Series>(`series/${id}`, { start, version })
 export const fetchSimulation = (shock_bp: number, version: string, signal: AbortSignal) =>
   get<Simulation>('simulate', { shock_bp, version }, signal)
 // 필터는 화면에서 건다(범주 칩·상태의 건수를 한 번에 세려고 전부 받는다)
-export const fetchEvents = (limit: number, signal: AbortSignal) => get<Events>('events', { limit }, signal)
+export const fetchEvents = (limit: number, signal?: AbortSignal) => get<Events>('events', { limit }, signal)
 export const fetchEventStudies = (signal: AbortSignal) => get<EventStudies>('event-studies', {}, signal)
 /** 검토: 승인·기각·자동으로 되돌리기. 404 = 모르는 id(또는 경로가 아직 없음), 422 = 잘못된 값 */
 /** 수집기 한 번 실행 결과(출처별). 409 = 이미 실행 중 */
@@ -207,3 +235,33 @@ export const postStatus = (id: string, status: Status) =>
   call<{ id: string; status: Status }>(`/api/events/${encodeURIComponent(id)}/status`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }),
   })
+
+// ── Qwen 실험(언어모형 예측). 시나리오 탭의 통계 모형과 별개 ──
+
+export interface LlmStatus {
+  configured: boolean; host: string | null; model: string | null; reachable: boolean | null; models: string[]
+  checked: string | null; error: string | null; no_ai_sources: string[] // 모델에 보내지 않는 출처 id
+}
+/** 예측 한 건: target(시리즈 id)의 k영업일 뒤 값. rw = 무변화 예측(기준일 관측). p_up = 상승 확률(0~1) */
+export interface LlmItem {
+  target: string; k: number; target_date: string; point: number; lo68: number; hi68: number; lo90: number; hi90: number
+  p_up: number | null; rw: number; reason: string
+}
+export interface LlmPast extends LlmItem { run_id: string; origin: string; actual: number | null; error: number | null } // actual은 그날 관측이 나와야 채워진다
+/** 채점: 무변화(rw)와 같은 대상·시차끼리. 건수가 없으면 수치는 null */
+export interface LlmScore { n: number; rmse: number | null; rmse_rw: number | null; ratio: number | null; cover68: number | null; cover90: number | null; hit: number | null }
+export interface LlmRun { run_id: string; made_at: string; model: string; ok: boolean; error: string | null }
+export interface LlmForecasts {
+  targets: Record<string, { label: string; unit: string }>
+  horizons: number[]
+  latest: { run_id: string; made_at: string; model: string; origin: string; items: LlmItem[] } | null
+  history: LlmPast[]
+  score: Record<string, Record<string, LlmScore>> // target → k → 점수
+  runs: LlmRun[]
+  limits: string[]
+}
+export const fetchLlmStatus = () => get<LlmStatus>('llm/status', {})
+export const fetchLlmForecasts = () => get<LlmForecasts>('llm/forecasts', {})
+/** 지금 예측 한 번. 503 = 모델 설정 없음, 409 = 이미 실행 중 */
+export const postLlmRun = () =>
+  call<{ ok: boolean; run_id: string | null; error: string | null }>('/api/llm/forecast/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })

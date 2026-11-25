@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ApiError, fetchMeta, fetchSeries, fetchSimulation, fetchValidation, type Meta, type Series, type Simulation, type Validation } from './api'
 import {
-  GRID, SHOCK_MAX, SHOCK_MIN, SHOCK_STEP, TILES, addMonths, fmtLevel, fmtNum, fmtShock, parseState, serializeState, type Tab, type UrlState,
+  GRID, SHOCK_MAX, SHOCK_MIN, SHOCK_STEP, TILES, UVICORN, addMonths, dayAge, fmtChange, fmtLevel, fmtNum, fmtShock, newestDaily, parseState, serializeState,
+  type Tab, type UrlState,
 } from './lib'
-import { IssuesTab } from './IssuesTab'
+import { IssuesTab, usePoll } from './IssuesTab'
+import { LlmTab } from './LlmTab'
 import { ScenarioTab } from './ScenarioTab'
 import { ValidationTab } from './ValidationTab'
 
-const UVICORN = 'cd backend && .venv/bin/uvicorn kedt.api:app --port 8000'
 const PRESETS = [-50, -25, 25, 50]
-const TABS: [Tab, string][] = [['scenario', '시나리오'], ['validation', '검증·한계'], ['issues', '이슈']]
+const TABS: [Tab, string][] = [['scenario', '시나리오'], ['validation', '검증·한계'], ['issues', '이슈'], ['llm', 'Qwen 실험']]
 const DEBOUNCE_MS = 200
+const META_POLL_MS = 10 * 60e3
 
 export function App() {
   const [s, setS] = useState<UrlState>(() => parseState(location.search))
   const [meta, setMeta] = useState<Meta | null>(null)
+  const [live, setLive] = useState<Meta['series'] | null>(null) // 10분마다 다시 받은 최신 관측(모형은 그대로)
   const [val, setVal] = useState<Validation | null>(null)
   const [series, setSeries] = useState<Record<string, Series> | null>(null)
   const [sim, setSim] = useState<Simulation | null>(null)
@@ -43,6 +46,11 @@ export function App() {
       live = false
     }
   }, [s.v, retry]) // meta는 일부러 뺀다: v가 바뀌거나 다시 시도할 때만 받는다
+
+  // 상단 타일만 새로 고친다(meta를 바꾸면 검증·시뮬레이션을 다시 받으므로). 실패는 조용히 넘기고 다음 차례에 다시
+  usePoll(() => { if (meta) fetchMeta(meta.version).then((m) => setLive(m.series), () => {}) }, META_POLL_MS)
+  const ser = live ?? meta?.series
+  const newest = newestDaily(ser)
 
   // 검증 결과와 수준 보기용 관측(시리즈별 최근 36개월)
   useEffect(() => {
@@ -124,11 +132,12 @@ export function App() {
 
   const versionGone = s.v !== null && (error?.status === 404 || error?.status === 422) // shock은 늘 유효값이라 422는 version 탓
   const down = error && !versionGone && (error.status === 0 || error.status >= 500)
-  const issues = s.tab === 'issues' // 이슈 탭은 지도 자리를 위해 충격 입력 패널을 숨긴다
+  const issues = s.tab === 'issues'
+  const wide = issues || s.tab === 'llm' // 이슈·Qwen 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
 
   return (
     <div className="app">
-      {!issues && <a className="skip" href="#controls">충격 입력으로 건너뛰기</a>}
+      {!wide && <a className="skip" href="#controls">충격 입력으로 건너뛰기</a>}
       <header className="top">
         <div className="brand">
           <p className="eyebrow">K-EDT · 한국 경제 디지털 트윈 MVP</p>
@@ -136,13 +145,22 @@ export function App() {
           <p className="dim small">조건부 시나리오 도구. 전망이나 투자 조언이 아니다.</p>
         </div>
         <ul className="tiles" aria-label="최근 관측">
-          {TILES.map((id) => {
-            const x = meta?.series[id]
+          {TILES.map(([name, d, m]) => {
+            const x = ser?.[d] ?? (m ? ser?.[m] : undefined) // 일별이 없으면 월간
+            const c = x ? fmtChange(x.last_value, x.prev_value, x.unit) : null
             return (
-              <li key={id} className="tile">
-                <span className="tile-label">{x?.label ?? '—'}</span>
+              <li key={d} className="tile">
+                <span className="tile-label">{name}</span>
                 <span className="tile-value">{x && x.last_value !== null ? fmtLevel(x.last_value, x.unit) : '—'}</span>
-                <span className="tile-meta"><span className="obs-dot" aria-hidden="true" />관측 {x?.last_period ?? ''}</span>
+                {c && (
+                  <span className="tile-chg">
+                    <span aria-hidden="true">{c.text}</span>
+                    <span className="sr-only">{x?.prev_period ?? '직전 관측'} 대비 {c.sr}</span>
+                  </span>
+                )}
+                <span className="tile-meta">
+                  <span className="obs-dot" aria-hidden="true" />{x?.last_period?.length === 7 ? '월간' : '관측'} {x?.last_period ?? ''}
+                </span>
               </li>
             )
           })}
@@ -151,6 +169,7 @@ export function App() {
           <dl>
             <dt>자료 기준일</dt>
             <dd>{meta?.data_asof ?? '—'}</dd>
+            {newest && <><dt>일별 최신</dt><dd>{newest} ({dayAge(newest, Date.now())})</dd></>}
             <dt>모델</dt>
             <dd><code>{meta?.version ?? s.v ?? '—'}</code></dd>
           </dl>
@@ -189,7 +208,7 @@ export function App() {
         </div>
       )}
 
-      <div className={issues ? 'body wide' : 'body'}>
+      <div className={wide ? 'body wide' : 'body'}>
         <main>
           <div role="tablist" aria-label="화면" className="tabs">
             {TABS.map(([t, name], i) => (
@@ -212,6 +231,8 @@ export function App() {
           <div role="tabpanel" id={`panel-${s.tab}`} aria-labelledby={`tab-${s.tab}`} className="tabpanel">
             {issues ? (
               <IssuesTab s={s} update={update} toScenario={toScenario} />
+            ) : s.tab === 'llm' ? (
+              <LlmTab />
             ) : !meta ? (
               <p className="dim">{error ? '모델 정보를 불러오지 못했다.' : '모델 정보를 불러오는 중…'}</p>
             ) : s.tab === 'scenario' ? (
@@ -222,7 +243,7 @@ export function App() {
           </div>
         </main>
 
-        {!issues && <aside id="controls" className="controls" aria-labelledby="ctl-h" tabIndex={-1}>
+        {!wide && <aside id="controls" className="controls" aria-labelledby="ctl-h" tabIndex={-1}>
           <h2 id="ctl-h">충격 입력</h2>
           <p className="def">
             충격 = FOMC 발표 직후 30분 동안 미국 국채 2년 금리가 시장 예상과 달리 움직인 폭(bp). 이미 예상된 결정은 0bp다.

@@ -12,6 +12,7 @@ export function palette() {
     accent: g('--accent'), accentInk: g('--accent-ink'), band68: g('--band-68'), band90: g('--band-90'),
     wash: g('--forecast-wash'), obs: g('--obs'), axis: g('--axis'), grid: g('--grid'), ink: g('--ink'),
     ink3: g('--ink-3'), surface2: g('--surface-2'), line: g('--line'), font: g('--font-ui'),
+    llm: g('--llm'), llm68: g('--llm-68'), llmWash: g('--llm-wash'),
     cmp: { recursive: g('--cmp-recursive'), with_crisis: g('--cmp-crisis'), pre2020: g('--cmp-pre2020') },
   }
 }

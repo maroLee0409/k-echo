@@ -22,6 +22,10 @@
   --cmp-crisis: #c98500;
   --cmp-pre2020: #d55181;
   --lose-bg: rgba(255, 255, 255, 0.06);
+  /* Qwen 실험(언어모형) 출력: 통계 모형의 파랑과 구별되는 보라. 위험 색 아님 */
+  --llm: #b39cf5;
+  --llm-68: rgba(179, 156, 245, 0.36);
+  --llm-wash: rgba(179, 156, 245, 0.07);
   --focus: #f2f4f5;
   /* 이슈 범주(지도 표식·칩). 밝은 중간 채도, 빨강·경고 노랑 없음. 표식 안 숫자(--bg)와 대비 8.9 이상 */
   --cat-us_mp: #86b6ef;
@@ -30,6 +34,12 @@
   --cat-kr_mp: #ece6d6;
   --cat-energy: #d9a668;
   --cat-trade: #dba3cf;
+  --cat-fx: #a9d18e;
+  --cat-china: #8fd3e0;
+  --cat-geo: #cfa4e8;
+  --cat-kr_econ: #d8cf9c;
+  --cat-markets: #eec3a6;
+  --cat-general: #aab3bd;
   --cat-other: #aab3bd;
   --map-land: #1b232c;
   --map-border: #34404d;
@@ -82,14 +92,19 @@ li + li { margin-top: 4px; }
 }
 .brand { flex: 1 1 240px; min-width: 220px; }
 .eyebrow { margin: 0 0 4px; font: 11px/1.4 var(--font-mono); color: var(--ink-3); letter-spacing: 0.06em; }
-.tiles { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; flex: 3 1 520px; }
+/* 타일 6개: 넓으면 한 줄, 좁으면 3×2·2×3 */
+.tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: 8px;
+  list-style: none; margin: 0; padding: 0; flex: 3 1 560px;
+}
 .tiles li + li { margin-top: 0; }
 .tile {
-  flex: 1 1 0; min-width: 120px; display: flex; flex-direction: column; gap: 2px;
+  min-width: 0; display: flex; flex-direction: column; gap: 2px;
   padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg);
 }
 .tile-label { font-size: 12px; color: var(--ink-2); }
-.tile-value { font-size: 20px; font-weight: 600; color: var(--ink); }
+.tile-value { font-size: 18px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tile-chg { font: 12px/1.4 var(--font-mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .tile-meta { font: 11px/1.4 var(--font-mono); color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
 .obs-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--obs); }
 .stamp { flex: 0 1 220px; display: flex; flex-direction: column; gap: 8px; justify-content: space-between; }
@@ -261,9 +276,6 @@ details summary { cursor: pointer; color: var(--ink-2); }
 .contents { display: contents; }
 .review-err { margin: 4px 0 0; padding: 4px 8px; font-size: 12px; border-left: 3px solid var(--ink-2); background: var(--surface-2); }
 .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
-.days { list-style: none; padding: 0; margin: 8px 0 0; }
-.days > li + li { margin-top: 14px; }
-.days h3 { margin: 0; padding-bottom: 4px; border-bottom: 1px solid var(--line); font: 12px/1.4 var(--font-mono); color: var(--ink-3); }
 .evs { list-style: none; padding: 0; margin: 0; }
 .evs li + li { margin-top: 0; }
 .ev { padding: 8px 0; border-bottom: 1px solid var(--grid); }
@@ -271,21 +283,47 @@ details summary { cursor: pointer; color: var(--ink-2); }
 .ev-meta time { font-family: var(--font-mono); color: var(--ink-3); }
 .ev-cat { display: inline-flex; align-items: center; gap: 4px; }
 .badge { font-size: 11px; color: var(--accent-ink); border: 1px solid var(--accent-ink); border-radius: 3px; padding: 0 5px; }
+.tag { font-size: 11px; color: var(--ink-2); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; background: var(--surface-2); }
+.auto-line { margin: 4px 0; color: var(--ink-2); }
+.credit { color: var(--ink-2); }
+.credit a { color: var(--ink); text-underline-offset: 3px; }
+/* 새 이슈 버튼: 목록을 스크롤해도 위에 붙어 있다 */
+.fresh-wrap { position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end; height: 0; overflow: visible; }
+.fresh { border-color: var(--accent-ink); color: var(--accent-ink); background: var(--surface-2); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+.related { margin-top: 4px; font-size: 12px; }
+.related summary { color: var(--ink-3); }
+.related .evs { margin-left: 14px; padding-left: 10px; border-left: 1px solid var(--line); }
+.related .ev:last-child { border-bottom: 0; }
 .ev-title { display: block; margin: 2px 0; color: var(--ink); }
 a.ev-title { text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
 a.ev-title:hover { text-decoration-color: var(--ink); }
+
+/* Qwen 실험 탭 */
+.exp-tag {
+  display: inline-block; font: 600 11px/1.5 var(--font-mono); color: var(--llm); letter-spacing: 0.04em;
+  border: 1px dashed var(--llm); border-radius: 3px; padding: 0 5px; vertical-align: middle;
+}
+.exp-intro { border-left: 4px solid var(--llm); }
+.exp-intro .lede { color: var(--ink); }
+.llm-est { color: var(--llm); }
+.llm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr)); gap: 10px; margin-top: 12px; }
+.llm-card .chart { height: 200px; }
+.llm-card figcaption { align-items: center; }
+.llm-card table { font-size: 12px; }
+.conn { font-size: 13px; font-weight: 500; margin-left: 8px; color: var(--ink-2); }
+.conn-ok { color: var(--ink); }
+.code-block { margin: 6px 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
+.lose-mark { font-weight: 700; color: var(--ink); white-space: nowrap; }
 
 @media (max-width: 1100px) {
   .body { grid-template-columns: minmax(0, 1fr) 260px; }
   .iss-layout { grid-template-columns: minmax(0, 1fr); }
   .iss-list { position: static; max-height: none; overflow: visible; }
-  .tile-value { font-size: 18px; }
 }
 /* 좁은 화면(목표 밖): 입력 패널을 위로 올리고 고정을 푼다 */
 @media (max-width: 860px) {
   .body { grid-template-columns: minmax(0, 1fr); }
   .controls { order: -1; position: static; max-height: none; }
-  .tiles { flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {
