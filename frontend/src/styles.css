@@ -246,6 +246,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 6px 0 0;
 /* 넓은 화면: 목록만 따로 스크롤(지도·과거 반응은 페이지와 함께) */
 .iss-list { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
 .iss-map .chart { height: 360px; margin-top: 8px; background: var(--bg); border-radius: var(--radius); }
+.map-wrap { position: relative; }
+.map-zoom { position: absolute; top: 16px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
+.map-zoom .btn { width: 30px; height: 30px; padding: 0; font-size: 16px; line-height: 1; background: var(--surface-2); }
+.map-hint { margin: 4px 0 0; }
 .filter-row { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
 .marker-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 10px 0 0; }
 .marker-list li + li { margin-top: 0; }

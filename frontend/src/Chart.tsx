@@ -25,17 +25,21 @@ export const DASH = {
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** ECharts 캔버스 하나. label = 화면 낭독기용 요약(차트는 role=img). onClick = 계열 항목을 누르면 dataIndex */
-export function Chart({ option, label, onClick }: { option: Option; label: string; onClick?: (dataIndex: number) => void }) {
+/** ECharts 캔버스 하나. label = 화면 낭독기용 요약(차트는 role=img). onClick = 계열 항목을 누르면 dataIndex. onRoam = 지도 확대·이동 뒤(차트에서 보기를 읽는다) */
+export function Chart({ option, label, onClick, onRoam }: {
+  option: Option; label: string; onClick?: (dataIndex: number) => void; onRoam?: (c: echarts.ECharts) => void
+}) {
   const el = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
   const click = useRef(onClick)
-  useEffect(() => { click.current = onClick })
+  const roam = useRef(onRoam)
+  useEffect(() => { click.current = onClick; roam.current = onRoam })
 
   useEffect(() => {
     const c = echarts.init(el.current!)
     chart.current = c
-    c.on('click', 'series', (p) => click.current?.(p.dataIndex))
+    c.on('click', 'series', (p) => click.current?.(p.dataIndex)) // 끌기(4px 넘게 움직임)는 zrender가 클릭으로 치지 않는다
+    c.on('georoam', () => roam.current?.(c))
     const ro = new ResizeObserver(() => c.resize())
     ro.observe(el.current!)
     return () => {

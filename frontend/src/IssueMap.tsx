@@ -1,10 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import * as echarts from 'echarts'
 import { feature } from 'topojson-client'
 import world from 'world-atlas/countries-110m.json'
 import type { Events } from './api'
 import { Chart, palette, type Option } from './Chart'
-import { countryName, shapeOf, sourceName, type Marker, type Pick } from './lib'
+import { DEFAULT_VIEW, countryName, readView, shapeOf, sourceName, stepZoom, ZOOM_MAX, ZOOM_MIN, type MapView, type Marker, type Pick } from './lib'
 
 // 국가 경계는 번들에 들어 있다(런타임에 받지 않는다). 남극(010)은 기본 보기 밖이라 뺀다
 const countries = feature(world, world.objects.countries)
@@ -34,9 +34,9 @@ export const isPicked = (m: Marker, pick: Pick | null) => !pick || (m.category =
 
 /**
  * 등장방형(ECharts 기본, 세로 0.75배) 2D 지도. 기본 보기 = 북미 서해안 ~ 일본(경도 −128 ~ 150), 위도 10 ~ 66을 상자 안에 다 넣고
- * 남는 높이는 지도가 그대로 채운다. 확대·이동은 끈다(페이지 스크롤을 가로채지 않게).
+ * 남는 높이는 지도가 그대로 채운다. view = 확대·이동한 보기(휠·끌기는 캔버스 어디서나). 표식은 위·경도에 붙어 따라가고 옆 간격(px)은 그대로다.
  */
-export function mapOption(ms: Marker[], L: Labels, pick: Pick | null, P: MapPalette): Option {
+export function mapOption(ms: Marker[], L: Labels, pick: Pick | null, P: MapPalette, view: MapView = DEFAULT_VIEW): Option {
   return {
     textStyle: { fontFamily: P.font },
     tooltip: {
@@ -49,7 +49,8 @@ export function mapOption(ms: Marker[], L: Labels, pick: Pick | null, P: MapPale
       },
     },
     geo: {
-      map: 'world', roam: false, silent: true, left: 0, right: 0, top: 0, bottom: 0, preserveAspect: 'contain',
+      map: 'world', roam: true, roamTrigger: 'global', scaleLimit: { min: ZOOM_MIN, max: ZOOM_MAX }, zoom: view.zoom, ...(view.center ? { center: view.center } : {}),
+      silent: true, left: 0, right: 0, top: 0, bottom: 0, preserveAspect: 'contain',
       boundingCoords: [[-128, 66], [150, 10]],
       itemStyle: { areaColor: P.land, borderColor: P.border, borderWidth: 0.6 },
       regions: [{ name: KOREA, itemStyle: { areaColor: P.kr, borderColor: P.accentInk, borderWidth: 1 } }],
@@ -84,10 +85,31 @@ export function mapSummary(ms: Marker[], L: Labels): string {
   return `이슈 지도, 관련 국가별 표식. ${parts.join('; ')}. 표식을 누르면 목록이 그 국가와 범주로 좁혀진다.`
 }
 
+// ponytail: 보기는 모듈 변수(탭을 오가거나 목록을 다시 불러 지도가 새로 그려져도 유지, 페이지를 새로 열면 기본). 지도가 둘이 되면 컴포넌트 상태로
+let saved: MapView = DEFAULT_VIEW
+
 export function IssueMap({ ms, labels, pick, onPick }: { ms: Marker[]; labels: Labels; pick: Pick | null; onPick: (m: Marker) => void }) {
   const P = useMemo(mapPalette, [])
-  const option = useMemo(() => mapOption(ms, labels, pick, P), [ms, labels, pick, P])
-  return <Chart option={option} label={mapSummary(ms, labels)} onClick={(i) => onPick(ms[i])} />
+  const [view, setView] = useState(saved) // 버튼으로 바꿀 때만 다시 그린다. 휠·끌기는 차트가 그리고 saved에만 적는다
+  // 값은 늘 saved(휠·끌기 뒤 최신). view는 버튼을 누른 뒤 다시 만들라는 신호. 자료·필터가 바뀌어도 saved로 만들어 보기가 그대로다
+  const option = useMemo(() => mapOption(ms, labels, pick, P, saved), [ms, labels, pick, P, view])
+  const go = (v: MapView) => { saved = v; setView(v) }
+  return (
+    <>
+      <div className="map-wrap">
+        <Chart
+          option={option} label={mapSummary(ms, labels)} onClick={(i) => onPick(ms[i])}
+          onRoam={(c) => { saved = readView((c.getOption().geo as { zoom?: number; center?: number[] }[] | undefined)?.[0]) }}
+        />
+        <div className="map-zoom" role="group" aria-label="지도 보기">
+          <button type="button" className="btn" aria-label="확대" onClick={() => go({ ...saved, zoom: stepZoom(saved.zoom, 1) })}>+</button>
+          <button type="button" className="btn" aria-label="축소" onClick={() => go({ ...saved, zoom: stepZoom(saved.zoom, -1) })}>−</button>
+          <button type="button" className="btn" aria-label="처음 보기로" onClick={() => go({ ...DEFAULT_VIEW })}>⟲</button>
+        </div>
+      </div>
+      <p className="dim small map-hint">휠로 확대·축소, 끌어서 이동</p>
+    </>
+  )
 }
 
 /** 범주 표식 견본(칩·목록). 지도와 같은 경로와 색 */

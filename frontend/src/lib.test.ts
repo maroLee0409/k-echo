@@ -3,6 +3,7 @@ import { ApiError, fetchMeta, type IssueEvent, type LlmItem, type LlmStatus, typ
 import {
   MARKER_GAP, MARKER_MAX, MINUS, addMonths, autoLine, countBy, countExcl, dayAge, excludesZero, filterOf, fmtBand, fmtChange, fmtLevel, fmtShock, fmtSigned,
   foldClusters, kst, markers, matches, newIssues, newestDaily, parseState, pollDue, ratios, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
+  DEFAULT_VIEW, ZOOM_MAX, ZOOM_MIN, clampZoom, readView, stepZoom,
   FEW_SCORED, fmtScore, intervalChart, llmConn, losesToRw, sourceName, sourceText,
   snapShock, sortEvents, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
 } from './lib'
@@ -496,5 +497,24 @@ describe('Qwen 탭 URL', () => {
   it('tab=llm 왕복', () => {
     expect(parseState('?tab=llm').tab).toBe('llm')
     expect(serializeState(parseState('?tab=llm'))).toBe('?shock_bp=25&view=change&tab=llm')
+  })
+})
+
+describe('이슈 지도 확대', () => {
+  it('버튼 한 번 = ×2·÷2, 0.5~8에서 멈춘다', () => {
+    expect([1, 2, 4].map((z) => stepZoom(z, 1))).toEqual([2, 4, 8])
+    expect(stepZoom(ZOOM_MAX, 1)).toBe(ZOOM_MAX)
+    expect(stepZoom(6, 1)).toBe(ZOOM_MAX) // 휠로 6까지 왔으면 12가 아니라 8
+    expect(stepZoom(1, -1)).toBe(0.5)
+    expect(stepZoom(ZOOM_MIN, -1)).toBe(ZOOM_MIN)
+    expect(clampZoom(0.1)).toBe(ZOOM_MIN)
+    expect(clampZoom(Number.NaN)).toBe(1)
+  })
+  it('차트에서 읽은 보기: 숫자 경·위도만 받고, 확대는 범위 안으로', () => {
+    expect(readView({ zoom: 3.2, center: [127, 37.5] })).toEqual({ zoom: 3.2, center: [127, 37.5] })
+    expect(readView({ zoom: 20 })).toEqual({ zoom: ZOOM_MAX, center: null })
+    expect(readView({ center: ['50%', '50%'] })).toEqual(DEFAULT_VIEW)
+    expect(readView({ center: [127] })).toEqual(DEFAULT_VIEW)
+    expect(readView(undefined)).toEqual(DEFAULT_VIEW)
   })
 })

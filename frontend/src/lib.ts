@@ -362,6 +362,21 @@ export function markers(evs: IssueEvent[], order: string[]): Marker[] {
   return ms.map(({ src: _s, ...m }) => m)
 }
 
+// 이슈 지도 확대: 1 = 기본 보기(북미 서해안 ~ 일본). 0.5면 좁은 지도에서도 남반구까지 세계 전체, 8이면 서울·도쿄 표식이 확실히 떨어진다
+export const ZOOM_MIN = 0.5
+export const ZOOM_MAX = 8
+export const ZOOM_STEP = 2 // 버튼 한 번. 1에서 시작하면 0.5·2·4·8에 정확히 닿는다
+export interface MapView { zoom: number; center: number[] | null } // center = 경도·위도, null = 기본 보기의 가운데
+export const DEFAULT_VIEW: MapView = { zoom: 1, center: null }
+export const clampZoom = (z: number) => (Number.isFinite(z) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) : 1)
+/** 확대(+1)·축소(−1) 버튼 한 번 */
+export const stepZoom = (z: number, dir: 1 | -1) => clampZoom(z * ZOOM_STEP ** dir)
+/** 확대·이동 뒤 차트 옵션(geo)에서 읽은 보기. 이상한 값은 기본값으로 */
+export function readView(geo: { zoom?: number; center?: (number | string)[] } | undefined): MapView {
+  const c = geo?.center
+  return { zoom: clampZoom(geo?.zoom ?? 1), center: c?.length === 2 && c.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (c as number[]) : null }
+}
+
 /** 90% 구간이 0을 벗어난 칸 수(일별·월간 표의 * 표시와 같은 판정) */
 export const countExcl = (bands: { lo90: number[]; hi90: number[] }[], idx?: number[]) =>
   bands.reduce((n, b) => n + (idx ?? b.lo90.map((_, i) => i)).filter((i) => excludesZero(b.lo90[i], b.hi90[i])).length, 0)
