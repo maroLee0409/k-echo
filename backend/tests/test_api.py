@@ -1,0 +1,579 @@
+"""HTTP API 점검: 합성 DB·아티팩트를 임시 폴더에 만들고 uvicorn을 백그라운드 스레드(127.0.0.1 빈 포트)로 띄워
+urllib로 부른다. localhost 밖 네트워크·실제 DB·실제 아티팩트 없음.
+
+실행: cd backend && .venv/bin/python tests/test_api.py
+"""
+import http.client
+import json
+import logging
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from contextlib import closing
+
+import numpy as np
+import pandas as pd
+import uvicorn
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from kedt import issues, model  # noqa: E402
+from kedt.annotate import NOTE_SCHEMA  # noqa: E402
+from kedt.api import COLLECTING, app  # noqa: E402
+from kedt.ingest import SCHEMA, store  # noqa: E402
+from kedt.model import SPEC, build, dumps, save, simulate  # noqa: E402
+from kedt.series import LABELS, SERIES, UNITS  # noqa: E402
+from test_events import synth_daily  # noqa: E402
+from test_issues import stub  # noqa: E402
+
+
+def no_network(url):
+    raise AssertionError("시험이 네트워크를 쓰려 했다: %s" % url)
+
+
+issues.fetch = no_network   # POST /api/events/collect는 호출 때 issues.fetch를 찾는다. 시험마다 대역으로 바꾼다
+NO_RUNS = {"latest": None, "by_source": {}}
+SOURCE_KEYS = ["source", "fetched", "new", "decisions", "skipped", "latest", "error"]
+
+TMP = tempfile.mkdtemp(prefix="kedt_api_")
+DB = os.path.join(TMP, "kedt.sqlite")
+MODELS = os.path.join(TMP, "models")
+OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프록시 설정을 무시하고 직접 localhost로
+ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
+             ("/api/event-studies", {}))
+B, OLD, V1, V2 = "b" * 12, "a" * 12, "c" * 12, "d" * 12  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전)
+# 합성 이슈 (출처, 하위유형, 제목, 게재 시각). kind는 issues.classify가 정한다. 최신순 = BOK, FED, ROBOT, ECB, TRQ
+BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
+    ("bok", "", "통화정책방향 관련 총재 기자간담회", "2026-11-02T01:00:00Z"),                         # other
+    ("fed", "", "Federal Reserve issues FOMC statement", "2026-10-28T18:00:00Z"),                   # decision
+    ("fedreg", "Proclamation", "Adjusting Imports of Robotics Into the United States", "2026-10-28T00:00:00Z"),  # decision
+    ("ecb", "", "Monetary policy decisions", "2026-01-01T00:00:00Z"),                               # decision, since 경계
+    ("fedreg", "", "Fiscal Year 2027 Tariff-Rate Quota Allocations", "2025-12-31T23:59:59Z"),     # other
+]
+EVENT_KEYS = ["id", "source", "category", "kind", "published", "title", "url", "country", "lat", "lon", "status", "note"]
+FED_ID = issues.event_id("fed", "https://x.org/%d" % EVENTS.index(FED))
+FED_NOTE = {"model": "claude-opus-5-5", "title_ko": "연준, FOMC 성명 발표", "category": "us_mp", "kind": "decision",
+            "relevance": 2, "reason": "미국 기준금리 결정은 환율과 금리에 바로 닿는다."}
+
+
+def months(start, n):
+    return [str(p) for p in pd.period_range(start, periods=n, freq="M")]
+
+
+def synth():
+    """test_model.synth_db와 같은 합성 자료(파일 DB, 사건 연구 자료 포함)와 표시용 us_ffr(1999-01~, 2024-12는 다음
+    vintage에 개정). kr_base는 넣지 않는다(DB에 없는 카탈로그 시리즈). → (원자료 {시리즈: {기간: 값}}, 아티팩트)."""
+    rng = np.random.default_rng(0)
+    T = 300
+    e = rng.standard_normal((T, 8))
+    y = np.zeros((T, 8))
+    for t in range(1, T):
+        y[t] = 0.8 * y[t - 1] + e[t]
+    raw = {}
+    for i, v in enumerate(SPEC["variables"]):
+        x = 3 + y[:, i] / 10 if v.endswith("_rate") else 100 * np.exp(y[:, i] / 100)
+        raw[v] = {p: float(xi) for p, xi in zip(months("2000-01", T), x)}
+    z = e[:, 2] + 0.5 * rng.standard_normal(T)
+    z[2::3] = 0.0
+    raw["us_mps"] = {p: float(x) for p, x in zip(months("2000-01", 276), z)}
+    raw["us_mps_kappa"] = {"2022-12": 0.08}
+    raw["us_ffr"] = {p: 1.0 + i / 100 for i, p in enumerate(months("1999-01", 312))}
+    raw.update(synth_daily(noise=0.3))
+    con = sqlite3.connect(DB)
+    con.execute(SCHEMA)
+    for s, o in raw.items():
+        store(con, s, o, "2025-01-01")
+    store(con, "us_ffr", {"2024-12": 9.5}, "2025-02-01")
+    raw["us_ffr"]["2024-12"] = 9.5
+    con.execute(issues.SCHEMA)
+    for i, (src, sub, title, pub) in enumerate(EVENTS):
+        issues.store(con, src, [{"title": title, "url": "https://x.org/%d" % i, "published": pub, "subtype": sub}],
+                     "2026-11-24T00:00:00Z")
+    con.execute(NOTE_SCHEMA)
+    con.execute("INSERT INTO event_note VALUES (?, ?, ?, ?, ?, ?, ?, '2026-11-24T00:00:00Z')",
+                [FED_ID] + list(FED_NOTE.values()))
+    con.commit()
+    art = build(con, spec=dict(SPEC, boot_reps=20))
+    con.close()
+    return raw, art
+
+
+RAW, ART = synth()
+save(ART, MODELS)
+with open(os.path.join(MODELS, ART["version"] + ".json"), encoding="utf-8") as f:
+    A = json.load(f)  # API가 읽는 것과 같은 dict
+ART_B = dict(A, version=B, data_asof="2099-01-01", irf={v: {k: [2 * x for x in r[k]] for k in r} for v, r in A["irf"].items()})
+for name, art in ((B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"}), (V1, dict(A, schema=1)),
+                  (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2))):
+    with open(os.path.join(MODELS, name + ".json"), "w", encoding="utf-8") as f:
+        f.write(dumps(art))
+with open(os.path.join(TMP, "outside.json"), "w", encoding="utf-8") as f:  # 모델 폴더 밖의 정상 아티팩트(../ 시험용)
+    f.write(dumps(A))
+os.environ["KEDT_DB"], os.environ["KEDT_MODELS"] = DB, MODELS
+BASE = None
+
+
+def no_nan(token):
+    raise AssertionError("응답에 %s" % token)
+
+
+def get(path, method="GET", **query):
+    """(상태 코드, JSON). NaN·Infinity가 있으면 실패. 500은 본문(텍스트)을 그대로."""
+    req = urllib.request.Request(BASE + path + ("?" + urllib.parse.urlencode(query) if query else ""), method=method)
+    try:
+        with OPEN(req, timeout=30) as r:
+            code, body = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        code, body = e.code, e.read()
+    return code, (body if code == 500 else json.loads(body, parse_constant=no_nan))
+
+
+def pointer(text=None):
+    """포인터 current를 text로 바꾼다(None이면 지운다). 원래 내용을 돌려준다."""
+    p = os.path.join(MODELS, "current")
+    old = None
+    if os.path.exists(p):
+        with open(p, encoding="utf-8") as f:
+            old = f.read()
+    if text is None:
+        os.remove(p)
+    else:
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text)
+    return old
+
+
+def test_meta():
+    code, m = get("/api/meta")
+    assert code == 200, (code, m)
+    assert list(m) == ["version", "schema", "data_asof", "sample", "n_obs", "lag_order", "stable", "warnings", "variables",
+                       "imputed", "periods", "spec", "assumptions", "identification", "with_crisis", "pre2020",
+                       "event_study", "series"]
+    for k in ("version", "schema", "data_asof", "sample", "n_obs", "lag_order", "stable", "warnings", "imputed",
+              "periods", "spec", "assumptions", "identification"):
+        assert m[k] == A[k], k
+    assert m["schema"] == 3 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
+    assert m["variables"]["kr_fx"] == {"transform": "log", "unit": "percent", "label": "원·달러 환율"}
+    assert m["variables"] == {v: dict(x, label=LABELS[v]) for v, x in A["variables"].items()}
+    assert m["with_crisis"] == {"identification": A["with_crisis"]["identification"]}
+    assert m["pre2020"] == {k: A["pre2020"][k] for k in ("sample", "n_obs", "lag_order", "stable", "identification")}
+    desc = ("method", "instrument", "window", "horizons", "outcomes", "normalization", "sample", "sample_with_crisis",
+            "limits", "warnings")                                                 # 사건 연구 설명만, 숫자 결과(irf*)는 빼고
+    assert m["event_study"] == {k: A["event_study"][k] for k in desc} and list(A["event_study"]) == list(desc) + [
+        "irf", "irf_with_crisis"]
+    s = m["series"]
+    assert list(s) == list(SERIES)
+    assert s["us_ffr"] == {"label": "미국 연방기금금리", "unit": "%", "n_obs": 312, "last_period": "2024-12",
+                           "last_value": 9.5, "vintage": "2025-02-01"}                       # 개정된 최신 값
+    assert s["kr_fx"] == {"label": "원·달러 환율", "unit": "원", "n_obs": 300, "last_period": "2024-12",
+                          "last_value": RAW["kr_fx"]["2024-12"], "vintage": "2025-01-01"}
+    assert s["kr_base"] == {"label": "한국은행 기준금리", "unit": "%", "n_obs": 0, "last_period": None,
+                            "last_value": None, "vintage": None}                               # DB에 없는 시리즈
+    assert s["us_mps_kappa"]["n_obs"] == 1 and s["us_mps_kappa"]["last_value"] == 0.08
+    fx = RAW["kr_fx_d"]
+    assert s["kr_fx_d"] == {"label": "원·달러 환율 종가", "unit": "원", "n_obs": len(fx), "last_period": max(fx),
+                            "last_value": fx[max(fx)], "vintage": "2025-01-01"}             # 일별 시리즈
+    assert s["us_mps_fomc"]["n_obs"] == len(RAW["us_mps_fomc"]) and len(s["us_mps_fomc"]["last_period"]) == 10
+    assert all(s[x]["label"] == LABELS[x] and s[x]["unit"] == UNITS[x] for x in SERIES)
+
+
+def test_series():
+    code, r = get("/api/series/us_ffr")
+    assert code == 200, (code, r)
+    assert {k: r[k] for k in ("id", "label", "unit", "transform", "start")} == {
+        "id": "us_ffr", "label": "미국 연방기금금리", "unit": "%", "transform": "level", "start": "2000-01"}
+    assert r["observations"] == [{"period": p, "value": v} for p, v in RAW["us_ffr"].items() if p >= "2000-01"]
+    assert len(r["observations"]) == 300 and r["observations"][-1] == {"period": "2024-12", "value": 9.5}
+    code, r = get("/api/series/us_ffr", start="1999-06")
+    assert code == 200 and len(r["observations"]) == 307 and r["observations"][0]["period"] == "1999-06"
+    code, r = get("/api/series/us_ip", start="2024-01")                 # 변환 전 원자료(100·ln이 아님)
+    assert code == 200 and r["transform"] == "log" and r["unit"] == "지수"
+    assert r["observations"] == [{"period": p, "value": RAW["us_ip"][p]} for p in months("2024-01", 12)]
+    assert get("/api/series/us_ip", start="2030-01") == (200, dict(r, start="2030-01", observations=[]))
+    assert get("/api/series/us_ip", start="2024-01-15") == (200, dict(r, start="2024-01-15"))  # 일 단위 start: 그 달부터
+    fx = RAW["kr_fx_d"]
+    code, r = get("/api/series/kr_fx_d")                                 # 일별 시리즈, 기본 start 2000-01
+    assert code == 200 and {k: r[k] for k in ("id", "label", "unit", "transform", "start")} == {
+        "id": "kr_fx_d", "label": "원·달러 환율 종가", "unit": "원", "transform": "log", "start": "2000-01"}
+    assert r["observations"] == [{"period": p, "value": v} for p, v in sorted(fx.items())]
+    for start in ("2024-06-04", "2024-06-01", "2024-06"):               # 일·달 단위 start, 휴일·주말 start
+        code, r = get("/api/series/kr_fx_d", start=start)
+        assert code == 200 and r["start"] == start
+        assert r["observations"] == [{"period": p, "value": v} for p, v in sorted(fx.items()) if p >= start], start
+        assert r["observations"][0]["period"] == min(p for p in fx if p >= start)
+    code, r = get("/api/series/us_mps_fomc", start="2020-01-01")
+    assert code == 200 and r["observations"] == [{"period": p, "value": v} for p, v in sorted(RAW["us_mps_fomc"].items())
+                                                 if p >= "2020-01-01"] and r["observations"]
+
+
+def test_simulate():
+    for bp in (25, -25, 50, 0, -37.5, 100, -100):
+        code, r = get("/api/simulate", shock_bp=bp)
+        assert code == 200, (bp, code, r)
+        assert r == simulate(A, float(bp)), bp
+        assert r["shock_bp"] == bp and sorted(r["comparisons"]) == ["pre2020", "recursive", "with_crisis"]
+        assert list(r["event_study"]) == ["horizons", "main", "with_crisis"] and list(r["event_study"]["main"]) == [
+            "kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]
+        for name, blk in (("main", "irf"), ("with_crisis", "irf_with_crisis")):
+            for o, x in r["event_study"][name].items():
+                assert list(x) == ["response", "lo68", "hi68", "lo90", "hi90", "n", "r2"]
+                assert x["n"] == A["event_study"][blk][o]["n"] and x["r2"] == A["event_study"][blk][o]["r2"]
+        assert all(sorted(r["comparisons"][c]) == sorted(SPEC["variables"]) for c in r["comparisons"])
+
+
+def test_validation():
+    assert get("/api/validation") == (200, A["validation"])
+
+
+def test_event_studies():
+    """아티팩트 event_studies 블록 그대로. 합성 DB의 사건 계열은 FOMC뿐: us_mp만 available, 나머지는 이유와 함께."""
+    code, r = get("/api/event-studies")
+    assert code == 200 and r == A["event_studies"], (code, r)
+    assert list(r) == ["horizons", "outcomes", "types"] and r["horizons"] == [1, 2, 5, 10, 20]
+    assert list(r["outcomes"]) == ["kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]
+    assert list(r["types"]) == ["us_mp", "eu_mp", "jp_mp", "kr_mp", "energy", "trade", "geo"]
+    u = r["types"]["us_mp"]
+    assert u["available"] is True and u["method"] == "size" and u["rule"] == "next_day" and u["category"] == "us_mp"
+    for name, blk in (("main", "irf"), ("all", "irf_with_crisis")):
+        for o, x in u[name].items():
+            assert list(x) == ["mean", "se", "lo68", "hi68", "lo90", "hi90", "n", "r2"]
+            assert {k: x[k] for k in ("mean", "se", "n", "r2")} == A["event_study"][blk][o], (name, o)
+    assert all(r["types"][t]["available"] is False and r["types"][t]["reason"] for t in list(r["types"])[1:])
+    assert get("/api/event-studies", version=B) == (200, ART_B["event_studies"])
+
+
+def titles(**query):
+    code, r = get("/api/events", **query)
+    assert code == 200, (query, code, r)
+    return [e["title"] for e in r["events"]]
+
+
+def test_events():
+    code, r = get("/api/events")
+    assert code == 200 and list(r) == ["events", "collected", "labels"], (code, r)
+    assert r["collected"] == NO_RUNS                                                   # event_run 테이블 없음
+    assert r["labels"] == issues.LABELS and r["labels"]["source"]["fedreg"] == "미 연방관보"
+    assert [e["title"] for e in r["events"]] == [x[2] for x in EVENTS]                 # 최신순, 기본 limit 200
+    assert all(list(e) == EVENT_KEYS for e in r["events"])                             # fetched는 빼고 정확히 이 키
+    url = "https://x.org/%d" % EVENTS.index(ROBOT)
+    assert r["events"][2] == {"id": issues.event_id("fedreg", url), "source": "fedreg", "category": "trade",
+                              "kind": "decision", "published": ROBOT[3], "title": ROBOT[2], "url": url, "country": "US",
+                              "lat": 38.9072, "lon": -77.0369, "status": "auto", "note": None}
+    assert r["events"][1]["id"] == FED_ID and r["events"][1]["note"] == FED_NOTE              # LLM 제안(미검토)
+    assert r["events"][1]["kind"] == "decision" and [e["note"] for e in r["events"]].count(None) == 4
+    assert r["labels"]["status"] == {"auto": "자동 분류", "approved": "승인", "rejected": "기각"}
+    assert titles(status="auto") == [x[2] for x in EVENTS] and titles(status="approved") == titles(status="rejected") == []
+    assert titles(kind="decision") == [FED[2], ROBOT[2], ECB[2]]
+    assert titles(kind="other") == [BOK[2], TRQ[2]]
+    assert titles(category="trade") == [ROBOT[2], TRQ[2]]
+    assert titles(category="kr_mp") == [BOK[2]]
+    assert titles(category="energy") == []                                              # 출처 없는 category도 유효
+    assert titles(since="2026-01-01") == [BOK[2], FED[2], ROBOT[2], ECB[2]]             # 00:00Z 포함, 그 전날 23:59:59 제외
+    assert titles(since="2026-10-29") == [BOK[2]]
+    assert titles(since="2027-01-01") == []
+    assert titles(category="trade", since="2026-01-01", limit=2) == [ROBOT[2]]
+    assert titles(kind="decision", category="eu_mp") == [ECB[2]]
+    assert titles(limit=2) == [BOK[2], FED[2]] and titles(limit=1) == [BOK[2]] and len(titles(limit=500)) == 5
+    old = pointer(None)                                                                 # 모델 version과 무관
+    try:
+        assert get("/api/events", version="zz")[0] == 200
+    finally:
+        pointer(old)
+
+
+def test_events_422():
+    for name, bad in (("kind", "decided"), ("kind", ""), ("kind", "Decision"), ("category", "cn_mp"),
+                      ("category", "US"), ("category", "us_mp|trade"), ("since", "2026-1-01"), ("since", "20260101"),
+                      ("since", "2026-01-01T00:00:00Z"), ("since", "yesterday"), ("since", " 2026-01-01"),
+                      ("limit", 0), ("limit", 501), ("limit", -1), ("limit", "abc"), ("limit", 2.5), ("limit", ""),
+                      ("status", "approve"), ("status", ""), ("status", "AUTO"), ("status", "auto|approved")):
+        code, r = get("/api/events", **{name: bad})
+        assert code == 422 and r["detail"][0]["loc"] == ["query", name], (name, bad, code, r)
+    for bad in ("2026-02-30", "2026-13-01", "0000-01-01"):                              # 형식은 맞지만 없는 날짜
+        code, r = get("/api/events", since=bad)
+        assert code == 422 and "since" in r["detail"], (bad, code, r)
+
+
+def test_events_no_table():
+    """event 테이블이 없으면(수집 전) 빈 목록. 읽기 전용이라 테이블을 만들지 않는다."""
+    path = os.path.join(TMP, "no_event.sqlite")
+    con = sqlite3.connect(path)
+    con.execute(SCHEMA)
+    con.close()
+    os.environ["KEDT_DB"] = path
+    try:
+        assert get("/api/events") == (200, {"events": [], "collected": NO_RUNS, "labels": issues.LABELS})
+        assert get("/api/events", kind="decision", since="2026-01-01", limit=3) == (
+            200, {"events": [], "collected": NO_RUNS, "labels": issues.LABELS})
+        assert get("/api/events", since="2026-02-30")[0] == get("/api/events", limit=0)[0] == 422   # 검사는 그대로
+    finally:
+        os.environ["KEDT_DB"] = DB
+    con = sqlite3.connect(path)
+    assert con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall() == [("observation",)]
+    con.close()
+
+
+def test_events_no_note_table():
+    """event_note 테이블이 없으면(kedt.annotate를 돌리기 전) note는 모두 null. 테이블을 만들지 않는다."""
+    path = os.path.join(TMP, "no_note.sqlite")
+    con = sqlite3.connect(path)
+    con.execute(issues.SCHEMA)
+    issues.store(con, "fed", [{"title": FED[2], "url": "https://x.org/1", "published": FED[3], "subtype": ""}], "2026-11-24")
+    con.close()
+    os.environ["KEDT_DB"] = path
+    try:
+        code, r = get("/api/events", status="auto")
+        assert code == 200 and [(e["id"], e["note"]) for e in r["events"]] == [(FED_ID, None)], (code, r)
+    finally:
+        os.environ["KEDT_DB"] = DB
+    con = sqlite3.connect(path)
+    assert con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall() == [("event",)]
+    con.close()
+
+
+def post(path, body, ctype="application/json"):
+    """(상태 코드, JSON). http.client라서 ctype=None이면 Content-Type 헤더 없이 보낸다(urllib은 폼 형식을 붙인다)."""
+    u = urllib.parse.urlsplit(BASE)
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=30)
+    try:
+        c.request("POST", path, body if isinstance(body, bytes) else json.dumps(body).encode(),
+                  {} if ctype is None else {"Content-Type": ctype})
+        r = c.getresponse()
+        code, data = r.status, r.read()
+    finally:
+        c.close()
+    return code, (data if code == 500 else json.loads(data))
+
+
+def event_rows():
+    with closing(sqlite3.connect(DB)) as con:
+        return con.execute("SELECT * FROM event ORDER BY id").fetchall()
+
+
+def test_status_post():
+    path = "/api/events/%s/status" % FED_ID
+    before = event_rows()
+    assert post(path, {"status": "approved"}) == (200, {"id": FED_ID, "status": "approved"})
+    assert post(path, {"status": "approved"}) == (200, {"id": FED_ID, "status": "approved"})        # 같은 값 다시
+    assert titles(status="approved") == [FED[2]] and FED[2] not in titles(status="auto")
+    assert post(path, {"status": "rejected"}, "application/json; charset=utf-8") == (200, {"id": FED_ID, "status": "rejected"})
+    assert titles(status="rejected") == [FED[2]] and titles(status="approved") == []
+    assert post(path, {"status": "auto"}) == (200, {"id": FED_ID, "status": "auto"})
+    assert event_rows() == before                                                                # 원래대로
+    code, r = post("/api/events/%s/status" % ("0" * 16), {"status": "approved"})
+    assert code == 404 and "0" * 16 in r["detail"], (code, r)
+    for bad in ("0" * 15, "0" * 17, FED_ID.upper(), "g" * 16, FED_ID + "%20"):
+        code, r = post("/api/events/%s/status" % bad, {"status": "approved"})
+        assert code == 422 and r["detail"][0]["loc"] == ["path", "id"], (bad, code, r)
+    for body in ({"status": "approve"}, {"status": ""}, {"status": None}, {"status": 1}, {"status": "AUTO"}, {},
+                 {"status": "auto", "note": 1}, ["auto"], "approved", None, b"{", b""):
+        code, r = post(path, body)
+        assert code == 422 and r["detail"][0]["loc"][0] == "body", (body, code, r)
+    form = b'--x\r\nContent-Disposition: form-data; name="status"\r\n\r\napproved\r\n--x--\r\n'
+    for ctype, body in (("text/plain", {"status": "approved"}), ("text/plain;charset=UTF-8", {"status": "approved"}),
+                        ("application/x-www-form-urlencoded", b"status=approved"),
+                        ("multipart/form-data; boundary=x", form), (None, {"status": "approved"}),
+                        ("", {"status": "approved"}), ("application/vnd.api+json", {"status": "approved"})):
+        code, r = post(path, body, ctype)
+        assert code == 415 and "application/json" in r["detail"], (ctype, code, r)              # 다른 페이지의 단순 POST
+    assert event_rows() == before
+    assert get(path)[0] == 405
+
+
+def copy_db(name):
+    """합성 DB 사본을 KEDT_DB로. 수집 시험이 다른 시험의 DB를 바꾸지 않게."""
+    path = os.path.join(TMP, name)
+    shutil.copy(DB, path)
+    os.environ["KEDT_DB"] = path
+    return path
+
+
+def test_collect():
+    path = copy_db("collect.sqlite")
+    try:
+        get_, calls = stub()
+        issues.fetch = get_
+        code, r = post("/api/events/collect", {})
+        assert code == 200 and list(r) == ["ok", "sources"] and r["ok"] is True, (code, r)
+        assert len(calls) == len(issues.SOURCES) + 1                                     # fedreg는 요청 2번
+        assert [x["source"] for x in r["sources"]] == list(issues.SOURCES)
+        assert all(list(x) == SOURCE_KEYS for x in r["sources"])
+        assert r["sources"][0] == {"source": "fed", "fetched": 2, "new": 2, "decisions": 0, "skipped": 0,
+                                   "latest": "2026-11-19T09:00:00Z", "error": None}
+        assert r["sources"][-1] == {"source": "fedreg", "fetched": 6, "new": 3, "decisions": 2, "skipped": 8,
+                                    "latest": "2026-10-28T00:00:00Z", "error": None}
+        code, g = get("/api/events", limit=500)
+        c = g["collected"]
+        assert list(c["by_source"]) == list(issues.SOURCES) and len(set(c["by_source"].values())) == 1, c
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", c["latest"]) and c["latest"] == c["by_source"]["fed"]
+        assert len(g["events"]) == len(EVENTS) + 2 * 4 + 3                                # 출처 4곳 × 2건 + 연방관보 3건
+        code, r = post("/api/events/collect", {})                                         # 다시: 신규 0, 그래도 확인 시각은 갱신
+        assert code == 200 and r["ok"] and [x["new"] for x in r["sources"]] == [0] * len(issues.SOURCES)
+        with closing(sqlite3.connect(path)) as con, con:
+            con.execute("UPDATE event_run SET ran = '2026-01-01T00:00:00Z' WHERE source = 'ecb'")
+        issues.fetch = stub(fail=("ecb",))[0]
+        code, r = post("/api/events/collect", {})                                         # 한 출처 실패: 200, ok false
+        assert code == 200 and r["ok"] is False, (code, r)
+        assert r["sources"][1] == {"source": "ecb", "fetched": 0, "new": 0, "decisions": 0, "skipped": 0, "latest": None,
+                                   "error": "OSError: connection refused for https://www.ecb.europa.eu/rss/press.html"}
+        assert [x["error"] for x in r["sources"]].count(None) == len(issues.SOURCES) - 1
+        c = get("/api/events")[1]["collected"]
+        assert c["by_source"]["ecb"] == "2026-01-01T00:00:00Z"                             # 실패는 마지막 성공 시각을 남긴다
+        assert c["latest"] == c["by_source"]["fed"] > "2026-01-01T00:00:00Z" and list(c["by_source"]) == list(issues.SOURCES)
+        with closing(sqlite3.connect(path)) as con:
+            assert con.execute("SELECT error FROM event_run WHERE source = 'ecb'").fetchone()[0].startswith("OSError")
+    finally:
+        issues.fetch = no_network
+        os.environ["KEDT_DB"] = DB
+
+
+def test_collect_415_422_409():
+    path = copy_db("collect_guard.sqlite")
+    try:
+        form = b'--x\r\nContent-Disposition: form-data; name="a"\r\n\r\nb\r\n--x--\r\n'
+        for ctype, body in (("text/plain", {}), ("application/x-www-form-urlencoded", b""), (None, {}), ("", {}),
+                            ("multipart/form-data; boundary=x", form), ("application/vnd.api+json", {})):
+            code, r = post("/api/events/collect", body, ctype)
+            assert code == 415 and "application/json" in r["detail"], (ctype, code, r)
+        for body in ({"x": 1}, [], "go", None, b"", b"{"):
+            code, r = post("/api/events/collect", body)
+            assert code == 422 and r["detail"][0]["loc"][0] == "body", (body, code, r)
+        with closing(sqlite3.connect(path)) as con:                                      # 아무것도 돌지 않았다
+            assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'event_run'").fetchone()
+        assert get("/api/events/collect")[0] == 405
+        base, _ = stub()
+        started, release = threading.Event(), threading.Event()
+
+        def slow(url):
+            started.set()
+            assert release.wait(20)
+            return base(url)
+        issues.fetch = slow
+        first = []
+        t = threading.Thread(target=lambda: first.append(post("/api/events/collect", {})))
+        t.start()
+        try:
+            assert started.wait(20)
+            code, r = post("/api/events/collect", {})                                      # 첫 수집이 도는 중
+            assert code == 409 and "진행 중" in r["detail"], (code, r)
+        finally:
+            release.set()
+            t.join(60)
+        assert first[0][0] == 200 and first[0][1]["ok"] is True, first
+        issues.fetch = base
+        assert post("/api/events/collect", {})[0] == 200 and not COLLECTING.locked()      # 잠금이 풀렸다
+    finally:
+        issues.fetch = no_network
+        os.environ["KEDT_DB"] = DB
+
+
+def test_versions():
+    """기본 = 포인터 current의 version(요청마다 읽는다), version을 주면 그 파일."""
+    with open(os.path.join(MODELS, "current"), encoding="utf-8") as f:
+        current = f.read()
+    assert get("/api/meta")[1]["version"] == ART["version"] == current
+    code, m = get("/api/meta", version=B)
+    assert code == 200 and m["version"] == B and m["data_asof"] == "2099-01-01"
+    assert get("/api/simulate", shock_bp=-25, version=B) == (200, simulate(ART_B, -25.0))
+    assert simulate(ART_B, -25.0)["variables"] != simulate(A, -25.0)["variables"]
+    assert get("/api/validation", version=B)[0] == get("/api/series/us_ip", version=B)[0] == 200
+    assert get("/api/meta", version=ART["version"])[1]["version"] == ART["version"]
+    old = pointer(B)
+    try:
+        assert get("/api/meta")[1]["version"] == B and get("/api/simulate", shock_bp=10)[1]["version"] == B
+    finally:
+        pointer(old)
+
+
+def test_422():
+    assert os.path.exists(os.path.join(MODELS, "..", "outside.json"))  # 검사가 없으면 ../outside는 200이 된다
+    for path, q in ENDPOINTS:
+        for bad in ("../outside", "0123456789AB", "0123456789a", "0123456789abc", "0123456789ab\n", "", " " + B):
+            code, r = get(path, version=bad, **q)
+            assert code == 422 and r["detail"][0]["loc"] == ["query", "version"], (path, bad, code, r)
+    for bad in (100.5, -101, "abc", "nan", "inf", "-inf", ""):
+        code, r = get("/api/simulate", shock_bp=bad)
+        assert code == 422 and r["detail"][0]["loc"] == ["query", "shock_bp"], (bad, code, r)
+    assert get("/api/simulate")[0] == 422                               # shock_bp는 필수
+    for bad in ("2000-1", "200001", "abcd-ef", " 2000-01", "2000-01-1", "2000-01-001", "2000-01-01 ", "2000-1-01",
+                "2000-01-01T00", "20000101", "2000-01-"):
+        code, r = get("/api/series/us_ip", start=bad)
+        assert code == 422 and r["detail"][0]["loc"] == ["query", "start"], (bad, code, r)
+
+
+def test_404():
+    for path, q in ENDPOINTS:
+        code, r = get(path, version="f" * 12, **q)
+        assert code == 404 and "없다" in r["detail"], (path, code, r)
+        for v in (OLD, V1, V2):                                          # schema가 없거나 3이 아님
+            code, r = get(path, version=v, **q)
+            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 3" in r["detail"], (path, v, code, r)
+    code, r = get("/api/series/nope")
+    assert code == 404 and "nope" in r["detail"]
+    assert get("/api/meta", method="POST")[0] == 405                     # 읽기 전용: GET만
+
+
+def test_503():
+    """포인터가 없거나 형식이 틀리면 version 없는 요청은 503. version을 주면 포인터 없이도 된다."""
+    old = pointer(None)
+    try:
+        for path, q in ENDPOINTS:
+            code, r = get(path, **q)
+            assert code == 503 and "python -m kedt.model" in r["detail"], (path, code, r)
+            assert get(path, version=ART["version"], **q)[0] == 200
+        for text in ("../outside", "", ART["version"] + "x"):
+            pointer(text)
+            code, r = get("/api/meta")
+            assert code == 503 and "python -m kedt.model" in r["detail"], (text, code, r)
+    finally:
+        pointer(old)
+    assert get("/api/meta")[0] == 200
+
+
+def test_db_read_only():
+    """DB는 읽기 전용(mode=ro)으로 연다: 없는 DB 파일을 만들지 않는다."""
+    missing = os.path.join(TMP, "missing.sqlite")
+    os.environ["KEDT_DB"] = missing
+    logging.disable(logging.ERROR)                                       # 예상한 500의 traceback은 숨긴다
+    try:
+        assert get("/api/series/us_ip")[0] == get("/api/events")[0] == 500           # 파일 없음 ≠ 테이블 없음
+        assert post("/api/events/%s/status" % FED_ID, {"status": "approved"})[0] == 500   # 쓰기 경로도 파일을 만들지 않는다
+        assert post("/api/events/collect", {})[0] == 500 and not COLLECTING.locked()       # 실패해도 잠금은 풀린다
+    finally:
+        logging.disable(logging.NOTSET)
+        os.environ["KEDT_DB"] = DB
+    assert not os.path.exists(missing)
+
+
+def serve():
+    """빈 포트에 묶은 소켓으로 uvicorn을 백그라운드 스레드에서 띄운다."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    while not server.started:
+        assert thread.is_alive(), "uvicorn이 뜨지 못했다"
+        time.sleep(0.01)
+    return server, thread, "http://127.0.0.1:%d" % sock.getsockname()[1]
+
+
+if __name__ == "__main__":
+    server, thread, BASE = serve()
+    try:
+        for name, fn in list(globals().items()):
+            if name.startswith("test_"):
+                fn()
+                print("ok", name)
+    finally:
+        server.should_exit = True
+        thread.join()
+        shutil.rmtree(TMP)

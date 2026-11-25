@@ -1,0 +1,209 @@
+// API 응답 형식과 호출. 응답은 서버가 계산한다(브라우저는 반응을 계산하지 않는다).
+
+export type Range = [string, string]
+
+export interface Identification {
+  method: string
+  instrument: string
+  instrument_exclude: Range[]
+  sample: { start: string; end: string }
+  n: number
+  n_nonzero: number
+  first_stage: { r2: number; F: number; F_robust: number }
+  bootstrap: { method: string; block: number; reps: number; seed: number }
+  normalization: { method: string; kappa: number; period: string }
+}
+
+export interface Meta {
+  version: string
+  schema: number
+  data_asof: string
+  sample: { start: string; end: string }
+  n_obs: number
+  lag_order: number
+  stable: boolean
+  warnings: string[]
+  variables: Record<string, { transform: 'log' | 'level'; unit: 'percent' | 'percentage points'; label: string }>
+  imputed: [string, string][]
+  periods: string[]
+  spec: Record<string, unknown>
+  assumptions: string[]
+  identification: Identification
+  with_crisis: { identification: Identification }
+  pre2020: { sample: { start: string; end: string }; n_obs: number; lag_order: number; stable: boolean; identification: Identification }
+  series: Record<string, { label: string; unit: string; n_obs: number; last_period: string | null; last_value: number | null; vintage: string | null }>
+  event_study?: EventStudyMeta // 예전 모델에는 없다
+}
+
+export interface Band {
+  response: number[]
+  lo68: number[]
+  hi68: number[]
+  lo90: number[]
+  hi90: number[]
+}
+
+export interface Simulation {
+  version: string
+  data_asof: string
+  shock_bp: number
+  periods: string[]
+  variables: Record<string, Band & { baseline: { mean: number[]; lo68: number[]; hi68: number[]; lo90: number[]; hi90: number[] }; scenario: number[] }>
+  comparisons: Record<'recursive' | 'with_crisis' | 'pre2020', Record<string, Band>>
+  event_study?: { horizons: number[]; main: Record<string, StudyBand>; with_crisis: Record<string, StudyBand> } // 충격 크기에 맞춘 값. 예전 모델에는 없다
+}
+
+/** 일별 사건 연구 한 결과: 시차(영업일)별 반응과 구간, 관측 수 */
+export interface StudyBand extends Band {
+  n: number[]
+  r2: number[]
+}
+export interface Outcome { label: string; unit: string; transform?: string }
+interface StudySample { start: string; end: string; n: number; exclude: Range[] }
+export interface EventStudyMeta {
+  method: string
+  instrument: string
+  window: string // 창 규칙 문장
+  horizons: number[]
+  outcomes: Record<string, Outcome>
+  normalization: { kappa: number; shock_size: number }
+  sample: StudySample
+  sample_with_crisis: StudySample
+  limits: string[]
+  warnings: string[]
+}
+
+/** 유형별 사건 연구(/api/event-studies). 결과는 충격 1단위당 평균 반응 */
+export interface TypeBand { mean: number[]; se: number[]; lo68: number[]; hi68: number[]; lo90: number[]; hi90: number[]; n: number[]; r2: number[] }
+export interface TypeStudy {
+  available: boolean
+  label: string
+  category: string | null
+  reason?: string // available = false일 때
+  unit?: string // 충격 1단위가 무엇인지(문장)
+  method?: 'size' | 'dummy' | 'daily'
+  rule?: 'next_day' | 'same_day'
+  source?: { citation: string; url: string; licence: string } | null
+  sample?: { start: string; end: string }
+  exclude?: Range[]
+  n_events?: { main: number; all: number } // 사건(또는 날) 수. 표의 n은 회귀 관측 수
+  review?: { excluded?: string[]; added?: string[]; unmatched?: string[] } // 검토가 사건 목록에 반영된 날짜
+  main?: Record<string, TypeBand>
+  all?: Record<string, TypeBand>
+  limits?: string[]
+}
+export interface EventStudies {
+  horizons: number[]
+  outcomes: Record<string, Outcome>
+  types: Record<string, TypeStudy>
+}
+
+export interface Series {
+  id: string
+  label: string
+  unit: string
+  transform: string
+  start: string
+  observations: { period: string; value: number }[]
+}
+
+export type Bench = 'rw' | 'rw_drift' | 'ar1'
+
+export interface TargetScore {
+  n: number[]
+  rmse: Record<'var' | Bench, number[]>
+  ratio: Record<Bench, number[]>
+  cover68: number[]
+  cover90: number[]
+}
+
+export interface Validation {
+  method: string
+  origins: { first: string; last: string; n: number; skipped: string[] }
+  targets: { first: string; last: string }
+  horizons: number[]
+  exclude_targets: Range
+  imputed_targets: [string, string][]
+  benchmarks: Record<Bench, string>
+  units: string
+  lag_order: Record<string, number>
+  unstable: number
+  warnings: string[]
+  all: Record<string, TargetScore>
+  ex_covid: Record<string, TargetScore>
+  limits: string[]
+}
+
+export type Status = 'auto' | 'approved' | 'rejected'
+/** LLM 제안(미검토). 수치는 없다 */
+export interface Note { model: string; title_ko: string; category: string; kind: string; relevance: number; reason: string }
+
+/** 이슈 한 건: 공식 출처의 제목과 링크만(본문 없음). 분류는 규칙 기반, status = 'auto'(검토 전) */
+export interface IssueEvent {
+  id: string
+  source: string
+  category: string
+  kind: 'decision' | 'other'
+  published: string // ISO, UTC
+  title: string
+  url: string
+  country: string
+  lat: number
+  lon: number
+  status: Status
+  note?: Note | null
+}
+
+export interface Events {
+  events: IssueEvent[] // 최신 먼저
+  labels: Record<'category' | 'source' | 'kind', Record<string, string>> & { status?: Record<string, string> }
+  collected?: { latest: string | null; by_source?: Record<string, string> } // 마지막 수집 시각(UTC). 예전 API에는 없다
+}
+
+/** status 0 = 연결 실패. detail = API가 준 메시지(문자열로 정리) */
+export class ApiError extends Error {
+  constructor(public status: number, public detail: string) {
+    super(detail)
+  }
+}
+
+async function get<T>(path: string, params: Record<string, string | number | null>, signal?: AbortSignal): Promise<T> {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== null) q.set(k, String(v))
+  return call<T>(`/api/${path}?${q}`, { signal })
+}
+
+async function call<T>(url: string, init: RequestInit): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(url, init)
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new ApiError(0, 'API 서버에 연결할 수 없다')
+  }
+  const body = await res.json().catch(() => null)
+  if (res.ok && body) return body as T
+  // 422는 detail이 목록, 나머지는 문자열. 본문이 없으면(개발 서버 프록시의 500 = 백엔드 꺼짐) 상태만 알린다
+  const d = body?.detail
+  const detail = typeof d === 'string' ? d : Array.isArray(d) ? d.map((x: { msg?: string }) => x.msg).join('; ') : `HTTP ${res.status}: 응답 본문 없음 (API 서버가 꺼져 있을 수 있다)`
+  throw new ApiError(res.status, detail)
+}
+
+export const fetchMeta = (version: string | null) => get<Meta>('meta', { version })
+export const fetchValidation = (version: string) => get<Validation>('validation', { version })
+export const fetchSeries = (id: string, start: string, version: string) => get<Series>(`series/${id}`, { start, version })
+export const fetchSimulation = (shock_bp: number, version: string, signal: AbortSignal) =>
+  get<Simulation>('simulate', { shock_bp, version }, signal)
+// 필터는 화면에서 건다(범주 칩·상태의 건수를 한 번에 세려고 전부 받는다)
+export const fetchEvents = (limit: number, signal: AbortSignal) => get<Events>('events', { limit }, signal)
+export const fetchEventStudies = (signal: AbortSignal) => get<EventStudies>('event-studies', {}, signal)
+/** 검토: 승인·기각·자동으로 되돌리기. 404 = 모르는 id(또는 경로가 아직 없음), 422 = 잘못된 값 */
+/** 수집기 한 번 실행 결과(출처별). 409 = 이미 실행 중 */
+export interface CollectSource { source: string; fetched?: number; new?: number; decisions?: number; skipped?: number; latest?: string | null; error?: string | null }
+export interface CollectResult { ok: boolean; sources: CollectSource[] }
+export const postCollect = () =>
+  call<CollectResult>('/api/events/collect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+export const postStatus = (id: string, status: Status) =>
+  call<{ id: string; status: Status }>(`/api/events/${encodeURIComponent(id)}/status`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }),
+  })

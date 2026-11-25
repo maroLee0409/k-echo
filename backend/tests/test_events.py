@@ -1,0 +1,584 @@
+"""일별 사건 연구 점검 (네트워크·실제 DB·실제 xlsx 없음).
+
+실행: cd backend && .venv/bin/python tests/test_events.py
+test_model·test_validate·test_api가 synth_daily를 가져다 쓴다(모듈을 읽을 때 무거운 계산 없음).
+"""
+import os
+import sqlite3
+import sys
+import warnings
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from kedt import events  # noqa: E402
+from kedt.events import (HORIZONS, INSTRUMENT, LIMITS, OUTCOMES, TYPES, WINDOW, apply, block, changes, load,  # noqa: E402
+                         regress, review, studies, study, window)
+from kedt.ingest import SCHEMA, store  # noqa: E402
+from kedt.model import SPEC  # noqa: E402
+from kedt.series import LABELS, SERIES  # noqa: E402
+
+TRUE = {"kr_fx_d": (5.0, 3.0), "kr_rate3_d": (0.8, -0.2), "kr_rate10_d": (0.6, 0.1), "kr_kospi_d": (-10.0, -4.0)}
+LATE = 3   # kr_rate10_d는 처음 LATE개 발표 다음 날부터 있다 → 그 발표들은 pre가 없다
+TAIL = 15  # 자료는 마지막 발표 다음 15번째 영업일에서 끝난다 → 마지막 발표는 k=20에서만 빠진다
+ANN = [d.strftime("%Y-%m-%d") for d in pd.date_range("2000-02-02", "2024-10-01", freq="45D")]  # 주말·휴일 발표도 있다
+
+
+def synth_daily(noise=0.0, seed=0):
+    """합성 {시리즈: {날짜: 값}} (INSTRUMENT, OUTCOMES). 영업일 = 2000-01-03 ~ 평일 중 무작위 97%(나머지는 휴일).
+    발표 = ANN, z ~ N(0, 0.05²). 시리즈의 하루 변화(log는 100·ln 단위, level은 %p) = noise·N(0, 1)에 더해
+    발표 다음 1번째 영업일에 a·z, 5번째에 b·z (TRUE의 (a, b)) → 서프라이즈 1단위당 참 반응 k=1,2: a, k≥5: a+b."""
+    rng = np.random.default_rng(seed)
+    cal = np.array([d for d in pd.bdate_range("2000-01-03", "2024-12-31").strftime("%Y-%m-%d") if rng.random() > 0.03])
+    z = rng.normal(0, 0.05, len(ANN))
+    first = np.searchsorted(cal, ANN, side="right")  # 발표 다음 첫 영업일
+    cal = cal[:first[-1] + TAIL]
+    raw = {INSTRUMENT: dict(zip(ANN, z.tolist()))}
+    for s, (a, b) in TRUE.items():
+        dx = noise * rng.standard_normal(len(cal))
+        dx[first] += a * z
+        dx[first + 4] += b * z
+        x = np.cumsum(dx)
+        raw[s] = dict(zip(cal.tolist(), (1000 * np.exp(x / 100) if SERIES[s][2] == "log" else 3 + x).tolist()))
+    raw["kr_rate10_d"] = {d: v for d, v in raw["kr_rate10_d"].items() if d > ANN[LATE - 1]}
+    return raw
+
+
+def true(s):
+    a, b = TRUE[s]
+    return np.array([a if k < 5 else a + b for k in HORIZONS])
+
+
+def inside(d, ranges):
+    return any(lo <= d[:7] <= hi for lo, hi in ranges)
+
+
+def test_window():
+    """수요일 01-03 영업일, 목요일 01-04 휴일, 주말 01-06·07."""
+    dates = ["2024-01-02", "2024-01-03", "2024-01-05", "2024-01-08", "2024-01-09", "2024-01-10"]
+    assert window(dates, "2024-01-03", 1) == (1, 2)    # 영업일 발표: pre = 그날 종가, post_1 = 휴일 건너 01-05
+    assert window(dates, "2024-01-04", 1) == (1, 2)    # 휴일 발표: pre = 전 영업일
+    assert window(dates, "2024-01-06", 1) == (2, 3)    # 토요일 발표: pre = 금요일, post_1 = 월요일
+    assert window(dates, "2024-01-03", 2) == (1, 3)    # k번째 = 관측이 있는 날로 센다
+    assert window(dates, "2024-01-03", 4) == (1, 5)
+    assert window(dates, "2024-01-03", 5) is None      # 자료 끝 넘어감
+    assert window(dates, "2024-01-02", 1) == (0, 1)    # 첫 관측일 발표
+    assert window(dates, "2024-01-01", 1) is None      # 첫 관측 전 발표: pre 없음
+    assert window(dates, "2024-01-10", 1) is None      # 마지막 관측일 발표: post 없음
+
+
+def test_changes():
+    obs = {"2024-01-05": 110.0, "2024-01-02": 100.0, "2024-01-08": 121.0}    # 정렬 안 된 dict도 된다
+    days = ["2024-01-01", "2024-01-02", "2024-01-06", "2024-01-08"]
+    lg, lv = changes(obs, "log", days, 1), changes(obs, "level", days, 1)
+    assert np.isnan(lg[0]) and np.isnan(lg[3]) and np.isnan(lv[0]) and np.isnan(lv[3])
+    assert np.allclose(lg[1:3], 100 * np.log(1.1)) and lv[1:3].tolist() == [10.0, 11.0]
+    assert np.isclose(changes(obs, "log", days, 2)[1], 100 * np.log(1.21)) and np.isnan(changes(obs, "log", days, 2)[2])
+
+
+def db_with(raw):
+    con = sqlite3.connect(":memory:")
+    con.execute(SCHEMA)
+    for s, o in raw.items():
+        store(con, s, o, "2025-01-01")
+    return con
+
+
+def test_recovery():
+    """잡음 없는 합성 DB: 기울기 = 참 반응(정확히), R² = 1, 끝이 없는 발표는 빠지고 n이 맞는다."""
+    raw = load(db_with(synth_daily()), "2025-01-01")
+    ex = SPEC["instrument_exclude"]
+    sample, r = study(raw, ex, 1.0)
+    kept = [d for d in ANN if not inside(d, ex)]
+    assert sample == {"start": kept[0], "end": kept[-1], "n": len(kept), "exclude": ex} and len(kept) < len(ANN) - 10
+    for s in OUTCOMES:
+        assert np.allclose(r[s]["mean"], true(s), atol=1e-6), (s, r[s]["mean"])
+        assert np.allclose(r[s]["r2"], 1, atol=1e-6) and max(r[s]["se"]) < 1e-5, s
+        late = LATE if s == "kr_rate10_d" else 0          # 처음 3개 발표는 kr_rate10_d에서만 빠진다(위기 구간 밖)
+        assert r[s]["n"] == [len(kept) - late - (k > TAIL) for k in HORIZONS], (s, r[s]["n"])
+    assert study(raw, ex, -2.5)[1]["kr_fx_d"]["mean"] == [round(-2.5 * x, 6) for x in true("kr_fx_d")]
+
+
+def test_noisy_recovery():
+    """잡음이 있으면: 참값이 ±4 SE 안, k가 길수록 SE가 커진다(누적 잡음)."""
+    r = study(synth_daily(noise=0.3, seed=1), SPEC["instrument_exclude"], 1.0)[1]
+    for s in OUTCOMES:
+        m, se = np.array(r[s]["mean"]), np.array(r[s]["se"])
+        assert (np.abs(m - true(s)) < 4 * se).all() and se[0] > 0 and se[-1] > 2 * se[0], (s, m, se)
+
+
+def test_exclude():
+    """제외는 발표 달 기준, 양끝 달 포함. 주 표본은 두 구간, with_crisis는 2020 구간만."""
+    raw = synth_daily(noise=0.3)
+    ex, exc = SPEC["instrument_exclude"], SPEC["with_crisis_exclude"]
+    base, base_c = study(raw, ex, 1.0), study(raw, exc, 1.0)
+    assert base_c[0]["n"] == len([d for d in ANN if not inside(d, exc)]) > base[0]["n"]
+    crisis = dict(raw, **{INSTRUMENT: {d: 50.0 if "2008-07" <= d[:7] <= "2009-06" else x for d, x in raw[INSTRUMENT].items()}})
+    assert study(crisis, ex, 1.0) == base and study(crisis, exc, 1.0) != base_c
+    covid = dict(raw, **{INSTRUMENT: {d: 50.0 if "2020-03" <= d[:7] <= "2020-12" else x for d, x in raw[INSTRUMENT].items()}})
+    assert study(covid, ex, 1.0) == base and study(covid, exc, 1.0) == base_c
+    for d, moved in (("2008-07-01", False), ("2009-06-30", False), ("2008-06-30", True), ("2009-07-01", True)):
+        assert d not in raw[INSTRUMENT]
+        extra = dict(raw, **{INSTRUMENT: dict(raw[INSTRUMENT], **{d: 1.0})})
+        s, r = study(extra, ex, 1.0)
+        assert (s["n"] == base[0]["n"] + 1) == moved and (r != base[1]) == moved, d
+        assert study(extra, exc, 1.0)[0]["n"] == base_c[0]["n"] + 1, d
+
+
+def test_normalization():
+    """block: 반응 = 기울기 × shock_size / kappa, SE도 같은 배수. 주 표본과 with_crisis 모두."""
+    raw = synth_daily(noise=0.3)
+    a = block(raw, SPEC, 0.5)
+    sample, r = study(raw, SPEC["instrument_exclude"], 1.0)
+    sample_c, r_c = study(raw, SPEC["with_crisis_exclude"], 1.0)
+    assert a["sample"] == sample and a["sample_with_crisis"] == sample_c
+    for got, slope in ((a["irf"], r), (a["irf_with_crisis"], r_c)):
+        for s in OUTCOMES:
+            assert np.allclose(got[s]["mean"], 0.5 * np.array(slope[s]["mean"]), atol=2e-6), s   # 0.25 / 0.5
+            assert np.allclose(got[s]["se"], 0.5 * np.array(slope[s]["se"]), atol=2e-6), s
+            assert got[s]["n"] == slope[s]["n"] and got[s]["r2"] == slope[s]["r2"]
+    b, c = block(raw, SPEC, 1.0), block(raw, dict(SPEC, shock_size=0.5), 0.5)
+    for s in OUTCOMES:
+        for k in ("mean", "se"):
+            assert np.allclose(b["irf"][s][k], np.array(a["irf"][s][k]) / 2, atol=2e-6), (s, k)
+            assert np.allclose(c["irf"][s][k], np.array(a["irf"][s][k]) * 2, atol=2e-6), (s, k)
+    assert a["normalization"] == {"kappa": 0.5, "shock_size": 0.25}
+
+
+def test_hc1():
+    """regress의 SE = HC1 샌드위치 × n/(n−2). 이분산 자료에서 보통 OLS SE와 다르다."""
+    rng = np.random.default_rng(3)
+    n = 200
+    z = rng.normal(0, 1, n)
+    y = 2 + 3 * z + np.abs(z) * 1.5 * rng.normal(0, 1, n)
+    y[5] = np.nan                                                          # NaN 행은 빠진다
+    b, se, m, r2 = regress(y, z)
+    ok = ~np.isnan(y)
+    X = np.column_stack([np.ones(ok.sum()), z[ok]])
+    XtXi = np.linalg.inv(X.T @ X)
+    beta = XtXi @ X.T @ y[ok]
+    e = y[ok] - X @ beta
+    hc1 = np.sqrt((XtXi @ (X.T * e ** 2) @ X @ XtXi)[1, 1] * m / (m - 2))
+    plain = np.sqrt(e @ e / (m - 2) * XtXi[1, 1])
+    assert m == n - 1 and np.isclose(b, beta[1]) and np.isclose(se, hc1) and se > 1.2 * plain, (se, hc1, plain)
+    assert np.isclose(r2, 1 - e @ e / ((y[ok] - y[ok].mean()) ** 2).sum())
+    try:
+        regress(np.array([1.0, 2.0, np.nan]), np.array([0.0, 1.0, 2.0]))
+    except ValueError as err:
+        assert "2개" in str(err)
+    else:
+        raise AssertionError("발표 2개로는 회귀하지 않는다")
+
+
+def test_block_fields():
+    a = block(synth_daily(), SPEC, 0.758)
+    assert list(a) == ["method", "instrument", "window", "horizons", "outcomes", "normalization", "sample",
+                       "sample_with_crisis", "limits", "warnings", "irf", "irf_with_crisis"]
+    assert a["instrument"] == INSTRUMENT and a["horizons"] == HORIZONS == [1, 2, 5, 10, 20] and a["window"] == WINDOW
+    assert a["outcomes"] == {"kr_fx_d": {"label": LABELS["kr_fx_d"], "transform": "log", "unit": "percent"},
+                             "kr_rate3_d": {"label": LABELS["kr_rate3_d"], "transform": "level", "unit": "percentage points"},
+                             "kr_rate10_d": {"label": LABELS["kr_rate10_d"], "transform": "level", "unit": "percentage points"},
+                             "kr_kospi_d": {"label": LABELS["kr_kospi_d"], "transform": "log", "unit": "percent"}}
+    assert a["limits"] == LIMITS and len(LIMITS) == 4 and a["warnings"] == []
+    assert a["sample"]["exclude"] == SPEC["instrument_exclude"] and a["sample_with_crisis"]["exclude"] == SPEC["with_crisis_exclude"]
+    for blk in (a["irf"], a["irf_with_crisis"]):
+        assert list(blk) == OUTCOMES and all(list(r) == ["mean", "se", "n", "r2"] for r in blk.values())
+        assert all(len(x) == len(HORIZONS) for r in blk.values() for x in r.values())
+
+
+def test_warnings_recorded():
+    """block 안의 경고는 event_study warnings에 모이고 밖(월간 모형의 warnings)으로 새지 않는다."""
+    real = events.regress
+
+    def noisy(y, z, *lags):
+        warnings.warn("시험 경고")
+        return real(y, z, *lags)
+    events.regress = noisy
+    try:
+        with warnings.catch_warnings(record=True) as outer:
+            warnings.simplefilter("always")
+            a = block(synth_daily(), SPEC, 0.5)
+    finally:
+        events.regress = real
+    assert a["warnings"] == ["UserWarning: 시험 경고"] and outer == [], (a["warnings"], outer)
+
+
+def test_load():
+    raw = synth_daily()
+    con = db_with(raw)
+    assert load(con, "2025-01-01") == raw
+    store(con, "kr_fx_d", {"2010-01-04": 1.0}, "2025-02-01")
+    assert load(con, "2025-01-31") == raw and load(con, "2025-02-01")["kr_fx_d"]["2010-01-04"] == 1.0
+    try:
+        load(con, "2024-12-31")
+    except ValueError as e:
+        assert INSTRUMENT in str(e)
+    else:
+        raise AssertionError("vintage 전에는 관측이 없다")
+
+
+PLANT = {"kr_fx_d": 2.0, "kr_rate3_d": -0.3, "kr_rate10_d": 0.5, "kr_kospi_d": -4.0}
+RULES = ("next_day", "same_day")
+METHODS = ("size", "dummy", "daily")
+ENTRY = ["available", "label", "category", "unit", "method", "rule", "source", "review", "sample", "exclude", "n_events",
+         "main", "all", "limits"]
+CELL = ["mean", "se", "lo68", "hi68", "lo90", "hi90", "n", "r2"]
+
+
+def synth_type(method, rule, noise=0.0, seed=0):
+    """합성 {"ev": 사건 계열, OUTCOMES}. 영업일은 synth_daily처럼 평일 중 97%이고 모든 결과 시리즈에 같다.
+    사건 = ANN(45일 간격, 주말·휴일 포함; size는 크기 ~ N(0, 1), dummy는 1), daily는 모든 영업일(크기 ~ N(0, 1)).
+    하루 변화 = noise·N(0, 1)에 더해 사건마다 rule의 post_1 날에 PLANT[s]·크기 → k = 1의 참 반응 = PLANT[s]."""
+    rng = np.random.default_rng(seed)
+    cal = np.array([d for d in pd.bdate_range("2000-01-03", "2024-12-31").strftime("%Y-%m-%d") if rng.random() > 0.03])
+    days = cal.tolist() if method == "daily" else ANN
+    size = np.ones(len(days)) if method == "dummy" else rng.normal(0, 1, len(days))
+    post = np.searchsorted(cal, days, side="right" if rule == "next_day" else "left")
+    raw = {"ev": dict(zip(days, size.tolist()))}
+    for s in OUTCOMES:
+        dx = noise * rng.standard_normal(len(cal) + 1)
+        np.add.at(dx, post, PLANT[s] * size)
+        x = np.cumsum(dx[:-1])
+        raw[s] = dict(zip(cal.tolist(), (1000 * np.exp(x / 100) if SERIES[s][2] == "log" else 3 + x).tolist()))
+    return raw
+
+
+def eventdata(mod, fn, *args):
+    """sys.modules의 kedt.eventdata를 mod로 바꿔(None = 모듈 없음) fn(*args). 실제 모듈 유무와 무관한 시험용."""
+    saved = sys.modules.get("kedt.eventdata", sys)
+    sys.modules["kedt.eventdata"] = mod
+    try:
+        return fn(*args)
+    finally:
+        if saved is sys:
+            del sys.modules["kedt.eventdata"]
+        else:
+            sys.modules["kedt.eventdata"] = saved
+
+
+def test_window_same_day():
+    """same_day: pre = D 전 마지막 관측, post_k = D 포함 k번째. 01-04 휴일, 01-06·07 주말."""
+    dates = ["2024-01-02", "2024-01-03", "2024-01-05", "2024-01-08", "2024-01-09", "2024-01-10"]
+    w = lambda d, k: window(dates, d, k, "same_day")  # noqa: E731
+    assert w("2024-01-03", 1) == (0, 1)                # 영업일 사건: post_1 = D 자신
+    assert w("2024-01-04", 1) == (1, 2)                # 휴일 사건: next_day와 같은 창
+    assert w("2024-01-06", 1) == (2, 3) == window(dates, "2024-01-06", 1)   # 토요일: 금 → 월
+    assert w("2024-01-03", 2) == (0, 2) and w("2024-01-03", 5) == (0, 5) and w("2024-01-03", 6) is None
+    assert w("2024-01-02", 1) is None and w("2024-01-01", 1) is None        # 첫 관측일 이하: pre 없음
+    assert w("2024-01-10", 1) == (4, 5) and w("2024-01-11", 1) is None      # 마지막 관측일은 post가 될 수 있다
+    obs = {"2024-01-02": 100.0, "2024-01-03": 110.0, "2024-01-05": 121.0, "2024-01-08": 133.1}
+    days = ["2024-01-03", "2024-01-04", "2024-01-06", "2024-01-02"]
+    same, nxt = changes(obs, "level", days, 1, "same_day"), changes(obs, "level", days, 1)
+    assert np.allclose(same[:3], [10, 11, 12.1]) and np.isnan(same[3])
+    assert np.allclose(nxt, [11, 11, 12.1, 10])        # 휴일·주말 사건은 두 규칙이 같다
+    assert np.allclose(changes(obs, "level", days[:1], 2, "same_day"), [21]) and np.allclose(changes(obs, "level", days[:1], 2), [23.1])
+
+
+def test_methods_recover():
+    """방법 3 × 창 규칙 2, 잡음 없는 합성 자료: k = 1 반응 = 심은 값, R² = 1. size는 모든 k에서 정확, daily는 k > 1에서
+    다른 날 값이 잡음이 되어 ±4 SE 안. 다른 규칙으로 추정하면 틀린다."""
+    for method in METHODS:
+        for rule in RULES:
+            raw = synth_type(method, rule)
+            r = study(raw, [], 1.0, "ev", method, rule, "2000-01-01")[1]
+            for s in OUTCOMES:
+                m, se = np.array(r[s]["mean"]), np.array(r[s]["se"])
+                assert abs(m[0] - PLANT[s]) < 2e-6 and abs(r[s]["r2"][0] - 1) < 2e-6, (method, rule, s, m)
+                assert method != "size" or np.allclose(m, PLANT[s], atol=2e-6), (rule, s, m)
+                assert method != "daily" or (np.abs(m - PLANT[s]) < 4 * se + 2e-6).all(), (rule, s, m, se)
+            wrong = study(raw, [], 1.0, "ev", method, RULES[rule == "next_day"], "2000-01-01")[1]
+            assert all(abs(wrong[s]["mean"][0] - PLANT[s]) > 0.1 * abs(PLANT[s]) for s in OUTCOMES), (method, rule)
+
+
+def test_dummy_means():
+    """dummy의 k = 1 기울기 = 사건 창 영업일의 평균 변화 − 다른 영업일의 평균 변화. 사건 창 영업일은 따로 센다:
+    next_day는 D 이하 마지막 영업일, same_day는 D 이상 첫 영업일."""
+    for rule in RULES:
+        raw = synth_type("dummy", rule, noise=0.3, seed=2)
+        r = study(raw, [], 1.0, "ev", "dummy", rule, "2000-01-01")[1]
+        for s in OUTCOMES:
+            dates = sorted(raw[s])
+            rows = [d for d in dates if d <= ANN[-1]]
+            hit = {max(d for d in dates if d <= D) if rule == "next_day" else min(d for d in dates if d >= D) for D in ANN}
+            assert len(hit) == len(ANN)
+            y = changes(raw[s], SERIES[s][2], rows, 1, rule)
+            on = np.array([d in hit for d in rows])
+            assert r[s]["n"][0] == (~np.isnan(y)).sum()
+            assert abs(r[s]["mean"][0] - (np.nanmean(y[on]) - np.nanmean(y[~on]))) < 2e-6, (rule, s)
+
+
+def test_hac():
+    """regress(y, z, L) = Bartlett 가중 L 시차 Newey–West × n/(n−2). L = 0이면 HC1. 겹치는 창(양의 자기상관)에서 HC1보다 크다."""
+    rng = np.random.default_rng(5)
+    n, L = 500, 4
+    z = np.convolve(rng.normal(0, 1, n + L), np.ones(L + 1), "valid")
+    y = 1 + 2 * z + np.convolve(rng.normal(0, 1, n + L), np.ones(L + 1), "valid")
+    b, se, m, _ = regress(y, z, L)
+    X = np.column_stack([np.ones(n), z])
+    XtXi = np.linalg.inv(X.T @ X)
+    g = X * (y - X @ XtXi @ X.T @ y)[:, None]
+    S = g.T @ g
+    for lag in range(1, L + 1):
+        G = g[lag:].T @ g[:-lag]
+        S += (1 - lag / (L + 1)) * (G + G.T)
+    nw = np.sqrt((XtXi @ S @ XtXi)[1, 1] * n / (n - 2))
+    hc1 = regress(y, z)[1]
+    assert m == n and np.isclose(se, nw) and np.isclose(regress(y, z, 0)[1], hc1) and se > 1.3 * hc1, (se, nw, hc1)
+
+
+def test_hac_lags():
+    """size는 모든 k에서 HC1(시차 0), dummy·daily는 k − 1 시차. study의 daily k = 5 SE는 HC1과 다르다."""
+    seen, real = [], events.regress
+
+    def spy(y, z, lags=0):
+        seen.append(lags)
+        return real(y, z, lags)
+    events.regress = spy
+    try:
+        for method in METHODS:
+            seen.clear()
+            study(synth_type(method, "next_day"), [], 1.0, "ev", method, "next_day", "2000-01-01")
+            assert seen == ([0] * 5 if method == "size" else [k - 1 for k in HORIZONS]) * len(OUTCOMES), (method, seen)
+    finally:
+        events.regress = real
+    raw = synth_type("daily", "same_day", noise=0.3, seed=4)
+    r = study(raw, [], 1.0, "ev", "daily", "same_day", "2000-01-01")[1]["kr_fx_d"]
+    y = changes(raw["kr_fx_d"], "log", list(raw["ev"]), 5, "same_day")
+    z = np.array(list(raw["ev"].values()))
+    assert abs(r["se"][2] - regress(y, z, 4)[1]) < 1e-6 and abs(r["se"][2] - regress(y, z)[1]) > 1e-3, r["se"]
+
+
+def test_studies_samples():
+    """main은 instrument_exclude 달의 사건(dummy는 그 달의 영업일도)을 빼고 all은 아무것도 빼지 않는다(us_mp만
+    with_crisis_exclude). trade는 2017-01-01 전 사건과 영업일을 쓰지 않는다."""
+    ex = SPEC["instrument_exclude"]
+    rng = np.random.default_rng(6)
+    raw = dict(synth_daily(noise=0.3), ev_trade={d: 1.0 for d in ANN}, ev_eu_mp=dict(zip(ANN, rng.normal(0, 3, len(ANN)).tolist())))
+    a = eventdata(None, studies, raw, SPEC, 0.08)["types"]
+    t, eu = a["trade"], a["eu_mp"]
+    since = [d for d in ANN if d >= "2017-01-01"]
+    kept = [d for d in since if not inside(d, ex)]
+    assert t["available"] and t["sample"] == {"start": kept[0], "end": kept[-1]} and t["exclude"] == ex
+    assert t["n_events"] == {"main": len(kept), "all": len(since)} and len(since) > len(kept) > 30
+    assert eu["n_events"] == {"main": len([d for d in ANN if not inside(d, ex)]), "all": len(ANN)}
+    assert eu["sample"] == {"start": ANN[0], "end": [d for d in ANN if not inside(d, ex)][-1]}
+    for s in OUTCOMES:
+        dates = [d for d in sorted(raw[s]) if "2017-01-01" <= d <= ANN[-1]]
+        assert t["main"][s]["n"][0] == len([d for d in dates if not inside(d, ex)]) and t["all"][s]["n"][0] == len(dates), s
+    old = dict(raw, kr_fx_d={d: x * (1.1 if d < "2016-12-31" else 1) for d, x in raw["kr_fx_d"].items()},
+               ev_trade=dict(raw["ev_trade"], **{"2016-12-28": 1.0, "2016-12-30": 1.0}))
+    b = eventdata(None, studies, old, SPEC, 0.08)["types"]
+    assert b["trade"] == t and b["eu_mp"] != eu                          # 2017 전 값·사건은 trade와 무관
+    for d in ("2020-05-14", "2008-10-15"):                                # 제외 구간 안(목요일, 둘 다 평일)
+        assert d not in ANN
+        c = eventdata(None, studies, dict(raw, ev_trade=dict(raw["ev_trade"], **{d: 1.0}),
+                                          ev_eu_mp=dict(raw["ev_eu_mp"], **{d: 50.0})), SPEC, 0.08)["types"]
+        assert c["eu_mp"]["main"] == eu["main"] and c["eu_mp"]["all"] != eu["all"], d
+        assert c["trade"]["main"] == t["main"] and (c["trade"]["all"] != t["all"]) == (d >= "2017"), d
+    for d, moved in (("2020-05-14", False), ("2008-10-15", True)):        # us_mp: all도 2020 구간은 뺀다
+        c = eventdata(None, studies, dict(raw, **{INSTRUMENT: dict(raw[INSTRUMENT], **{d: 1.0})}), SPEC, 0.08)["types"]
+        assert c["us_mp"]["main"] == a["us_mp"]["main"] and (c["us_mp"]["all"] != a["us_mp"]["all"]) == moved, d
+
+
+def test_unavailable():
+    """사건 계열이 없거나, 주 표본 사건이 30개 미만이거나, 기간 형식이 틀리면 available false와 이유. 나머지는 그대로."""
+    raw = synth_daily(noise=0.3)
+    a = eventdata(None, studies, raw, SPEC, 0.08)["types"]
+    assert list(a) == list(TYPES) == ["us_mp", "eu_mp", "jp_mp", "kr_mp", "energy", "trade", "geo"] and a["us_mp"]["available"]
+    for t in list(TYPES)[1:]:
+        assert a[t]["available"] is False and TYPES[t][1] in a[t]["reason"] and "없다" in a[t]["reason"], t
+        assert list(a[t]) == ["available", "label", "category", "unit", "method", "rule", "source", "review", "reason"], t
+        assert a[t]["review"] == events.NO_REVIEW, t
+    ex = SPEC["instrument_exclude"]
+    rng = np.random.default_rng(7)
+    out = [d for d in ANN if inside(d, ex)]                               # 주 표본 밖 사건은 세지 않는다
+    for n, ok in ((29, False), (30, True)):
+        ev = {d: float(rng.normal()) for d in [d for d in ANN if not inside(d, ex)][:n] + out}
+        b = eventdata(None, studies, dict(raw, ev_jp_mp=ev), SPEC, 0.08)["types"]
+        assert b["jp_mp"]["available"] is ok and b["us_mp"] == a["us_mp"] and b["geo"] == a["geo"], n
+        assert ok or "29개" in b["jp_mp"]["reason"]
+        assert not ok or (b["jp_mp"]["n_events"] == {"main": 30, "all": 30 + len(out)} and list(b["jp_mp"]) == ENTRY)
+    bad = eventdata(None, studies, dict(raw, ev_geo={d[:7]: 1.0 for d in ANN}), SPEC, 0.08)["types"]["geo"]
+    assert bad["available"] is False and "YYYY-MM-DD" in bad["reason"]
+
+
+def test_studies_us_mp():
+    """event_studies의 us_mp = event_study 블록의 숫자(main = irf, all = irf_with_crisis)."""
+    raw = synth_daily(noise=0.3)
+    blk, u = block(raw, SPEC, 0.08), eventdata(None, studies, raw, SPEC, 0.08)["types"]["us_mp"]
+    for name, irf in (("main", blk["irf"]), ("all", blk["irf_with_crisis"])):
+        assert list(u[name]) == OUTCOMES
+        for o in OUTCOMES:
+            assert {k: u[name][o][k] for k in ("mean", "se", "n", "r2")} == irf[o], (name, o)
+    assert u["n_events"] == {"main": blk["sample"]["n"], "all": blk["sample_with_crisis"]["n"]}
+    assert u["sample"] == {k: blk["sample"][k] for k in ("start", "end")} and u["exclude"] == blk["sample"]["exclude"]
+    assert u["limits"][:4] == LIMITS and u["unit"].startswith("발표 30분 창에서 미국 2년물 금리를 25bp")
+
+
+def test_studies_shape():
+    """블록 형식, 구간 = 평균 ± 1·1.645 SE, 표시 이름·출처는 kedt.eventdata.SOURCES가 있으면 그것, 없으면 내장값."""
+    import types
+    raw = dict(synth_daily(noise=0.3), ev_geo=synth_type("daily", "same_day", seed=3)["ev"])
+    plain = eventdata(None, studies, raw, SPEC, 0.08)
+    assert list(plain) == ["horizons", "outcomes", "types"] and plain["horizons"] == HORIZONS
+    assert plain["outcomes"] == {s: {"label": LABELS[s], "unit": "percent" if SERIES[s][2] == "log" else "percentage points"}
+                                 for s in OUTCOMES}
+    g = plain["types"]["geo"]
+    assert list(g) == ENTRY and g["available"] and g["category"] is None and g["source"] is None
+    assert (g["label"], g["method"], g["rule"]) == (TYPES["geo"][5], "daily", "same_day") and len(g["limits"]) == 5
+    assert g["n_events"]["main"] == len([d for d in raw["ev_geo"] if not inside(d, SPEC["instrument_exclude"])])
+    for name in ("main", "all"):
+        for o in OUTCOMES:
+            c = g[name][o]
+            assert list(c) == CELL and all(len(x) == 5 for x in c.values()), (name, o)
+            m, se = np.array(c["mean"]), np.array(c["se"])
+            for k, want in (("lo68", m - se), ("hi68", m + se), ("lo90", m - 1.645 * se), ("hi90", m + 1.645 * se)):
+                assert np.allclose(c[k], want, atol=3e-6), (name, o, k)
+            assert all(type(n) is int for n in c["n"]) and (se > 0).all()
+    assert plain["types"]["us_mp"]["source"]["url"].startswith("https://www.frbsf.org/")
+    fake = types.ModuleType("kedt.eventdata")
+    fake.SOURCES = {"ev_geo": {"label": "지정학 위험 지수", "citation": "C&I", "url": "https://x.org", "licence": "free",
+                               "unit": "표준편차"}}
+    f = eventdata(fake, studies, raw, SPEC, 0.08)["types"]
+    assert f["geo"]["label"] == "지정학 위험 지수" and f["geo"]["source"] == {"citation": "C&I", "url": "https://x.org", "licence": "free"}
+    assert f["geo"]["unit"] == g["unit"] + " (원자료 단위: 표준편차)" and f["geo"]["main"] == g["main"]
+    assert f["trade"] == plain["types"]["trade"] and f["us_mp"] == plain["types"]["us_mp"]   # 키가 없으면 내장값
+
+
+def test_daily_calendar_days():
+    """daily: 주말·휴일 값은 같은 창의 영업일(same_day: 다음, next_day: 전 영업일) 값과 평균해 영업일 하나로 센다.
+    매일 값이 있고 영업일의 하루 변화 = PLANT·(그 영업일에 놓인 값들의 평균)이면 k = 1 반응 = PLANT, R² = 1,
+    n = 창이 있는 영업일 수(달력일 수가 아니다)."""
+    rng = np.random.default_rng(9)
+    cal = np.array([d for d in pd.bdate_range("2000-01-03", "2024-12-31").strftime("%Y-%m-%d") if rng.random() > 0.03])
+    days = pd.date_range("2000-01-01", "2025-01-05").strftime("%Y-%m-%d").tolist()   # 달력 처음·끝 밖의 날도
+    x = rng.normal(0, 1, len(days))
+    for rule in RULES:
+        home = np.searchsorted(cal, days, side="left") if rule == "same_day" else np.searchsorted(cal, days, side="right") - 1
+        ok = (home >= 0) & (home < len(cal))
+        mean = np.bincount(home[ok], x[ok], len(cal)) / np.bincount(home[ok], minlength=len(cal))
+        raw = {"ev": dict(zip(days, x.tolist()))}
+        for s in OUTCOMES:
+            dx = np.zeros(len(cal) + 1)
+            dx[np.arange(len(cal)) + (rule == "next_day")] += PLANT[s] * mean   # 영업일 i 창의 post_1에
+            v = np.cumsum(dx[:-1])
+            raw[s] = dict(zip(cal.tolist(), (1000 * np.exp(v / 100) if SERIES[s][2] == "log" else 3 + v).tolist()))
+        r = study(raw, [], 1.0, "ev", "daily", rule, "2000-01-01")[1]
+        for s in OUTCOMES:
+            assert abs(r[s]["mean"][0] - PLANT[s]) < 2e-6 and abs(r[s]["r2"][0] - 1) < 2e-6, (rule, s, r[s]["mean"])
+            assert r[s]["n"][0] == len(cal) - 1 < 0.75 * len(days), (rule, s, r[s]["n"])   # 끝 영업일 하나는 창이 없다
+
+
+def test_notes():
+    """유형별 주의가 limits 끝에 붙는다: energy는 1단위와 주 표본 표준편차의 비, eu_mp는 마지막 사건 날짜,
+    kr_mp·jp_mp는 같은 창의 금리 변화라는 것, geo는 1 표준편차라 작다는 것."""
+    ex = SPEC["instrument_exclude"]
+    size = np.random.default_rng(10).normal(0, 2.5, len(ANN))
+    ev = dict(zip(ANN, size.tolist()))
+    raw = dict(synth_daily(noise=0.3), ev_energy=ev, ev_eu_mp=ev, ev_jp_mp=ev, ev_kr_mp=ev,
+               ev_geo=synth_type("daily", "same_day", seed=3)["ev"])
+    a = eventdata(None, studies, raw, SPEC, 0.08)["types"]
+    sd = np.std([x for d, x in ev.items() if not inside(d, ex)], ddof=1)
+    note = a["energy"]["limits"][-1]
+    assert note.startswith("+10%%는 이 계열 표준편차(%.2f%%)의 %.1f배다." % (sd, 10 / sd)) and "%.2f배다" % (sd / 10) in note, note
+    assert len(a["energy"]["limits"]) == 4 and "2026년" in a["eu_mp"]["limits"][-1] and ANN[-1] in a["eu_mp"]["limits"][-1]
+    for t in ("kr_mp", "jp_mp"):
+        assert "식별된 통화정책 충격의 효과가 아니라" in a[t]["limits"][-1] and len(a[t]["limits"]) == 4, t
+    assert "1 표준편차" in a["geo"]["limits"][-1] and "평균" in a["geo"]["limits"][2]
+    assert a["us_mp"]["limits"] == LIMITS + [a["us_mp"]["limits"][-1]] and len(a["us_mp"]["limits"]) == 5
+
+
+def test_dummy_zero():
+    """dummy: 값이 0인 날짜는 사건이 아니다(지운 사건). 사건 수, 지시변수, 표본 끝(마지막 사건일) 모두 0이 아닌 값만으로.
+    size의 0은 관측치로 남는다."""
+    ex = SPEC["instrument_exclude"]
+    since = [d for d in ANN if d >= "2017-01-01"]
+    base = synth_daily(noise=0.3)
+    gone = {since[3], since[10], "2018-03-08", "2024-10-01"}               # 지운 사건 둘, 사건 아닌 평일 둘(하나는 마지막 사건 뒤)
+    assert not ({"2018-03-08", "2024-10-01"} & set(ANN)) and "2024-10-01" < max(base["kr_fx_d"])
+    zeroed = dict({d: 1.0 for d in since}, **{d: 0.0 for d in gone})
+    clean = {d: 1.0 for d in since if d not in gone}
+    size = dict(zip(ANN, np.random.default_rng(11).normal(0, 1, len(ANN)).tolist()), **{ANN[5]: 0.0})
+    a = eventdata(None, studies, dict(base, ev_trade=zeroed, ev_eu_mp=size), SPEC, 0.08)["types"]
+    b = eventdata(None, studies, dict(base, ev_trade=clean), SPEC, 0.08)["types"]
+    assert a["trade"] == b["trade"] and a["trade"]["available"], a["trade"].get("reason")
+    assert a["trade"]["n_events"] == {"main": len([d for d in clean if not inside(d, ex)]), "all": len(clean)}
+    assert a["trade"]["sample"]["end"] == since[-1]
+    assert a["eu_mp"]["n_events"] == {"main": len([d for d in ANN if not inside(d, ex)]), "all": len(ANN)}   # 0도 센다
+    few = dict({d: 0.0 for d in since}, **{d: 1.0 for d in [d for d in since if not inside(d, ex)][:29]})
+    c = eventdata(None, studies, dict(base, ev_trade=few), SPEC, 0.08)["types"]["trade"]
+    assert c["available"] is False and "29개" in c["reason"], c
+
+
+def issue_db(rows):
+    """event 테이블(검토에 쓰는 열만)과 행 (category, published, status)."""
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE event (category TEXT, published TEXT, status TEXT)")
+    con.executemany("INSERT INTO event VALUES (?, ?, ?)", rows)
+    return con
+
+
+def test_review_read():
+    """review: published의 UTC 날짜, auto는 읽지 않는다. event 테이블이 없으면 {}."""
+    assert review(sqlite3.connect(":memory:")) == {}
+    con = issue_db([("trade", "2018-03-08T23:59:59Z", "rejected"), ("trade", "2018-03-09T00:00:00Z", "approved"),
+                    ("us_mp", "2020-01-29T19:00:00Z", "auto"), ("energy", "2020-03-06T12:00:00Z", "approved")])
+    assert review(con) == {"trade": {"approved": {"2018-03-09"}, "rejected": {"2018-03-08"}},
+                           "energy": {"approved": {"2020-03-06"}, "rejected": set()}}
+
+
+def test_review_apply():
+    """rejected 사건일은 main·all에서 빠지고 excluded에, approved 새 날짜는 dummy면 사건으로 더해 added에, size면 unmatched에.
+    사건일이 아닌 기각·이미 사건일인 승인·auto·다른 category(energy)·같은 날 승인과 기각(기각이 이김)은 계산에 영향 없음."""
+    since = [d for d in ANN if d >= "2017-01-01"]
+    rng = np.random.default_rng(12)
+    base = dict(synth_daily(noise=0.3), ev_trade={d: 1.0 for d in since}, ev_eu_mp=dict(zip(ANN, rng.normal(0, 1, len(ANN)).tolist())),
+                ev_energy=dict(zip(ANN, rng.normal(0, 3, len(ANN)).tolist())))
+    same, none = apply(base, {})
+    plain = eventdata(None, studies, same, SPEC, 0.08, none)
+    assert all(e["review"] == events.NO_REVIEW for e in plain["types"].values())
+    assert plain == eventdata(None, studies, base, SPEC, 0.08)                          # 검토 없음 = 원래 계산
+    new = "2018-03-08"                                                                     # 사건이 아닌 평일
+    assert new not in ANN
+    rev = {"trade": {"rejected": {since[4], "2019-01-01"}, "approved": {new, since[6]}},  # 사건일 아닌 기각, 이미 사건인 승인
+           "eu_mp": {"rejected": {ANN[7]}, "approved": {new, ANN[9]}},
+           "us_mp": {"rejected": {ANN[30]}, "approved": set()},
+           "kr_mp": {"rejected": set(), "approved": {new}},                                # 계열 없음: unmatched로만
+           "energy": {"rejected": {ANN[3]}, "approved": {new}},                            # 검토 대상 아님
+           "jp_mp": {"rejected": {new}, "approved": {new}}}                                # 같은 날 승인과 기각: 기각이 이긴다
+    adj, info = apply(base, rev)
+    assert info["trade"] == {"excluded": [since[4]], "added": [new], "unmatched": []}
+    assert info["eu_mp"] == {"excluded": [ANN[7]], "added": [], "unmatched": [new]}
+    assert info["us_mp"] == {"excluded": [ANN[30]], "added": [], "unmatched": []}
+    assert info["kr_mp"] == {"excluded": [], "added": [], "unmatched": [new]}
+    assert info["energy"] == info["geo"] == info["jp_mp"] == events.NO_REVIEW
+    assert base["ev_trade"].get(new) is None and since[4] in base["ev_trade"]            # 원래 raw는 그대로
+    got = eventdata(None, studies, adj, SPEC, 0.08, info)["types"]
+    want = eventdata(None, studies, dict(base, ev_trade=dict({d: 1.0 for d in since if d != since[4]}, **{new: 1.0}),
+                                         ev_eu_mp={d: x for d, x in base["ev_eu_mp"].items() if d != ANN[7]},
+                                         **{INSTRUMENT: {d: x for d, x in base[INSTRUMENT].items() if d != ANN[30]}}),
+                     SPEC, 0.08)["types"]
+    for t in TYPES:
+        assert got[t]["review"] == info[t] and dict(got[t], review=None) == dict(want[t], review=None), t
+    assert got["trade"]["n_events"]["all"] == len(since) and got["trade"]["main"] != plain["types"]["trade"]["main"]
+    assert got["energy"] == plain["types"]["energy"] and got["eu_mp"]["n_events"]["all"] == len(ANN) - 1
+    blk = block(adj, SPEC, 0.08)                                                           # FOMC 블록도 같은 제외
+    assert blk["sample_with_crisis"]["n"] == block(base, SPEC, 0.08)["sample_with_crisis"]["n"] - 1
+    for name, irf in (("main", blk["irf"]), ("all", blk["irf_with_crisis"])):
+        assert all({k: got["us_mp"][name][o][k] for k in ("mean", "se", "n", "r2")} == irf[o] for o in OUTCOMES), name
+
+
+def test_load_events():
+    """load는 DB에 있는 사건 계열을 더하고, 없는 것은 오류 없이 뺀다."""
+    raw = synth_daily()
+    con = db_with(dict(raw, ev_trade={"2018-03-08": 1.0}))
+    got = load(con, "2025-01-01")
+    assert list(got) == [INSTRUMENT] + OUTCOMES + ["ev_trade"] and got["ev_trade"] == {"2018-03-08": 1.0}
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)

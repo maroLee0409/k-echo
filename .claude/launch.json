@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kedt-api",
+      "runtimeExecutable": "/Users/maro/dev/K_E_DT/backend/.venv/bin/uvicorn",
+      "runtimeArgs": ["kedt.api:app", "--app-dir", "/Users/maro/dev/K_E_DT/backend", "--port", "8000"],
+      "port": 8000
+    },
+    {
+      "name": "kedt-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/Users/maro/dev/K_E_DT/frontend", "run", "dev"],
+      "port": 5173
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+[project]
+name = "kedt"
+version = "0.1.0"
+requires-python = ">=3.12"
+# 아티팩트를 바이트 단위로 재현하려고 버전을 고정한다. 설치: uv venv --python 3.12 && uv pip install -r pyproject.toml
+dependencies = [
+    "anthropic==2.13.0", # LLM 요약과 검토 (kedt.annotate, 선택: 자격증명이 있을 때만 호출)
+    "fastapi==0.165.0",
+    "numpy==2.5.5",
+    "openpyxl==3.1.5",   # us_mps xlsx 읽기 (pandas.read_excel)
+    "pandas==3.1.1",
+    "statsmodels==0.15.0",
+    "uvicorn==0.54.0",   # API 서버 (kedt.api)
+]

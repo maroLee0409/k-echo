@@ -1,0 +1,70 @@
+"""시리즈 카탈로그: id -> (출처, 코드, 변환). ECOS 코드는 '통계표/주기/항목1[/항목2]'.
+frbsf 코드는 '시트/열'(Year·Month 열이 있는 시트면 월별 값, Date 열이 있는 발표 단위 시트면 발표일별 값)
+또는 '시트/y열~x열'(발표 단위로 y를 상수와 x에 회귀한 기울기 1개).
+
+변환: 'log' = 저장값 → 100·ln, 'level' = 그대로(%).
+us_mps·us_mps_kappa는 패널·VAR 변수가 아니라 us_rate 충격의 식별 도구와 정규화 상수(model.py)다.
+*_d(ECOS 주기 D, 기간 'YYYY-MM-DD')와 us_mps_fomc(발표일 'YYYY-MM-DD')는 일별 사건 연구(events.py)에만 쓴다.
+"""
+
+SERIES = {
+    "us_ip": ("fred", "INDPRO", "log"),
+    "us_cpi": ("fred", "CPIAUCSL", "log"),
+    "us_rate": ("fred", "GS2", "level"),
+    "us_ffr": ("fred", "FEDFUNDS", "level"),
+    "us_mps": ("frbsf", "Monthly (update 2023)/MPS_ORTH", "level"),
+    "us_mps_kappa": ("frbsf", "FOMC (update 2023)/TNOTE02~MPS_ORTH", "level"),
+    "kr_fx": ("ecos", "731Y004/M/0000001/0000100", "log"),
+    "kr_rate": ("ecos", "721Y001/M/5020000", "level"),
+    "kr_base": ("ecos", "722Y001/M/0101000", "level"),
+    "kr_cpi": ("ecos", "901Y009/M/0", "log"),
+    "kr_cons": ("ecos", "901Y100/M/G0/T3", "log"),
+    "kr_inv": ("ecos", "901Y066/M/I15B", "log"),
+    "kr_fx_d": ("ecos", "731Y003/D/0000003", "log"),
+    "kr_rate3_d": ("ecos", "817Y002/D/010200000", "level"),
+    "kr_rate10_d": ("ecos", "817Y002/D/010210000", "level"),
+    "kr_kospi_d": ("ecos", "802Y001/D/0001000", "log"),
+    "us_mps_fomc": ("frbsf", "FOMC (update 2023)/MPS_ORTH", "level"),
+}
+
+# 화면 표시 이름
+LABELS = {
+    "us_ip": "미국 산업생산",
+    "us_cpi": "미국 소비자물가",
+    "us_rate": "미국 국채 2년 금리",
+    "us_ffr": "미국 연방기금금리",
+    "us_mps": "FOMC 서프라이즈",
+    "us_mps_kappa": "서프라이즈 정규화 상수",
+    "kr_fx": "원·달러 환율",
+    "kr_rate": "국고채 3년 금리",
+    "kr_base": "한국은행 기준금리",
+    "kr_cpi": "소비자물가",
+    "kr_cons": "소매판매",
+    "kr_inv": "설비투자",
+    "kr_fx_d": "원·달러 환율 종가",
+    "kr_rate3_d": "국고채 3년 금리 일별",
+    "kr_rate10_d": "국고채 10년 금리 일별",
+    "kr_kospi_d": "KOSPI",
+    "us_mps_fomc": "FOMC 서프라이즈(발표별)",
+}
+
+# 저장된 원자료 값의 단위(변환 전). us_mps = 금리 선물 변화(%p) 기준 서프라이즈, kappa = 2년물 %p / 서프라이즈 1단위
+UNITS = {
+    "us_ip": "지수",
+    "us_cpi": "지수",
+    "us_rate": "%",
+    "us_ffr": "%",
+    "us_mps": "%p",
+    "us_mps_kappa": "배",
+    "kr_fx": "원",
+    "kr_rate": "%",
+    "kr_base": "%",
+    "kr_cpi": "지수",
+    "kr_cons": "지수",
+    "kr_inv": "지수",
+    "kr_fx_d": "원",
+    "kr_rate3_d": "%",
+    "kr_rate10_d": "%",
+    "kr_kospi_d": "지수",
+    "us_mps_fomc": "%p",
+}
