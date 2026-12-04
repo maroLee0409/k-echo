@@ -233,6 +233,19 @@ export const fetchEvents = (limit: number, signal?: AbortSignal) => get<Events>(
 export const fetchEvent = (id: string, signal?: AbortSignal) =>
   call<{ event: IssueEvent; labels: Events['labels'] }>(`/api/events/${encodeURIComponent(id)}`, { signal })
 export const fetchEventStudies = (signal: AbortSignal) => get<EventStudies>('event-studies', {}, signal)
+export interface LpBand { mean: number[]; se: number[]; mde: number[]; n: number[]; lo: number[]; hi: number[]; pre_t: number[] }
+export interface LpShock { series: string; label: string; start: string; end: string; nonzero: number; sd: number }
+export interface LpVariant { id: string; label: string; note: string; shock: LpShock; main: Record<string, LpBand> }
+export interface LpType {
+  available: boolean; label: string; reason?: string
+  unit?: string; shock?: LpShock; exclude?: Range[]; target?: string; cells?: number; crit?: number
+  main?: Record<string, LpBand>; all?: Record<string, LpBand>; variants?: LpVariant[]; limits?: string[]
+}
+export interface MonthlyLp {
+  horizons: number[]; table: number[]; lags: number; pre: number[]; mde_factor: number
+  groups: Groups; outcomes: Record<string, Outcome>; types: Record<string, LpType>
+}
+export const fetchMonthlyLp = (signal: AbortSignal) => get<MonthlyLp>('monthly-lp', {}, signal)
 /** 검토: 승인·기각·자동으로 되돌리기. 404 = 모르는 id(또는 경로가 아직 없음), 422 = 잘못된 값 */
 /** 수집기 한 번 실행 결과(출처별). 409 = 이미 실행 중 */
 export interface CollectSource { source: string; fetched?: number; new?: number; decisions?: number; skipped?: number; latest?: string | null; error?: string | null }

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import events, model  # noqa: E402
+from kedt import events, lp, model  # noqa: E402
 from kedt.ingest import SCHEMA, store  # noqa: E402
 from kedt.model import (SPEC, bands, baseline, bootstrap, build, dummies, dumps, first_stage, fit,  # noqa: E402
                         irf, rebuild, resample, response, simulate)
@@ -64,6 +64,8 @@ def synth_db(strength=1.0):
     z[2::3] = 0.0
     store(con, "us_mps", {p: float(x) for p, x in zip(months("2000-01", 276), z)}, "2025-01-01")
     store(con, "us_mps_kappa", {"2022-12": 0.08}, "2025-01-01")
+    for s in ("kr_loan_hh", "kr_loan_firm"):                             # 월간 국지투영의 us_mp 유형이 available이 되게
+        store(con, s, {p: float(x) for p, x in zip(months("2000-01", T), 3 + rng.standard_normal(T).cumsum() / 10)}, "2025-01-01")
     for s, o in synth_daily(noise=0.3).items():
         if s not in events.DERIVED:                                      # 파생은 load가 원료에서 만든다
             store(con, s, o, "2025-01-01")
@@ -71,6 +73,12 @@ def synth_db(strength=1.0):
 
 
 ART = build(synth_db())
+
+
+def no_raw(a):
+    """아티팩트 monthly_lp에서 us_mp의 raw 비교(일별 사건 계열·일별 kappa를 쓰는 부분)만 뺀 것."""
+    t = a["monthly_lp"]["types"]
+    return dict(a["monthly_lp"], types=dict(t, us_mp=dict(t["us_mp"], variants=[v for v in t["us_mp"]["variants"] if v["id"] != "raw"])))
 
 
 def synth_var(T=3000):
@@ -238,7 +246,7 @@ def test_determinism():
     a, b = build(con), build(con)
     assert dumps(a) == dumps(b) == dumps(ART) and a["version"] == ART["version"]
     assert len(a["version"]) == 12 and int(a["version"], 16) >= 0
-    assert a["schema"] == model.ARTIFACT_SCHEMA == 4
+    assert a["schema"] == model.ARTIFACT_SCHEMA == 5
     assert a["assumptions"] == model.ASSUMPTIONS and len(a["assumptions"]) == 6 and all(isinstance(s, str) for s in a["assumptions"])
     assert a["data_asof"] == "2025-01-01" and a["sample"] == {"start": "2000-01", "end": "2024-12"}
     assert a["periods"][0] == "2025-01" and len(a["periods"]) == 13
@@ -278,6 +286,9 @@ def test_determinism():
     assert e["event_study"] == d["event_study"] and e["event_studies"] == d["event_studies"]   # 일별 블록은 월간 kappa를 쓰지 않는다
     assert e["identification"]["normalization"]["kappa"] == 0.2 and e["identification"]["normalization"]["period"] == "2023-01"
     assert e["version"] != d["version"]
+    assert e["monthly_lp"]["types"]["us_mp"]["variants"] == d["monthly_lp"]["types"]["us_mp"]["variants"]   # raw는 일별 kappa라 그대로
+    for o, r in d["monthly_lp"]["types"]["us_mp"]["main"].items():       # 월간 us_mp 환산 c = shock_size / kappa: 0.08 → 0.2이면 0.4배
+        assert np.allclose(e["monthly_lp"]["types"]["us_mp"]["main"][o]["mean"], 0.4 * np.array(r["mean"]), atol=2e-6), o
     assert dumps(build(con, "2025-03-01")) == dumps(d)                   # kappa도 기준 시점 값으로
     assert e["event_study"]["normalization"] == {"kappa": 0.1, "shock_size": 0.25} == d["event_study"]["normalization"]
     store(con, "ev_us_mp_kappa", {"2025-01": 0.2}, "2025-05-01")        # 일별 kappa(더 늦은 달): 일별 블록만 0.1/0.2배
@@ -289,8 +300,9 @@ def test_determinism():
                 assert np.allclose(f["event_study"][x][o][k], 0.5 * np.array(r[k]), atol=2e-6), (x, o, k)
             assert f["event_study"][x][o]["n"] == r["n"] and f["event_study"][x][o]["r2"] == r["r2"]
     assert f["event_study"]["normalization"] == {"kappa": 0.2, "shock_size": 0.25}
-    assert {k: v for k, v in f.items() if not k.startswith("event_stud") and k not in ("version", "data_asof")} == \
-        {k: v for k, v in e.items() if not k.startswith("event_stud") and k not in ("version", "data_asof")}
+    assert {k: v for k, v in f.items() if not k.startswith("event_stud") and k not in ("version", "data_asof", "monthly_lp")} == \
+        {k: v for k, v in e.items() if not k.startswith("event_stud") and k not in ("version", "data_asof", "monthly_lp")}
+    assert no_raw(f) == no_raw(e) and f["monthly_lp"] != e["monthly_lp"]     # 일별 kappa는 월간 국지투영의 raw 비교만 바꾼다
     for blk_e, blk_d in ((e, d), (e["pre2020"], d["pre2020"]), (e["with_crisis"], d["with_crisis"])):
         for v in SPEC["variables"]:                                      # kappa는 고정 상수: 점추정·구간 모두 0.08/0.2배
             for k in ("mean", "lo68", "hi68", "lo90", "hi90"):
@@ -302,15 +314,19 @@ def test_determinism():
 def test_monthly_unchanged():
     """월간 부분은 마일스톤 6 이전 코드의 아티팩트와 같다. event_study·event_studies는 같은 DB·스펙·kappa로
     events.block·events.studies를 부른 것."""
-    mon = {k: v for k, v in ART.items() if k not in ("version", "schema", "event_study", "event_studies")}
+    mon = {k: v for k, v in ART.items() if k not in ("version", "schema", "event_study", "event_studies", "monthly_lp")}
     assert hashlib.sha256(dumps(mon).encode()).hexdigest() == MONTHLY_SHA256
-    assert list(ART)[-3:] == ["event_study", "event_studies", "validation"]
+    assert list(ART)[-4:] == ["event_study", "event_studies", "monthly_lp", "validation"]
     raw = events.load(synth_db(), "2025-01-01")
     kd = events.latest(raw)                                              # 일별 kappa(ev_us_mp_kappa). 월간 us_mps_kappa 0.08이 아니다
     assert kd == 0.1 and ART["event_study"] == events.block(raw, SPEC, kd) and ART["event_studies"] == events.studies(raw, SPEC, kd)
     assert ART["event_study"]["normalization"]["kappa"] == kd != ART["identification"]["normalization"]["kappa"]
     types = ART["event_studies"]["types"]                               # 합성 DB에는 사건 계열이 FOMC뿐: 나머지는 이유와 함께
     assert types["us_mp"]["available"] and all(not types[t]["available"] and types[t]["reason"] for t in list(types)[1:])
+    mp = events.apply(raw, events.review(synth_db()))[0]
+    mlp = lp.block(mp, lp.load(synth_db(), "2025-01-01"), SPEC, kd)       # 월간 국지투영: 같은 입력으로 다시 부른 것
+    assert ART["monthly_lp"] == mlp and mlp["types"]["us_mp"]["available"]
+    assert not mlp["types"]["energy"]["available"] and "ev_energy" in mlp["types"]["energy"]["reason"]   # 합성 DB에 OPEC 계열과 월간 물가 시리즈가 없다
 
 
 def test_daily_inputs():
@@ -323,7 +339,7 @@ def test_daily_inputs():
     i = cal.index(post)
     assert cal[i + 6] < ANN[11] and cal[i + 6] not in [cal[i + k - 1] for k in events.HORIZONS]
     quiet = cal[i + 6]                                                   # 7번째 영업일: pre도 post_k도 아님
-    monthly = lambda a: {k: v for k, v in a.items() if k not in ("version", "data_asof", "event_study", "event_studies")}  # noqa: E731
+    monthly = lambda a: {k: v for k, v in a.items() if k not in ("version", "data_asof", "event_study", "event_studies", "monthly_lp")}  # noqa: E731
     prev = ART
     for vintage, s, obs, moved in (("2025-02-01", "kr_fx_d", {quiet: fx[quiet] * 1.01}, False),
                                    ("2025-03-01", "kr_fx_d", {post: fx[post] * 1.01}, True),
@@ -331,6 +347,7 @@ def test_daily_inputs():
         store(con, s, obs, vintage)
         b = build(con)
         assert b["data_asof"] == vintage and monthly(b) == monthly(ART) and b["version"] != prev["version"], s
+        assert (b["monthly_lp"] == ART["monthly_lp"]) if s == "kr_fx_d" else no_raw(b) == no_raw(ART), s   # kr_fx_d는 LP에 안 닿고, 사건 계열은 raw 비교만 바꾼다
         assert (b["event_study"] != prev["event_study"]) == moved, (s, obs)
         prev = b
     assert dumps(build(con, "2025-01-01")) == dumps(ART)
@@ -373,8 +390,8 @@ def test_review_build():
     for name, irf in (("main", "irf"), ("all", "irf_with_crisis")):
         for o, r in a["event_study"][irf].items():
             assert {k: us[name][o][k] for k in ("mean", "se", "n", "r2")} == r != ART["event_study"][irf][o], (name, o)
-    keep = lambda x: {k: v for k, v in x.items() if k not in ("version", "event_study", "event_studies")}  # noqa: E731
-    assert keep(a) == keep(ART)
+    keep = lambda x: {k: v for k, v in x.items() if k not in ("version", "event_study", "event_studies", "monthly_lp")}  # noqa: E731
+    assert keep(a) == keep(ART) and no_raw(a) == no_raw(ART)             # 사건 기각은 월간 국지투영의 raw 비교만 바꾼다
     con.execute("UPDATE event SET status = 'approved' WHERE category = 'us_mp'")     # 이미 사건일인 승인: 영향 없음
     assert dumps(build(con)) == dumps(ART)
     con.execute("UPDATE event SET status = 'auto'")
@@ -385,8 +402,9 @@ def test_instrument_exclude():
     """제외 구간 두 개(양끝 포함). 어느 구간 안의 극단값도 주 결과를 바꾸지 않고, 구간 바로 밖의 같은 값은 바꾼다."""
     con = synth_db()
     store(con, "us_mps", {"2020-03": 50.0, "2020-06": 50.0, "2020-12": 50.0}, "2025-02-01")
-    a = build(con)                                                       # 2020 구간은 모든 블록에서 제외
-    assert a["data_asof"] == "2025-02-01" and dict(a, data_asof=None) == dict(ART, data_asof=None)
+    a = build(con)                                                       # 2020 구간은 VAR 모든 블록에서 제외
+    gone = dict(data_asof=None, version=None, monthly_lp=None)           # 월간 국지투영은 구간 밖 행의 시차 통제로 이 달들을 쓴다(version도 그 원자료를 해시한다)
+    assert a["data_asof"] == "2025-02-01" and dict(a, **gone) == dict(ART, **gone) and a["monthly_lp"] != ART["monthly_lp"]
     store(con, "us_mps", {"2008-07": 50.0, "2009-01": 50.0, "2009-06": 50.0}, "2025-03-01")
     b = build(con)                                                       # 위기 구간: 주·pre2020은 그대로, with_crisis만 바뀜
     for k in ("identification", "irf", "irf_recursive", "baseline", "pre2020"):

@@ -51,8 +51,8 @@ DB = os.path.join(TMP, "kedt.sqlite")
 MODELS = os.path.join(TMP, "models")
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프록시 설정을 무시하고 직접 localhost로
 ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
-             ("/api/event-studies", {}))
-B, OLD, V1, V2, V3 = "b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개)
+             ("/api/event-studies", {}), ("/api/monthly-lp", {}))
+B, OLD, V1, V2, V3, V4 = "b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0"  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전)
 # 합성 이슈 (출처, 하위유형, 제목, 게재 시각). kind는 issues.classify가 정한다. 최신순 = BOK, FED, ROBOT, ECB, TRQ
 BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("bok", "", "통화정책방향 관련 총재 기자간담회", "2026-11-02T01:00:00Z"),                         # other
@@ -87,6 +87,8 @@ def synth():
     z[2::3] = 0.0
     raw["us_mps"] = {p: float(x) for p, x in zip(months("2000-01", 276), z)}
     raw["us_mps_kappa"] = {"2022-12": 0.08}
+    for s in ("kr_loan_hh", "kr_loan_firm"):                     # 월간 국지투영의 us_mp 유형이 available이 되게
+        raw[s] = {p: 3 + float(x) for p, x in zip(months("2000-01", T), rng.standard_normal(T).cumsum() / 10)}
     raw["us_ffr"] = {p: 1.0 + i / 100 for i, p in enumerate(months("1999-01", 312))}
     raw.update(synth_daily(noise=0.3))
     raw["us_mps_fomc"] = {d: x * 0.9 for d, x in raw["ev_us_mp"].items()}   # 이전 계열(비교용 variants의 bs)
@@ -113,7 +115,8 @@ with open(os.path.join(MODELS, ART["version"] + ".json"), encoding="utf-8") as f
     A = json.load(f)  # API가 읽는 것과 같은 dict
 ART_B = dict(A, version=B, data_asof="2099-01-01", irf={v: {k: [2 * x for x in r[k]] for k in r} for v, r in A["irf"].items()})
 for name, art in ((B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"}), (V1, dict(A, schema=1)),
-                  (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2)), (V3, dict(A, schema=3))):
+                  (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2)), (V3, dict(A, schema=3)),
+                  (V4, dict({k: x for k, x in A.items() if k != "monthly_lp"}, schema=4))):
     with open(os.path.join(MODELS, name + ".json"), "w", encoding="utf-8") as f:
         f.write(dumps(art))
 with open(os.path.join(TMP, "outside.json"), "w", encoding="utf-8") as f:  # 모델 폴더 밖의 정상 아티팩트(../ 시험용)
@@ -161,7 +164,7 @@ def test_meta():
     for k in ("version", "schema", "data_asof", "sample", "n_obs", "lag_order", "stable", "warnings", "imputed",
               "periods", "spec", "assumptions", "identification"):
         assert m[k] == A[k], k
-    assert m["schema"] == 4 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
+    assert m["schema"] == 5 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
     assert m["variables"]["kr_fx"] == {"transform": "log", "unit": "percent", "label": "원·달러 환율"}
     assert m["variables"] == {v: dict(x, label=LABELS[v]) for v, x in A["variables"].items()}
     assert m["with_crisis"] == {"identification": A["with_crisis"]["identification"]}
@@ -259,6 +262,20 @@ def test_event_studies():
             assert {k: x[k] for k in ("mean", "se", "n", "r2")} == A["event_study"][blk][o], (name, o)
     assert all(r["types"][t]["available"] is False and r["types"][t]["reason"] for t in list(r["types"])[1:])
     assert get("/api/event-studies", version=B) == (200, ART_B["event_studies"])
+
+
+def test_monthly_lp():
+    """아티팩트 monthly_lp 블록 그대로. 합성 DB는 월간 물가 시리즈와 OPEC 계열이 없어 energy는 이유와 함께 available false."""
+    code, r = get("/api/monthly-lp")
+    assert code == 200 and r == A["monthly_lp"], (code, r)
+    assert list(r) == ["horizons", "table", "lags", "pre", "mde_factor", "groups", "outcomes", "types"]
+    assert list(r["types"]) == ["energy", "us_mp"] and list(r["groups"])[0] == "shock"
+    assert r["types"]["energy"]["available"] is False and "ev_energy" in r["types"]["energy"]["reason"]
+    u = r["types"]["us_mp"]
+    assert u["available"] is True and u["target"] == "us_rate" and u["cells"] == 20 and [v["id"] for v in u["variants"]] == ["raw"]
+    assert list(u["main"]) == ["us_rate", "kr_rate", "kr_loan_hh", "kr_loan_firm", "kr_spread_aa"]
+    assert list(u["main"]["kr_rate"]) == ["mean", "se", "mde", "n", "lo", "hi", "pre_t"] and len(u["main"]["kr_rate"]["mean"]) == 13
+    assert get("/api/monthly-lp", version=B) == (200, ART_B["monthly_lp"])
 
 
 def titles(**query):
@@ -641,9 +658,9 @@ def test_404():
     for path, q in ENDPOINTS:
         code, r = get(path, version="f" * 12, **q)
         assert code == 404 and "없다" in r["detail"], (path, code, r)
-        for v in (OLD, V1, V2, V3):                                      # schema가 없거나 4가 아님
+        for v in (OLD, V1, V2, V3, V4):                                  # schema가 없거나 5가 아님
             code, r = get(path, version=v, **q)
-            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 4" in r["detail"], (path, v, code, r)
+            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 5" in r["detail"], (path, v, code, r)
     code, r = get("/api/series/nope")
     assert code == 404 and "nope" in r["detail"]
     assert get("/api/meta", method="POST")[0] == 405                     # 읽기 전용: GET만

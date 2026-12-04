@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError, asError, fetchEvent, fetchEventStudies, fetchEvents, postCollect, postStatus, type EventStudies, type Events, type IssueEvent, type Status } from './api'
+import { ApiError, asError, fetchEvent, fetchEventStudies, fetchEvents, fetchMonthlyLp, postCollect, postStatus, type EventStudies, type Events, type IssueEvent, type MonthlyLp, type Status } from './api'
 import { Glyph, IssueDetail, titleLang } from './IssueDetail'
 import {
   STALE_DAYS, TONE, autoLine, isStale, kst, neighbors, newIssues, pollDue,
@@ -60,6 +60,7 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
   const [error, setError] = useState<ApiError | null>(null)
   const [studies, setStudies] = useState<EventStudies | null>(null)
   const [studiesErr, setStudiesErr] = useState<ApiError | null>(null)
+  const [monthly, setMonthly] = useState<MonthlyLp | null>(null) // 없어도(404 등) 월간 구역만 빠진다
   const [retry, setRetry] = useState(0) // 처음·지금 수집 뒤·연결 복구: 이슈와 연구를 다시 받는다
   const [sRetry, setSRetry] = useState(0) // 연구만 다시 받는다(과거 반응의 다시 시도)
   const [busy, setBusy] = useState<Record<string, boolean>>({})
@@ -76,6 +77,11 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
   useEffect(() => {
     const ctl = new AbortController()
     fetchEventStudies(ctl.signal).then(setStudies, (e) => { if ((e as Error).name !== 'AbortError') setStudiesErr(asError(e)) })
+    return () => ctl.abort()
+  }, [retry, sRetry])
+  useEffect(() => {
+    const ctl = new AbortController()
+    fetchMonthlyLp(ctl.signal).then(setMonthly, () => {})
     return () => ctl.abort()
   }, [retry, sRetry])
 
@@ -170,7 +176,7 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
           <CollectBar data={latest ?? data} now={now} pollErr={pollErr} onDone={() => { setStudiesErr(null); setRetry((n) => n + 1) }} />
           <IssuesView
             data={data} latest={latest} pulled={pulled} s={s} update={update} toScenario={toScenario} closeIssue={closeIssue} jump={jump} onJumped={onJumped} review={review}
-            studies={studies} studiesErr={studiesErr} onRetry={() => { setStudiesErr(null); setSRetry((n) => n + 1) }}
+            studies={studies} monthly={monthly} studiesErr={studiesErr} onRetry={() => { setStudiesErr(null); setSRetry((n) => n + 1) }}
             now={now} fresh={fresh} onFresh={() => latest && setData(latest)}
           />
         </>
@@ -242,8 +248,8 @@ export function CollectBar({ data, now, pollErr, onDone }: { data: Events; now: 
   )
 }
 
-export function IssuesView({ data, latest, pulled, s, update, toScenario, closeIssue, jump, onJumped, review, studies, studiesErr, onRetry, now, fresh, onFresh }: Props & {
-  data: Events; latest: Events | null; pulled: Pulled | null; review: Review; studies: EventStudies | null; studiesErr: ApiError | null
+export function IssuesView({ data, latest, pulled, s, update, toScenario, closeIssue, jump, onJumped, review, studies, monthly, studiesErr, onRetry, now, fresh, onFresh }: Props & {
+  data: Events; latest: Events | null; pulled: Pulled | null; review: Review; studies: EventStudies | null; monthly: MonthlyLp | null; studiesErr: ApiError | null
   onRetry: () => void; now: number; fresh: number; onFresh: () => void
 }) {
   const L = data.labels
@@ -337,7 +343,7 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
       </section>
 
       <div className="iss-types">
-        <TypeStudies data={studies} error={studiesErr} type={s.type} onType={(type) => update({ type })} />
+        <TypeStudies data={studies} monthly={monthly} error={studiesErr} type={s.type} onType={(type) => update({ type })} />
       </div>
     </div>
   )

@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import events, model, panel, validate  # noqa: E402
+from kedt import events, lp, model, panel, validate  # noqa: E402
 from kedt.ingest import SCHEMA, store  # noqa: E402
 from kedt.model import SPEC, baseline, build, dumps, fit  # noqa: E402
 from kedt.panel import assemble, load  # noqa: E402
@@ -198,7 +198,7 @@ def test_artifact():
     h = hashlib.sha256(json.dumps(SPEC, sort_keys=True).encode())
     for part in (df.to_csv(), repr([[0.5]]), repr(kappa), repr(daily)):
         h.update(part.encode())
-    for f in (panel.__file__, model.__file__, validate.__file__, events.__file__):
+    for f in (panel.__file__, model.__file__, validate.__file__, events.__file__, lp.__file__):
         with open(f, "rb") as fh:
             h.update(fh.read())
     assert model.version(SPEC, df, zs, kappa, daily) == h.hexdigest()[:12]

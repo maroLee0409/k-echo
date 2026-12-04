@@ -45,7 +45,7 @@ SPEC = {
     "boot_seed": 0,
 }
 DIGITS = 6
-ARTIFACT_SCHEMA = 4  # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과 변수 12개와 주체 묶음). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
+ARTIFACT_SCHEMA = 5  # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과 변수 12개와 주체 묶음, 5 = 월간 국지투영 블록 monthly_lp). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
 ASSUMPTIONS = [  # 화면에 명시할 가정(아티팩트 assumptions)
     "선형·대칭: +25bp와 −25bp는 부호만 반대이고 50bp는 25bp의 2배다. 큰 충격이나 위기 국면의 비선형성은 잡지 못한다.",
     "입력은 예상 밖 성분이다: FOMC 발표 직후 30분간 2년물 금리가 움직인 폭(bp). 시장이 이미 반영한 인상은 충격 0이다.",
@@ -194,17 +194,20 @@ def instrument(zd, idx, ranges):
     return np.array([np.nan if any(lo <= str(p) <= hi for lo, hi in ranges) else zd.get(str(p), np.nan) for p in idx])
 
 
-def version(spec, df, zs, kappa, daily, meta=None):
+def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
     """sha256(스펙 + 패널 값 + 블록별로 쓴 도구 값(제외 후) + (kappa 달, kappa) + 사건 연구 원자료 daily(일별 결과
-    시리즈와 모든 사건 계열) + panel.py·model.py·validate.py·events.py 소스 + meta(있으면: 사건 계열의 표시 이름·출처와
+    시리즈와 모든 사건 계열) + panel.py·model.py·validate.py·events.py·lp.py 소스 + 월간 국지투영이 읽은 월간 원자료 monthly(있으면) + meta(있으면: 사건 계열의 표시 이름·출처와
     이슈 검토 반영)) 앞 12자리."""
     h = hashlib.sha256(json.dumps(spec, sort_keys=True).encode())
     h.update(df.to_csv().encode())
     h.update(repr([z.tolist() for z in zs]).encode())
     h.update(repr(kappa).encode())
     h.update(repr(daily).encode())
+    if monthly is not None:
+        h.update(repr(monthly).encode())
     here = os.path.dirname(__file__)
-    for f in (panel_py.__file__, __file__, os.path.join(here, "validate.py"), os.path.join(here, "events.py")):
+    for f in (panel_py.__file__, __file__, os.path.join(here, "validate.py"), os.path.join(here, "events.py"),
+              os.path.join(here, "lp.py")):
         with open(f, "rb") as fh:
             h.update(fh.read())
     if meta is not None:
@@ -214,7 +217,7 @@ def version(spec, df, zs, kappa, daily, meta=None):
 
 def build(con, when=None, spec=SPEC):
     """패널·도구 → 적합 → 아티팩트 dict. when=None이면 DB의 최신 vintage. 같은 DB·코드면 같은 결과."""
-    from kedt import events  # validate·events가 이 모듈을 가져다 쓴다: 순환 import를 피해 여기서
+    from kedt import events, lp  # validate·events가 이 모듈을 가져다 쓴다: 순환 import를 피해 여기서
     from kedt.validate import evaluate
     if when is None:
         when = con.execute("SELECT MAX(vintage) FROM observation").fetchone()[0]
@@ -242,10 +245,11 @@ def build(con, when=None, spec=SPEC):
         pmean_pre, pband_pre, ident_pre = identify(res_pre, pre, z[:len(pre)], spec, kd[kp])
     daily = events.load(con, when)
     adjusted, reviewed = events.apply(daily, events.review(con))  # 이슈 검토(승인·기각)를 사건 목록에 반영
+    monthly = lp.load(con, when)  # 월간 국지투영이 읽는 월간 원자료
     kappa_d = events.latest(daily)  # 일별 사건 연구의 환산 배수(JK 발표별 회귀). 월간 식별의 kd[kp]와 다르다
     return {
         "version": version(spec, df, (z, zc), (kp, kd[kp]), daily,
-                           {"sources": {t[1]: events.source(t[1]) for t in events.TYPES.values()}, "review": reviewed}),
+                           {"sources": {t[1]: events.source(t[1]) for t in events.TYPES.values()}, "review": reviewed}, monthly),
         "schema": ARTIFACT_SCHEMA,
         "spec": spec,
         "data_asof": when,
@@ -281,6 +285,7 @@ def build(con, when=None, spec=SPEC):
         },
         "event_study": events.block(adjusted, spec, kappa_d),  # 일별 사건 연구(같은 제외 구간, 일별 kappa, 경고도 따로)
         "event_studies": events.studies(adjusted, spec, kappa_d, reviewed),  # 유형별(us_mp = event_study와 같은 숫자)
+        "monthly_lp": lp.block(adjusted, monthly, spec, kappa_d),  # 월간 국지투영(유형 energy·us_mp)
         "validation": evaluate(load(con, spec["variables"], when), spec),  # 기준 전망의 표본 외 평가(경고도 따로)
     }
 

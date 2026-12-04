@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import type { ApiError, EventStudies, TypeBand } from './api'
+import type { ApiError, EventStudies, MonthlyLp, TypeBand } from './api'
 import { DailyGrid, DailyTable, GroupRow, type Daily } from './EventStudy'
+import { MonthlyLpSection } from './MonthlyLp'
 import { byGroup, countExcl, reviewSummary, safeUrl, sampleText, variantCell } from './lib'
 
 const METHOD: Record<string, string> = {
@@ -16,8 +17,8 @@ const asDaily = (r: Record<string, TypeBand>): Record<string, Daily> =>
   Object.fromEntries(Object.entries(r).map(([k, b]) => [k, { ...b, response: b.mean }]))
 
 /** 이슈 탭: 유형별 한국 금융시장의 과거 평균 반응. type = URL의 유형(없으면 첫 번째 쓸 수 있는 유형) */
-export function TypeStudies({ data, error, type, onType }: {
-  data: EventStudies | null; error: ApiError | null; type: string | null; onType: (t: string) => void
+export function TypeStudies({ data, monthly, error, type, onType }: {
+  data: EventStudies | null; monthly?: MonthlyLp | null; error: ApiError | null; type: string | null; onType: (t: string) => void
 }) {
   const [sample, setSample] = useState<'main' | 'all'>('main')
   const head = <h2 id="types-h" tabIndex={-1}>유형별 과거 반응</h2>
@@ -160,6 +161,7 @@ export function TypeStudies({ data, error, type, onType }: {
               출처: {href ? <a href={href} target="_blank" rel="noopener noreferrer">{t.source.citation}<span className="sr-only"> (새 탭)</span></a> : t.source.citation} · 이용 조건: {t.source.licence}
             </p>
           )}
+          {sel && monthly?.types[sel] && <MonthlyLpSection m={monthly} t={monthly.types[sel]} />}
         </>
       )}
     </section>

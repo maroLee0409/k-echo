@@ -143,6 +143,12 @@ def event_studies(art: dict = Depends(artifact)):
     return art["event_studies"]
 
 
+@app.get("/api/monthly-lp")
+def monthly_lp(art: dict = Depends(artifact)):
+    """월간 국지투영(아티팩트 monthly_lp 블록 그대로). 시리즈가 없는 유형은 available false와 reason."""
+    return art["monthly_lp"]
+
+
 @app.get("/api/events")
 def events(kind: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.EVENT_KINDS)),
            category: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.CATEGORIES)),

@@ -389,3 +389,28 @@ export function reviewSummary(r: { excluded?: string[]; added?: string[]; unmatc
 
 /** 출처 id → 이름: API labels.source, 없으면 id */
 export const sourceName = (labels: Record<string, string> | null | undefined, id: string) => labels?.[id] ?? id
+
+/** 월간 반응 칸의 표시: |t| ≥ crit → '**'(target 행은 '*'까지만), |t| ≥ 1.96 → '*'. se가 0이거나 값이 없으면 '' */
+export function lpMark(mean: number | undefined, se: number | undefined, crit: number, isTarget = false): '' | '*' | '**' {
+  if (mean === undefined || !se || !Number.isFinite(mean) || !Number.isFinite(se)) return ''
+  const t = Math.abs(mean / se)
+  return !isTarget && t >= crit ? '**' : t >= 1.96 ? '*' : ''
+}
+
+/** 사전 추세 t 가운데 절댓값이 가장 큰 값. 비었으면 null */
+export const preTMax = (pre: number[] | undefined): number | null =>
+  pre?.length ? pre.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a)) : null
+
+/** target을 뺀 결과 변수의 표 시차 칸에서 ** 칸 수와 * 칸 수(**는 *에 세지 않는다) */
+export function lpCounts(bands: Record<string, { mean: number[]; se: number[] }>, target: string | undefined, idx: number[], crit: number) {
+  let two = 0, one = 0
+  for (const [o, b] of Object.entries(bands)) {
+    if (o === target) continue
+    for (const i of idx) {
+      const m = lpMark(b.mean[i], b.se[i], crit)
+      if (m === '**') two++
+      else if (m === '*') one++
+    }
+  }
+  return { two, one }
+}

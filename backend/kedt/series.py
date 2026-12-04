@@ -8,6 +8,7 @@ us_mps·us_mps_kappa는 패널·VAR 변수가 아니라 us_rate 충격의 식별
 *_d(일별, 기간 'YYYY-MM-DD')와 us_mps_fomc(발표일 'YYYY-MM-DD')는 월간 모델에 들어가지 않는다:
 *_d는 일별 사건 연구(events.py, OUTCOMES에 든 것과 그 파생(스프레드·외국인 순매수 비율)의 원료만)와 대시보드 머리글의 최신 일별 값에 쓴다. us_mps_fomc는 일별 사건 연구의
 주 서프라이즈(ev_us_mp, eventdata.py)가 아니라 이전 Bauer–Swanson 계열과의 비교용(variants)이다.
+kr_impp·kr_impp_oil·kr_tot·kr_loan_*는 월간 국지투영(lp.py)의 결과 변수로만 쓰는 월간 시리즈다(VAR 패널 밖).
 """
 
 SERIES = {
@@ -23,6 +24,11 @@ SERIES = {
     "kr_cpi": ("ecos", "901Y009/M/0", "log"),
     "kr_cons": ("ecos", "901Y100/M/G0/T3", "log"),
     "kr_inv": ("ecos", "901Y066/M/I15B", "log"),
+    "kr_impp": ("ecos", "401Y015/M/*AA/W", "log"),
+    "kr_impp_oil": ("ecos", "401Y015/M/201121AA/C", "log"),
+    "kr_tot": ("ecos", "403Y005/M/A", "log"),
+    "kr_loan_hh": ("ecos", "121Y006/M/BECBLA03", "level"),
+    "kr_loan_firm": ("ecos", "121Y006/M/BECBLA02", "level"),
     "kr_fx_d": ("ecos", "731Y003/D/0000003", "log"),
     "kr_rate3_d": ("ecos", "817Y002/D/010200000", "level"),
     "kr_rate10_d": ("ecos", "817Y002/D/010210000", "level"),
@@ -55,6 +61,11 @@ LABELS = {
     "kr_cpi": "소비자물가",
     "kr_cons": "소매판매",
     "kr_inv": "설비투자",
+    "kr_impp": "수입물가(원화 기준)",
+    "kr_impp_oil": "원유 수입물가(계약통화 기준)",
+    "kr_tot": "순상품교역조건",
+    "kr_loan_hh": "가계대출 금리",
+    "kr_loan_firm": "기업대출 금리",
     "kr_fx_d": "원·달러 환율 종가",
     "kr_rate3_d": "국고채 3년 금리 일별",
     "kr_rate10_d": "국고채 10년 금리 일별",
@@ -87,6 +98,11 @@ UNITS = {
     "kr_cpi": "지수",
     "kr_cons": "지수",
     "kr_inv": "지수",
+    "kr_impp": "지수",
+    "kr_impp_oil": "지수",
+    "kr_tot": "지수",
+    "kr_loan_hh": "%",
+    "kr_loan_firm": "%",
     "kr_fx_d": "원",
     "kr_rate3_d": "%",
     "kr_rate10_d": "%",

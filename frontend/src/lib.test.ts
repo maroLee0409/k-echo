@@ -5,7 +5,7 @@ import {
   byGroup, outcomeExtra, reaction, relatedCountries, sampleText, typeOfIssue, variantCell, windowText,
   countryName, kst, newIssues, newestDaily, parseState, pollDue, ratios, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
   neighbors, seriesSummary, tileSeries, tileStart,
-  sourceName,
+  sourceName, lpMark, preTMax, lpCounts,
   snapShock, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
 } from './lib'
 
@@ -457,5 +457,31 @@ describe('계열 비교표 칸 variantCell', () => {
   it('계열 비교 칸: band나 그 시차 값이 없으면 null', () => {
     expect(variantCell(undefined, 0, 'percent')).toBeNull()
     expect(variantCell(vb, 5, 'percent')).toBeNull()
+  })
+})
+
+describe('월간 반응 표시', () => {
+  it('lpMark: ** · * · 빈칸, target은 *까지, se 0·값 없음은 빈칸', () => {
+    expect(lpMark(3.1, 1, 2.935)).toBe('**')
+    expect(lpMark(2, 1, 2.935)).toBe('*')
+    expect(lpMark(1.9, 1, 2.935)).toBe('')
+    expect(lpMark(-3.5, 1, 2.935)).toBe('**')
+    expect(lpMark(5, 1, 2.935, true)).toBe('*')
+    expect(lpMark(5, 0, 2.935)).toBe('')
+    expect(lpMark(undefined, 1, 2.935)).toBe('')
+  })
+  it('preTMax: 절댓값이 가장 큰 값(부호 유지), 비면 null', () => {
+    expect(preTMax([2.3, -2.5, 1.9])).toBe(-2.5)
+    expect(preTMax([])).toBeNull()
+    expect(preTMax(undefined)).toBeNull()
+  })
+  it('lpCounts: target 제외, 표 시차 칸만, ** 와 * 따로', () => {
+    const bands = {
+      t: { mean: [9, 9], se: [1, 1] },
+      a: { mean: [3, 2, 0.5], se: [1, 1, 1] },
+      b: { mean: [4, 0, 2.1], se: [1, 0, 1] },
+    }
+    expect(lpCounts(bands, 't', [0, 1, 2], 2.935)).toEqual({ two: 2, one: 2 })
+    expect(lpCounts(bands, 't', [1], 2.935)).toEqual({ two: 0, one: 1 })
   })
 })
