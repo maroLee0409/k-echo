@@ -1,0 +1,62 @@
+# K-EDT — 한국 경제 디지털 트윈 (MVP)
+
+세계에서 일이 생겼을 때 한국의 가계·기업·정부·국가 간 거래에 어떤 영향이 오는지를 과거 자료로 추정하는 프로젝트다. LLM은 쓰지 않는다. 숫자는 모두 시장 가격과 공개 계열에서 나온다.
+
+## 분석 기록
+
+분석은 단계마다 `analysis/` 아래에 문서, 그림, 그림을 만드는 스크립트를 함께 쌓는다.
+
+| 단계 | 질문 | 핵심 결과 |
+|---|---|---|
+| [01 미국 통화정책 서프라이즈](analysis/01_us_mp_shock/README.md) | 연준 발표가 시장 예상과 다르면 다음 날 한국의 환율·금리·주가는 얼마나 움직이나 | 미국 2년물 +25bp 서프라이즈당 원/달러 +1.40%, 국고채 3년 +0.124%p, KOSPI −3.22% (발표 208건, 2000 ~ 2026) |
+| 02 주체별 결과 변수 | 같은 사건이 가계·기업·정부·국가 간 지표를 각각 얼마나 움직이나 | 진행 중 |
+
+### 01에서 본 것
+
+모형은 일별 사건 연구다. 연준 발표 30분 창에서 금리 선물이 움직인 크기(서프라이즈)에, 발표 뒤 한국 시장의 변화를 회귀한다.
+
+![창 길이별 반응](analysis/01_us_mp_shock/figures/06_horizons.png)
+
+![사건 유형별 t값](analysis/01_us_mp_shock/figures/10_types_tstat.png)
+
+자료, 모형, 검증, 한계와 나머지 그림 8장은 [분석 01 문서](analysis/01_us_mp_shock/README.md)에 있다.
+
+## 구성
+
+- `backend/kedt/`: 자료 수집(`ingest`, `eventdata`, `issues`), 모형(`events` 일별 사건 연구, `model` 월간 VAR), API(`api`, FastAPI + SQLite)
+- `frontend/`: 화면(React + TypeScript + ECharts). 이슈, 일정, 시나리오, 검증 탭
+- `analysis/`: 단계별 분석 기록
+- `DESIGN.md`: 처음 설계. 지도, LLM 예측, 뉴스 수집은 그 뒤에 뺐으므로 지금 코드와 다른 곳이 있다
+
+## 실행
+
+의존성은 `backend/pyproject.toml`(Python 3.12)과 `frontend/package.json`에 있다. 원자료와 DB(`data/`)는 저장소에 없고 각자 수집한다. 한국은행 ECOS 키는 환경변수 `ECOS_API_KEY`로만 준다.
+
+```bash
+# 자료 수집과 모형 만들기 (backend/ 에서)
+.venv/bin/python -B -m kedt.ingest
+.venv/bin/python -B -m kedt.eventdata
+.venv/bin/python -B -m kedt.model
+```
+
+```bash
+# API (backend/ 에서)
+.venv/bin/uvicorn kedt.api:app --port 8000
+```
+
+```bash
+# 화면 (저장소 루트에서)
+npm --prefix frontend run dev
+```
+
+## 확인
+
+```bash
+# 백엔드: backend/ 에서 테스트 파일을 하나씩 돌린다
+for f in tests/test_*.py; do KEDT_REFRESH_MIN=0 .venv/bin/python -B $f || echo "실패: $f"; done
+```
+
+```bash
+# 프런트
+npm --prefix frontend test && npm --prefix frontend run build
+```
