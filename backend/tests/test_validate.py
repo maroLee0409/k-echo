@@ -184,7 +184,8 @@ def test_artifact():
     store(con, "us_mps", {p: float(x) for p, x in zip(months("2000-01", 276), Y[:276, 2])}, "2025-01-01")
     store(con, "us_mps_kappa", {"2022-12": 0.5}, "2025-01-01")
     for s, o in synth_daily().items():
-        store(con, s, o, "2025-01-01")
+        if s not in events.DERIVED:                                      # 파생은 load가 원료에서 만든다
+            store(con, s, o, "2025-01-01")
     spec = dict(SPEC, boot_reps=20)
     a, b = build(con, spec=spec), build(con, spec=spec)
     assert dumps(a) == dumps(b) and list(a)[-1] == "validation"

@@ -2,10 +2,10 @@
 
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/01_us_mp_shock/charts.py \
-      [--jk-dir JK_CSV가_있는_폴더]
+      [--jk-dir JK_CSV가_있는_폴더] [--artifact 15ff046743c4]
 --jk-dir이 없으면 eventdata.JKFED_URL·JKFED_SRC_URL에서 두 CSV를 내려받는다.
 
-숫자는 kedt.events의 함수(load·review·apply·select·changes·regress·study)로 계산해 모형 산출물(data/models/current)와 같다.
+숫자는 kedt.events의 함수(load·review·apply·select·changes·regress·study)로 계산해 모형 산출물(기본 data/models/current, 1단계는 --artifact 15ff046743c4)와 같다.
 DB와 산출물은 읽기만 한다. 주 표본 재계산이 산출물과 1e-6 안에서 같지 않거나 κ가 DB와 다르면 비정상 종료한다.
 """
 import argparse
@@ -13,19 +13,14 @@ import csv
 import datetime
 import io
 import json
-import logging
 import os
-import sqlite3
 import sys
 import textwrap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(ROOT, "backend"))
+sys.path.insert(0, os.path.dirname(HERE))
 
-import matplotlib
-logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
-matplotlib.use("Agg")
+from common import (AXIS, BLUE, DPI, GRAY, INK, JK, MID, ORANGE, RED, ROOT, SEC, SRC, forest, frame, open_data, r4, sg, style)
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
@@ -38,67 +33,12 @@ from kedt.eventdata import FROM, JKFED_SRC_URL, JKFED_URL, fetch, jk_fed_rows, p
 from kedt.ingest import asof
 from kedt.series import SERIES
 
-# 색: 새 계열·주 결과 = 파랑, 이전 계열 = 주황, 맥락 = 회색 (dataviz 팔레트, 라이트 모드)
-BLUE, ORANGE, GRAY = "#257de0", "#f47230", "#8c8c8c"
-INK, SEC, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
-MID, RED = "#efefef", "#ec4647"   # 발산 팔레트: 파랑 ↔ 빨강, 중간 회색
-DPI = 200
 OLD_END = "2023-12-13"
-JK = "자료: Jarociński–Karadi 연준 충격(CC BY 4.0)"
-SRC = JK + ", 한국은행 ECOS"                         # 연준 충격 + 한국 결과 변수
 SRC_OLD = JK + ", Bauer–Swanson (2023), 한국은행 ECOS"  # 이전 계열도 쓰는 그림
 OUT_NAME = {"kr_fx_d": "원/달러 환율 (%)", "kr_rate3_d": "국고채 3년 (%p)",
             "kr_rate10_d": "국고채 10년 (%p)", "kr_kospi_d": "KOSPI (%)"}
 OUT_UNIT = {"kr_fx_d": "%", "kr_rate3_d": "%p", "kr_rate10_d": "%p", "kr_kospi_d": "%"}
-OUTS = ev.OUTCOMES
-
-plt.rcParams.update({"font.family": ["Apple SD Gothic Neo", "Malgun Gothic", "NanumGothic", "Noto Sans CJK KR", "sans-serif"],
-                     "axes.unicode_minus": False, "figure.facecolor": "#ffffff", "axes.facecolor": "#ffffff",
-                     "savefig.facecolor": "#ffffff", "text.color": INK, "axes.labelcolor": SEC,
-                     "xtick.color": SEC, "ytick.color": SEC, "xtick.labelsize": 8, "ytick.labelsize": 8,
-                     "axes.labelsize": 8.5})
-
-
-def frame(W, H, title, sub, src, legend=None, left=0.7, right=0.3, bottom=0.8, pad=0.3, **kw):
-    """공통 틀: 제목(결론), 부제(무엇을·단위·표본), 하단 출처, 선택 범례. 제목·부제 줄 수에 맞춰 위쪽 여백을 정한다."""
-    fig = plt.figure(figsize=(W, H), dpi=DPI)
-    t = textwrap.wrap(title, int((W - 0.7) / 0.185))
-    s = textwrap.wrap(sub, int((W - 0.7) / 0.12))
-    top = 0.2 + 0.27 * len(t) + 0.06 + 0.17 * len(s) + pad
-    fig.text(0.35 / W, 1 - 0.2 / H, "\n".join(t), fontsize=12.5, fontweight="bold", va="top", color=INK, linespacing=1.25)
-    fig.text(0.35 / W, 1 - (0.2 + 0.27 * len(t) + 0.06) / H, "\n".join(s), fontsize=8.3, va="top", color=SEC, linespacing=1.3)
-    fig.text(0.35 / W, 0.14 / H, src, fontsize=7, va="bottom", color=SEC)
-    if legend:
-        fig.legend(handles=legend, loc="lower right", bbox_to_anchor=(1 - 0.3 / W, 0.1 / H), ncol=len(legend),
-                   frameon=False, fontsize=8, labelcolor=SEC, handlelength=1.6, columnspacing=1.2)
-    fig.subplots_adjust(left=left / W, right=1 - right / W, top=1 - top / H, bottom=bottom / H, **kw)
-    return fig
-
-
-def style(ax, grid="y"):
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    for s in ("left", "bottom"):
-        ax.spines[s].set_color(AXIS)
-        ax.spines[s].set_linewidth(0.8)
-    ax.tick_params(length=2.5, color=AXIS)
-    ax.set_axisbelow(True)
-    if grid:
-        ax.grid(axis=grid if grid != "both" else "both", color=GRID, linewidth=0.8)
-    return ax
-
-
-def sg(v, d=2):
-    return ("%+." + str(d) + "f") % v
-
-
-def r4(x):
-    if isinstance(x, dict):
-        return {k: r4(v) for k, v in x.items()}
-    if isinstance(x, (list, tuple)):
-        return [r4(v) for v in x]
-    return round(float(x), 4) if isinstance(x, (float, np.floating)) else x
-
+OUTS = ["kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]   # 1단계의 결과 변수 4개(이후 단계에서 events.OUTCOMES가 늘어도 그대로)
 
 def jk_texts(jk_dir):
     if jk_dir:
@@ -113,43 +53,18 @@ def fit_est(raw, ex, c, days_vals, series_id, start):
     return {o: {"mean": out[o]["mean"][0], "se": out[o]["se"][0], "n": out[o]["n"][0]} for o in OUTS}
 
 
-def forest(fig, rows, outs_ci, ylabels, colors, bold=()):
-    """rows: 행마다 {시리즈: (mean, se)}. 4개 결과를 나란히, 행 라벨은 맨 왼쪽 패널에만. 점 + 굵은 68% + 가는 90%."""
-    axs = fig.subplots(1, 4, sharey=True)
-    for ax, o in zip(axs, OUTS):
-        style(ax, "x")
-        for i, r in enumerate(rows):
-            m, e = r[o]
-            ax.plot([m - 1.645 * e, m + 1.645 * e], [i, i], color=colors[i], lw=1.4, solid_capstyle="round", zorder=3)
-            ax.plot([m - e, m + e], [i, i], color=colors[i], lw=4.2, solid_capstyle="round", zorder=3)
-            ax.plot([m], [i], "o", color="#ffffff", ms=3.4, zorder=4)
-        ax.axvline(0, color=AXIS, lw=1, zorder=1)
-        ax.set_title(OUT_NAME[o], fontsize=9, color=INK, loc="left", pad=8)
-        ax.set_ylim(len(rows) - 0.4, -0.6)
-        ax.spines["left"].set_visible(False)
-        ax.tick_params(axis="y", length=0)
-        ax.locator_params(axis="x", nbins=4)
-    axs[0].set_yticks(range(len(rows)), ylabels)
-    for lab, i in zip(axs[0].get_yticklabels(), range(len(rows))):
-        lab.set_color(INK)
-        lab.set_fontsize(8.3)
-        lab.set_fontweight("bold" if i in bold else "normal")
-    return axs
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--jk-dir")
+    ap.add_argument("--artifact", default="current", help="모형 산출물 id(1단계 README가 쓴 15ff046743c4)")
     a = ap.parse_args()
     fig_dir = os.path.join(HERE, "figures")
     os.makedirs(fig_dir, exist_ok=True)
 
     # ---- 자료: 아티팩트, DB(읽기 전용), 사건 계열 ----
-    mid = open(os.path.join(ROOT, "data", "models", "current")).read().strip()
-    art = json.load(open(os.path.join(ROOT, "data", "models", mid + ".json")))
+    mid, art, con = open_data(a.artifact)
     spec, ex = art["spec"], art["spec"]["instrument_exclude"]
     studies = art["event_studies"]["types"]
-    con = sqlite3.connect("file:%s?mode=ro" % os.path.join(ROOT, "data", "kedt.sqlite"), uri=True)
     daily = ev.load(con, art["data_asof"])
     raw, info = ev.apply(daily, ev.review(con))
     kappa = ev.latest(daily)
@@ -319,7 +234,7 @@ def main():
              (var["bs"]["main"], "이전 계열 Bauer–Swanson (%d건)" % var["bs"]["n_events"], ORANGE),
              (var["pure"]["main"], "순수 통화정책 성분 (%d건)" % var["pure"]["n_events"], GRAY),
              (var["info"]["main"], "정보 효과 성분 (%d건)" % var["info"]["n_events"], GRAY)]
-    fig7 = lambda W, H, t, s, rows, lab, col, **kw: forest(frame(W, H, t, s, SRC_OLD, legend=LEG, left=2.45, right=0.25, bottom=0.8, wspace=0.14), rows, None, lab, col, **kw)
+    fig7 = lambda W, H, t, s, rows, lab, col, **kw: forest(frame(W, H, t, s, SRC_OLD, legend=LEG, left=2.45, right=0.25, bottom=0.8, wspace=0.14), rows, lab, col, OUTS, OUT_NAME, **kw)
     LEG = [Line2D([], [], color=SEC, lw=4.2, solid_capstyle="round", label="68% 구간"),
            Line2D([], [], color=SEC, lw=1.4, label="90% 구간")]
     axs = fig7(10, 4.0, "이전 계열로도 부호와 크기가 비슷하고, 반응은 순수 통화정책 성분에서 뚜렷하다",

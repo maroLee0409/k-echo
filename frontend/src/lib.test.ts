@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, fetchMeta, type IssueEvent, type TargetScore } from './api'
 import {
   MINUS, addMonths, autoLine, countExcl, dayAge, excludesZero, fmtBand, fmtChange, fmtLevel, fmtShock, fmtSigned,
-  reaction, relatedCountries, sampleText, typeOfIssue, variantCell, windowText,
+  byGroup, outcomeExtra, reaction, relatedCountries, sampleText, typeOfIssue, variantCell, windowText,
   countryName, kst, newIssues, newestDaily, parseState, pollDue, ratios, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
   neighbors, seriesSummary, tileSeries, tileStart,
   sourceName,
@@ -365,6 +365,38 @@ describe('이슈 상세', () => {
     const t = { available: true, label: 'x', category: null, main: { a: { mean: [-0.00276], se: [], lo68: [], hi68: [], lo90: [-0.00404], hi90: [-0.00148], n: [9], r2: [] } } }
     const [x] = reaction(t, { a: { label: 'A', unit: 'percentage points' } }).rows
     expect([x.value, x.band, x.weak]).toEqual([`${MINUS}0.0028%p`, `[${MINUS}0.0040, ${MINUS}0.0015]`, false])
+  })
+  it('경제 주체별 묶기: groups 순서, 묶음 안은 결과 순서, 모르는 묶음은 이름 없는 마지막, groups가 없으면 하나', () => {
+    const o = (group?: string) => ({ label: 'L', unit: 'percent', group })
+    const outs = { a: o('firm'), b: o('household'), c: o('firm'), d: o('?'), e: o() }
+    const groups = { household: { label: '가계', note: 'n1' }, firm: { label: '기업', note: 'n2' }, external: { label: '국가 간', note: '' } }
+    expect(byGroup(outs, groups).map((g) => [g.key, g.label, g.ids])).toEqual([['household', '가계', ['b']], ['firm', '기업', ['a', 'c']], ['', '', ['d', 'e']]])
+    expect(byGroup(outs, groups, ['c', 'a']).map((g) => g.ids)).toEqual([['c', 'a']])
+    expect(byGroup(outs, undefined).map((g) => g.ids)).toEqual([['a', 'b', 'c', 'd', 'e']])
+  })
+  it('과거 반응 묶음: 주체별 행, 없는 지표는 자료 없음, 작은 값은 넷째 자리', () => {
+    const band = (m: number, lo: number, hi: number) => ({ mean: [m], se: [], lo68: [], hi68: [], lo90: [lo], hi90: [hi], n: [90], r2: [] })
+    const outs = {
+      cd: { label: 'CD', unit: 'percentage points', group: 'household' }, fx: { label: '원/달러', unit: 'percent', group: 'external' },
+      cny: { label: '원/위안', unit: 'percent', group: 'external' }, flow: { label: '순매수', unit: 'percent', group: 'external' },
+    }
+    const groups = { household: { label: '가계', note: '' }, firm: { label: '기업', note: '' }, external: { label: '국가 간', note: '' } }
+    const t = { available: true, label: 'x', category: null, main: { cd: band(0.5, 0.2, 0.8), fx: band(0.3, 0.1, 0.5), flow: band(0.02, 0.01, 0.03) } }
+    const r = reaction(t, outs, groups)
+    expect(r.groups.map((g) => [g.label, g.rows.map((x) => [x.id, x.value])])).toEqual([
+      ['가계', [['cd', '+0.50%p']]],
+      ['국가 간', [['fx', '+0.30%'], ['cny', null], ['flow', '+0.0200%']]],
+    ])
+    expect(reaction(t, outs).groups.length).toBe(1)
+  })
+  it('결과 이름 밑 글: 표본보다 늦게 시작할 때만 시작월, 그리고 note', () => {
+    expect(outcomeExtra({ label: 'x', unit: 'percent', start: '2014-12-01', note: '환율' }, '2000-01')).toBe('2014-12부터 · 환율')
+    expect(outcomeExtra({ label: 'x', unit: 'percent', start: '2000-01-03', note: '' }, '2000-01')).toBe('')
+    expect(outcomeExtra({ label: 'x', unit: 'percent' }, '2000-01')).toBe('')
+  })
+  it('from이 날짜여도 월로 비교', () => {
+    expect(outcomeExtra({ label: 'x', unit: 'percent', start: '2000-01-01' }, '2000-01-04')).toBe('')
+    expect(outcomeExtra({ label: 'x', unit: 'percent', start: '2000-02-01' }, '2000-01-04')).toBe('2000-02부터')
   })
   it('창 규칙과 표본 문구', () => {
     expect(windowText('next_day', 1)).toBe('다음 영업일 창: 발표일 종가 → 1영업일 뒤 종가')

@@ -45,7 +45,7 @@ SPEC = {
     "boot_seed": 0,
 }
 DIGITS = 6
-ARTIFACT_SCHEMA = 3  # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
+ARTIFACT_SCHEMA = 4  # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과 변수 12개와 주체 묶음). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
 ASSUMPTIONS = [  # 화면에 명시할 가정(아티팩트 assumptions)
     "선형·대칭: +25bp와 −25bp는 부호만 반대이고 50bp는 25bp의 2배다. 큰 충격이나 위기 국면의 비선형성은 잡지 못한다.",
     "입력은 예상 밖 성분이다: FOMC 발표 직후 30분간 2년물 금리가 움직인 폭(bp). 시장이 이미 반영한 인상은 충격 0이다.",

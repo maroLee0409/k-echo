@@ -1,5 +1,5 @@
 // 순수 함수: 단위 변환, 숫자 형식, URL 상태, 구간 판정, 기준모형 비율, 이슈 묶기
-import type { Auto, Bench, CollectResult, IssueEvent, Outcome, Status, TargetScore, TypeBand, TypeStudy } from './api'
+import type { Auto, Bench, CollectResult, Groups, IssueEvent, Outcome, Status, TargetScore, TypeBand, TypeStudy } from './api'
 
 export const MINUS = '−'
 export const UVICORN = 'cd backend && .venv/bin/uvicorn kedt.api:app --port 8000'
@@ -93,7 +93,7 @@ export function fmtSigned(x: number, digits = 2): string {
   return (r > 0 ? '+' : MINUS) + Math.abs(r).toFixed(digits)
 }
 
-export const fmtBand = (lo: number, hi: number) => `[${fmtSigned(lo)}, ${fmtSigned(hi)}]`
+export const fmtBand = (lo: number, hi: number, d = 2) => `[${fmtSigned(lo, d)}, ${fmtSigned(hi, d)}]`
 export const fmtShock = (bp: number) => (bp === 0 ? '0' : fmtSigned(bp, 0)) + 'bp'
 export const responseUnit = (unit: string) => (unit === 'percent' ? '%' : '%p')
 
@@ -283,7 +283,20 @@ export function relatedCountries(e: IssueEvent): string[] {
 export const apiLine = (e: { status: number; detail: string }) => `${e.status ? `HTTP ${e.status}` : '연결 실패'} · ${e.detail}`
 
 /** 한 칸 안에서 자릿수를 맞춘다. 가장 큰 값이 0.1보다 작으면 둘째 자리 반올림에 0으로 보이므로 넷째 자리까지 */
-const bandDigits = (b: TypeBand, i: number) => (Math.max(Math.abs(b.mean[i]), Math.abs(b.lo90[i]), Math.abs(b.hi90[i])) < 0.1 ? 4 : 2)
+export const fmtDigits = (...xs: number[]) => (Math.max(...xs.map(Math.abs)) < 0.1 ? 4 : 2)
+const bandDigits = (b: TypeBand, i: number) => fmtDigits(b.mean[i], b.lo90[i], b.hi90[i])
+
+/** 결과를 경제 주체별로 묶는다: groups 키 순서, 묶음 안은 outcomes 순서. 묶음이 없거나 모르는 결과는 이름 없는 마지막 묶음(groups가 없으면 하나) */
+export function byGroup(outcomes: Record<string, Outcome>, groups: Groups | undefined, ids: string[] = Object.keys(outcomes)) {
+  const g = groups ?? {}
+  const out = Object.keys(g).map((key) => ({ key, label: g[key].label, note: g[key].note, ids: ids.filter((o) => outcomes[o]?.group === key) }))
+  out.push({ key: '', label: '', note: '', ids: ids.filter((o) => !g[outcomes[o]?.group ?? '']) })
+  return out.filter((x) => x.ids.length)
+}
+
+/** 결과 이름 밑에 붙일 작은 글: 자료가 표본보다 늦게 시작하면 '2014-12부터', 그리고 note */
+export const outcomeExtra = (o: Outcome, from?: string) =>
+  [o.start && from && o.start.slice(0, 7) > from.slice(0, 7) ? `${o.start.slice(0, 7)}부터` : '', o.note].filter(Boolean).join(' · ')
 
 /** 계열 비교표의 한 칸: '+1.41% (0.28)'. 90% 구간이 0을 포함하지 않으면 star. 값이 없으면 null */
 export function variantCell(b: TypeBand | undefined, i: number, unit: string): { text: string; star: boolean } | null {
@@ -293,7 +306,7 @@ export function variantCell(b: TypeBand | undefined, i: number, unit: string): {
 }
 
 /** 같은 유형의 과거 반응 한 줄씩: 주 결과의 첫 시차, 90% 구간. 구간이 0을 포함하면 weak(값은 그대로). 결과에 없는 지표는 value가 null */
-export function reaction(t: TypeStudy, outcomes: Record<string, Outcome>) {
+export function reaction(t: TypeStudy, outcomes: Record<string, Outcome>, groups?: Groups) {
   const rows = Object.keys(outcomes).map((id) => {
     const b = t.main?.[id]
     const u = responseUnit(outcomes[id].unit)
@@ -307,7 +320,7 @@ export function reaction(t: TypeStudy, outcomes: Record<string, Outcome>) {
   })
   const ns = Object.keys(outcomes).flatMap((id) => t.main?.[id]?.n[0] ?? [])
   const n = ns.length ? (Math.min(...ns) === Math.max(...ns) ? String(ns[0]) : `${Math.min(...ns)}~${Math.max(...ns)}`) : null
-  return { rows, n }
+  return { rows, n, groups: byGroup(outcomes, groups).map((g) => ({ ...g, rows: g.ids.map((id) => rows.find((r) => r.id === id)!) })) }
 }
 
 /** 창 규칙 한 줄(h = 첫 시차). 모르는 규칙은 API 글자 그대로 */

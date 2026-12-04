@@ -30,6 +30,7 @@ from kedt.api import COLLECTING, app  # noqa: E402
 from kedt.ingest import SCHEMA, store  # noqa: E402
 from kedt.model import SPEC, build, dumps, save, simulate  # noqa: E402
 from kedt.series import LABELS, SERIES, UNITS  # noqa: E402
+from kedt.events import DERIVED, OUTCOMES  # noqa: E402
 from test_events import synth_daily  # noqa: E402
 from test_issues import stub  # noqa: E402
 
@@ -51,7 +52,7 @@ MODELS = os.path.join(TMP, "models")
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프록시 설정을 무시하고 직접 localhost로
 ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
              ("/api/event-studies", {}))
-B, OLD, V1, V2 = "b" * 12, "a" * 12, "c" * 12, "d" * 12  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전)
+B, OLD, V1, V2, V3 = "b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개)
 # 합성 이슈 (출처, 하위유형, 제목, 게재 시각). kind는 issues.classify가 정한다. 최신순 = BOK, FED, ROBOT, ECB, TRQ
 BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("bok", "", "통화정책방향 관련 총재 기자간담회", "2026-11-02T01:00:00Z"),                         # other
@@ -92,7 +93,8 @@ def synth():
     con = sqlite3.connect(DB)
     con.execute(SCHEMA)
     for s, o in raw.items():
-        store(con, s, o, "2025-01-01")
+        if s not in DERIVED:                                     # 파생은 load가 원료에서 만든다
+            store(con, s, o, "2025-01-01")
     store(con, "us_ffr", {"2024-12": 9.5}, "2025-02-01")
     raw["us_ffr"]["2024-12"] = 9.5
     con.execute(issues.SCHEMA)
@@ -111,7 +113,7 @@ with open(os.path.join(MODELS, ART["version"] + ".json"), encoding="utf-8") as f
     A = json.load(f)  # API가 읽는 것과 같은 dict
 ART_B = dict(A, version=B, data_asof="2099-01-01", irf={v: {k: [2 * x for x in r[k]] for k in r} for v, r in A["irf"].items()})
 for name, art in ((B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"}), (V1, dict(A, schema=1)),
-                  (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2))):
+                  (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2)), (V3, dict(A, schema=3))):
     with open(os.path.join(MODELS, name + ".json"), "w", encoding="utf-8") as f:
         f.write(dumps(art))
 with open(os.path.join(TMP, "outside.json"), "w", encoding="utf-8") as f:  # 모델 폴더 밖의 정상 아티팩트(../ 시험용)
@@ -159,12 +161,12 @@ def test_meta():
     for k in ("version", "schema", "data_asof", "sample", "n_obs", "lag_order", "stable", "warnings", "imputed",
               "periods", "spec", "assumptions", "identification"):
         assert m[k] == A[k], k
-    assert m["schema"] == 3 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
+    assert m["schema"] == 4 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
     assert m["variables"]["kr_fx"] == {"transform": "log", "unit": "percent", "label": "원·달러 환율"}
     assert m["variables"] == {v: dict(x, label=LABELS[v]) for v, x in A["variables"].items()}
     assert m["with_crisis"] == {"identification": A["with_crisis"]["identification"]}
     assert m["pre2020"] == {k: A["pre2020"][k] for k in ("sample", "n_obs", "lag_order", "stable", "identification")}
-    desc = ("method", "instrument", "window", "horizons", "outcomes", "normalization", "sample", "sample_with_crisis",
+    desc = ("method", "instrument", "window", "horizons", "outcomes", "groups", "normalization", "sample", "sample_with_crisis",
             "limits", "warnings")                                                 # 사건 연구 설명만, 숫자 결과(irf*)는 빼고
     assert m["event_study"] == {k: A["event_study"][k] for k in desc} and list(A["event_study"]) == list(desc) + [
         "irf", "irf_with_crisis"]
@@ -225,8 +227,7 @@ def test_simulate():
         assert code == 200, (bp, code, r)
         assert r == simulate(A, float(bp)), bp
         assert r["shock_bp"] == bp and sorted(r["comparisons"]) == ["pre2020", "recursive", "with_crisis"]
-        assert list(r["event_study"]) == ["horizons", "main", "with_crisis"] and list(r["event_study"]["main"]) == [
-            "kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]
+        assert list(r["event_study"]) == ["horizons", "main", "with_crisis"] and list(r["event_study"]["main"]) == OUTCOMES
         for name, blk in (("main", "irf"), ("with_crisis", "irf_with_crisis")):
             for o, x in r["event_study"][name].items():
                 assert list(x) == ["response", "lo68", "hi68", "lo90", "hi90", "n", "r2"]
@@ -242,8 +243,12 @@ def test_event_studies():
     """아티팩트 event_studies 블록 그대로. 합성 DB의 사건 계열은 FOMC뿐: us_mp만 available, 나머지는 이유와 함께."""
     code, r = get("/api/event-studies")
     assert code == 200 and r == A["event_studies"], (code, r)
-    assert list(r) == ["horizons", "outcomes", "types"] and r["horizons"] == [1, 2, 5, 10, 20]
-    assert list(r["outcomes"]) == ["kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]
+    assert list(r) == ["horizons", "groups", "outcomes", "types"] and r["horizons"] == [1, 2, 5, 10, 20]
+    assert list(r["outcomes"]) == OUTCOMES and len(OUTCOMES) == 12
+    assert list(r["groups"]) == ["household", "firm", "government", "external"] and r["groups"]["external"]["label"] == "국가 간"
+    assert all(list(o) == ["label", "unit", "group", "start", "note"] and o["group"] in r["groups"] for o in r["outcomes"].values())
+    code, m = get("/api/meta")                                           # 설명 블록(event_study)에도 groups와 outcome 메타가 간다
+    assert code == 200 and m["event_study"]["groups"] == r["groups"] and m["event_study"]["outcomes"]["kr_fflow_d"]["group"] == "external"
     assert list(r["types"]) == ["us_mp", "eu_mp", "jp_mp", "kr_mp", "energy", "trade", "geo"]
     u = r["types"]["us_mp"]
     assert u["available"] is True and u["method"] == "size" and u["rule"] == "next_day" and u["category"] == "us_mp"
@@ -636,9 +641,9 @@ def test_404():
     for path, q in ENDPOINTS:
         code, r = get(path, version="f" * 12, **q)
         assert code == 404 and "없다" in r["detail"], (path, code, r)
-        for v in (OLD, V1, V2):                                          # schema가 없거나 3이 아님
+        for v in (OLD, V1, V2, V3):                                      # schema가 없거나 4가 아님
             code, r = get(path, version=v, **q)
-            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 3" in r["detail"], (path, v, code, r)
+            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 4" in r["detail"], (path, v, code, r)
     code, r = get("/api/series/nope")
     assert code == 404 and "nope" in r["detail"]
     assert get("/api/meta", method="POST")[0] == 405                     # 읽기 전용: GET만

@@ -25,7 +25,7 @@ export function ReactionSummary({ type, data, error, onRetry }: {
 }) {
   const t = type && data ? data.types[type] : undefined
   const h = data?.horizons[0] ?? 1
-  const r = t?.available && data ? reaction(t, data.outcomes) : null
+  const r = t?.available && data ? reaction(t, data.outcomes, data.groups) : null
   return (
     <section aria-labelledby="rx-h">
       <h3 id="rx-h" tabIndex={-1}>같은 유형의 과거 한국 시장 반응</h3>
@@ -45,20 +45,25 @@ export function ReactionSummary({ type, data, error, onRetry }: {
       ) : (
         <>
           <p className="small"><strong>{t.label}</strong> · 시차 {h}영업일(첫 시차), 평균 반응과 90% 구간</p>
-          <ul className="rx">
-            {r.rows.map((x) => (
-              <li key={x.id}>
-                <span className="rx-name">{x.label}</span>
-                {x.value === null ? <span className="dim">자료 없음</span> : (
-                  <>
-                    <b className="num est">{x.value}</b>
-                    <span className="dim">90% 구간 {x.band}</span>
-                    {x.weak && <span className="tag">0과 구별 어려움</span>}
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+          {r.groups.map((g) => (
+            <div key={g.key}>
+              {g.label && <h4 className="grp">{g.label}</h4>}
+              <ul className="rx">
+                {g.rows.map((x) => (
+                  <li key={x.id}>
+                    <span className="rx-name">{x.label}</span>
+                    {x.value === null ? <span className="dim">자료 없음</span> : (
+                      <>
+                        <b className="num est">{x.value}</b>
+                        <span className="dim">90% 구간 {x.band}</span>
+                        {x.weak && <span className="tag">0과 구별 어려움</span>}
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
           <dl className="facts">
             <dt>충격 1단위</dt><dd>{t.unit ?? '—'}</dd>
             <dt>창</dt><dd>{windowText(t.rule, h)}</dd>

@@ -65,7 +65,8 @@ def synth_db(strength=1.0):
     store(con, "us_mps", {p: float(x) for p, x in zip(months("2000-01", 276), z)}, "2025-01-01")
     store(con, "us_mps_kappa", {"2022-12": 0.08}, "2025-01-01")
     for s, o in synth_daily(noise=0.3).items():
-        store(con, s, o, "2025-01-01")
+        if s not in events.DERIVED:                                      # 파생은 load가 원료에서 만든다
+            store(con, s, o, "2025-01-01")
     return con
 
 
@@ -237,7 +238,7 @@ def test_determinism():
     a, b = build(con), build(con)
     assert dumps(a) == dumps(b) == dumps(ART) and a["version"] == ART["version"]
     assert len(a["version"]) == 12 and int(a["version"], 16) >= 0
-    assert a["schema"] == model.ARTIFACT_SCHEMA == 3
+    assert a["schema"] == model.ARTIFACT_SCHEMA == 4
     assert a["assumptions"] == model.ASSUMPTIONS and len(a["assumptions"]) == 6 and all(isinstance(s, str) for s in a["assumptions"])
     assert a["data_asof"] == "2025-01-01" and a["sample"] == {"start": "2000-01", "end": "2024-12"}
     assert a["periods"][0] == "2025-01" and len(a["periods"]) == 13

@@ -19,7 +19,10 @@ from kedt.ingest import SCHEMA, store  # noqa: E402
 from kedt.model import SPEC  # noqa: E402
 from kedt.series import LABELS, SERIES  # noqa: E402
 
-TRUE = {"kr_fx_d": (5.0, 3.0), "kr_rate3_d": (0.8, -0.2), "kr_rate10_d": (0.6, 0.1), "kr_kospi_d": (-10.0, -4.0)}
+TRUE = {"kr_fx_d": (5.0, 3.0), "kr_rate3_d": (0.8, -0.2), "kr_rate10_d": (0.6, 0.1), "kr_kospi_d": (-10.0, -4.0),   # 앞 4개의 숫자는 그대로
+        "kr_cd_d": (0.1, 0.05), "kr_corp_aa_d": (0.5, 0.3), "kr_corp_bbb_d": (0.7, 0.2), "kr_kosdaq_d": (-12.0, -5.0),
+        "kr_fx_jpy_d": (4.0, 2.0), "kr_fx_cny_d": (2.0, 1.0), "kr_fflow_d": (-0.3, -0.2)}   # 파생 아닌 것 + 흐름(저장은 kr_fbuy_d)
+EXTRA = ["kr_corp_bbb_d", "kr_fbuy_d", "kr_mcap_d"]   # 결과 변수는 아니고 파생의 원료로만 저장되는 시리즈
 LATE = 3   # kr_rate10_d는 처음 LATE개 발표 다음 날부터 있다 → 그 발표들은 pre가 없다
 TAIL = 15  # 자료는 마지막 발표 다음 15번째 영업일에서 끝난다 → 마지막 발표는 k=20에서만 빠진다
 KAPPA_D = 0.1   # 합성 일별 kappa(ev_us_mp_kappa). 월간 us_mps_kappa(0.08)와 일부러 다르다
@@ -41,13 +44,21 @@ def synth_daily(noise=0.0, seed=0):
         dx[first] += a * z
         dx[first + 4] += b * z
         x = np.cumsum(dx)
-        raw[s] = dict(zip(cal.tolist(), (1000 * np.exp(x / 100) if SERIES[s][2] == "log" else 3 + x).tolist()))
-    raw["kr_rate10_d"] = {d: v for d, v in raw["kr_rate10_d"].items() if d > ANN[LATE - 1]}
-    return raw
+        if s == "kr_fflow_d":   # 흐름: 시가총액 1000 고정이라 순매수 = 10 × 하루 비율, 값 자체가 하루 변화(누적 아님)
+            raw["kr_fbuy_d"], raw["kr_mcap_d"] = (dict(zip(cal.tolist(), (10 * dx).tolist())),
+                                                  dict.fromkeys(cal.tolist(), 1000.0))
+        else:
+            raw[s] = dict(zip(cal.tolist(), (1000 * np.exp(x / 100) if SERIES[s][2] == "log" else 3 + x).tolist()))
+    for s in ("kr_rate10_d", "kr_corp_bbb_d"):                  # 짧은 시리즈: 처음 LATE개 발표 뒤부터
+        raw[s] = {d: v for d, v in raw[s].items() if d > ANN[LATE - 1]}
+    for s, (_, _, f, ins) in events.DERIVED.items():
+        raw[s] = f(*(raw[i] for i in ins))
+    return {s: raw[s] for s in [INSTRUMENT, KAPPA] + OUTCOMES + EXTRA}
 
 
 def true(s):
-    a, b = TRUE[s]
+    """서프라이즈 1단위당 참 반응. 스프레드 = 회사채 − 국고채 3년(수준 차이라 반응도 차이)."""
+    a, b = TRUE[s] if s in TRUE else np.subtract(TRUE[events.DERIVED[s][3][0]], TRUE["kr_rate3_d"])
     return np.array([a if k < 5 else a + b for k in HORIZONS])
 
 
@@ -82,7 +93,8 @@ def db_with(raw):
     con = sqlite3.connect(":memory:")
     con.execute(SCHEMA)
     for s, o in raw.items():
-        store(con, s, o, "2025-01-01")
+        if s not in events.DERIVED:   # 파생은 저장하지 않는다(load가 만든다)
+            store(con, s, o, "2025-01-01")
     return con
 
 
@@ -96,8 +108,9 @@ def test_recovery():
     for s in OUTCOMES:
         assert np.allclose(r[s]["mean"], true(s), atol=1e-6), (s, r[s]["mean"])
         assert np.allclose(r[s]["r2"], 1, atol=1e-6) and max(r[s]["se"]) < 1e-5, s
-        late = LATE if s == "kr_rate10_d" else 0          # 처음 3개 발표는 kr_rate10_d에서만 빠진다(위기 구간 밖)
+        late = LATE if s in ("kr_rate10_d", "kr_spread_bbb_d") else 0   # 처음 3개 발표는 짧은 시리즈(kr_rate10_d, BBB-)에서 빠진다(위기 구간 밖)
         assert r[s]["n"] == [len(kept) - late - (k > TAIL) for k in HORIZONS], (s, r[s]["n"])
+    assert min(r["kr_spread_bbb_d"]["n"]) < min(r["kr_spread_aa_d"]["n"]) and r["kr_fflow_d"]["n"] == r["kr_cd_d"]["n"]   # 짧은 이력 = 작은 n
     assert study(raw, ex, -2.5)[1]["kr_fx_d"]["mean"] == [round(-2.5 * x, 6) for x in true("kr_fx_d")]
 
 
@@ -175,14 +188,22 @@ def test_hc1():
 def test_block_fields():
     raw0 = synth_daily()
     a = block(raw0, SPEC, 0.758)
-    assert list(a) == ["method", "instrument", "window", "horizons", "outcomes", "normalization", "sample",
+    assert list(a) == ["method", "instrument", "window", "horizons", "outcomes", "groups", "normalization", "sample",
                        "sample_with_crisis", "limits", "warnings", "irf", "irf_with_crisis"]
     assert a["instrument"] == INSTRUMENT and a["horizons"] == HORIZONS == [1, 2, 5, 10, 20] and a["window"] == WINDOW
-    assert a["outcomes"] == {"kr_fx_d": {"label": LABELS["kr_fx_d"], "transform": "log", "unit": "percent"},
-                             "kr_rate3_d": {"label": LABELS["kr_rate3_d"], "transform": "level", "unit": "percentage points"},
-                             "kr_rate10_d": {"label": LABELS["kr_rate10_d"], "transform": "level", "unit": "percentage points"},
-                             "kr_kospi_d": {"label": LABELS["kr_kospi_d"], "transform": "log", "unit": "percent"}}
-    assert a["limits"] == us_limits(raw0) and a["limits"][:4] == LIMITS and len(LIMITS) == 4 and a["warnings"] == []
+    assert a["groups"] == events.groups() and list(a["groups"]) == ["household", "firm", "government", "external"]
+    assert [x["label"] for x in a["groups"].values()] == ["가계", "기업", "정부", "국가 간"] and a["horizons"] == HORIZONS
+    assert list(a["outcomes"]) == OUTCOMES and len(OUTCOMES) == 12
+    assert all(list(o) == ["label", "transform", "unit", "group", "start", "note"] for o in a["outcomes"].values())
+    assert a["outcomes"]["kr_fx_d"] == {"label": "원/달러 환율", "transform": "log", "unit": "percent", "group": "external",
+                                        "start": min(raw0["kr_fx_d"]), "note": ""}
+    assert a["outcomes"]["kr_rate3_d"]["unit"] == "percentage points" and a["outcomes"]["kr_rate3_d"]["group"] == "government"
+    assert a["outcomes"]["kr_fflow_d"]["transform"] == "sum" and a["outcomes"]["kr_fflow_d"]["unit"] == "percent"
+    assert a["outcomes"]["kr_spread_bbb_d"]["start"] == min(raw0["kr_spread_bbb_d"]) > min(raw0["kr_spread_aa_d"])   # 짧은 이력
+    assert a["outcomes"]["kr_spread_aa_d"]["label"] == "신용 스프레드 AA-" and a["outcomes"]["kr_cd_d"]["label"] == LABELS["kr_cd_d"]
+    assert {o["group"] for o in a["outcomes"].values()} == set(a["groups"]) and all(type(o["note"]) is str for o in a["outcomes"].values())
+    assert a["limits"] == us_limits(raw0) and a["limits"][:6] == LIMITS and len(LIMITS) == 6 and a["warnings"] == []
+    assert LIMITS[4:] == events.OUTCOME_LIMITS
     assert a["sample"]["exclude"] == SPEC["instrument_exclude"] and a["sample_with_crisis"]["exclude"] == SPEC["with_crisis_exclude"]
     for blk in (a["irf"], a["irf_with_crisis"]):
         assert list(blk) == OUTCOMES and all(list(r) == ["mean", "se", "n", "r2"] for r in blk.values())
@@ -204,6 +225,64 @@ def test_warnings_recorded():
     finally:
         events.regress = real
     assert a["warnings"] == ["UserWarning: 시험 경고"] and outer == [], (a["warnings"], outer)
+
+
+def test_changes_sum():
+    """sum: pre 다음 날부터 post_k까지 값의 합(pre는 빼고 post는 넣는다). 창이 자료 안에 다 없으면 NaN, 두 규칙 모두."""
+    obs = {"2024-01-02": 1.0, "2024-01-03": 2.0, "2024-01-05": 4.0, "2024-01-08": 8.0, "2024-01-09": 16.0}
+    days = ["2024-01-03", "2024-01-04", "2024-01-09", "2024-01-01"]   # 영업일, 휴일, 마지막 관측일, 첫 관측 전
+    nxt, same = changes(obs, "sum", days, 1), changes(obs, "sum", days, 1, "same_day")
+    assert nxt[:2].tolist() == [4.0, 4.0] and np.isnan(nxt[2:]).all()                     # post_1 = 01-05 하루
+    assert same[:2].tolist() == [2.0, 4.0] and same[2] == 16.0 and np.isnan(same[3])    # same_day 01-03: post_1 = 01-03 자신
+    assert changes(obs, "sum", days, 2)[0] == 12.0 and changes(obs, "sum", days, 3)[0] == 28.0   # 4 + 8, 4 + 8 + 16
+    assert np.isnan(changes(obs, "sum", days, 4)[0]) and changes(obs, "sum", days, 2, "same_day")[0] == 6.0
+
+
+def test_derived():
+    """load의 파생: 스프레드 = 두 원료가 모두 있는 날만, 흐름 = 100 × 순매수 ÷ 직전 영업일 시가총액(없으면 그날 뺀다).
+    파생도 as-of 원자료에서 만든다(나중 vintage의 정정이 이전 시점에 새지 않는다)."""
+    ds = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]
+    raw = synth_daily()
+    base = {s: dict(zip(ds, [1.0 + i for i in range(5)])) for s in ("kr_corp_aa_d", "kr_corp_bbb_d", "kr_rate3_d")}
+    base["kr_corp_aa_d"].pop("2024-01-03")                                     # AA-는 01-03에 없다
+    base["kr_rate3_d"].pop("2024-01-05")                                       # 국고채 3년은 01-05에 없다
+    base["kr_rate3_d"] = {d: x / 2 for d, x in base["kr_rate3_d"].items()}
+    base["kr_fbuy_d"] = dict(zip(["2023-12-29"] + ds, [5.0, 10.0, 20.0, 30.0, 40.0, 50.0]))   # 첫 날은 시가총액 이전
+    base["kr_mcap_d"] = {"2024-01-02": 1000.0, "2024-01-04": 2000.0, "2024-01-08": 4000.0}    # 01-03·01-05는 휴장 아님: 관측 없음
+    out = load(db_with(dict(raw, **base)), "2025-01-01")
+    assert out["kr_spread_aa_d"] == {"2024-01-02": 0.5, "2024-01-04": 1.5, "2024-01-08": 2.5}
+    assert out["kr_spread_bbb_d"] == {"2024-01-02": 0.5, "2024-01-03": 1.0, "2024-01-04": 1.5, "2024-01-08": 2.5}
+    # 분모 = 그날 전 마지막 시가총액 관측: 01-03·01-04는 01-02(1000), 01-05·01-08은 01-04(2000), 01-02는 이전 값 없음
+    assert out["kr_fflow_d"] == {"2024-01-03": 100 * 20.0 / 1000, "2024-01-04": 100 * 30.0 / 1000,
+                                 "2024-01-05": 100 * 40.0 / 2000, "2024-01-08": 100 * 50.0 / 2000}, out["kr_fflow_d"]
+    assert events.kind("kr_fflow_d") == "sum" and events.kind("kr_spread_aa_d") == "level" and events.kind("kr_kospi_d") == "log"
+    con = db_with(dict(raw, **base))
+    store(con, "kr_corp_bbb_d", {"2024-01-02": 100.0}, "2025-02-01")           # 이후 vintage의 정정
+    assert load(con, "2025-01-01")["kr_spread_bbb_d"] == out["kr_spread_bbb_d"]
+    assert load(con, "2025-02-01")["kr_spread_bbb_d"]["2024-01-02"] == 99.5
+    for s in EXTRA:                                                            # 원료가 없으면 ingest 안내
+        try:
+            load(db_with({k: x for k, x in raw.items() if k != s}), "2025-01-01")
+        except ValueError as e:
+            assert s in str(e) and "python -m kedt.ingest" in str(e), e
+        else:
+            raise AssertionError("%s 없이 load가 되면 안 된다" % s)
+
+
+def test_short_history():
+    """이력이 짧은 결과 변수는 행이 적을 뿐 오류 없이 n이 작다: 세 방법 × 두 창 규칙, sum 포함. 사건이 시리즈 시작 전이면 NaN."""
+    for method in METHODS:
+        for rule in RULES:
+            raw = synth_type(method, rule, noise=0.3, seed=5)
+            cut = "2012-01-01"
+            for s in ("kr_fflow_d", "kr_fx_cny_d"):
+                raw[s] = {d: x for d, x in raw[s].items() if d >= cut}
+            r = study(raw, [], 1.0, "ev", method, rule, "2000-01-01")[1]
+            for s in ("kr_fflow_d", "kr_fx_cny_d"):
+                assert 30 < r[s]["n"][0] < 0.6 * r["kr_cd_d"]["n"][0] and r[s]["n"][4] <= r[s]["n"][0], (method, rule, s, r[s]["n"])
+                assert (np.array(r[s]["se"]) > 0).all() and np.isfinite(r[s]["mean"]).all()
+    y = changes({"2012-01-02": 1.0, "2012-01-03": 2.0}, "sum", ["2011-06-01", "2012-01-02"], 1, "same_day")
+    assert np.isnan(y[0]) and np.isnan(y[1])                                 # 시작 전 사건, 첫 관측일 사건(pre 없음)
 
 
 def test_load():
@@ -238,7 +317,9 @@ def test_load():
     assert got == dict(raw, **cmp) and latest(got) == KAPPA_D and latest(got, "us_mps_kappa") == 0.08 and latest({}) is None
 
 
-PLANT = {"kr_fx_d": 2.0, "kr_rate3_d": -0.3, "kr_rate10_d": 0.5, "kr_kospi_d": -4.0}
+PLANT = {"kr_fx_d": 2.0, "kr_rate3_d": -0.3, "kr_rate10_d": 0.5, "kr_kospi_d": -4.0,
+         "kr_cd_d": 0.2, "kr_corp_aa_d": 0.4, "kr_spread_aa_d": 0.1, "kr_spread_bbb_d": -0.2, "kr_kosdaq_d": -6.0,
+         "kr_fx_jpy_d": 1.5, "kr_fx_cny_d": 1.0, "kr_fflow_d": 0.7}
 RULES = ("next_day", "same_day")
 METHODS = ("size", "dummy", "daily")
 ENTRY = ["available", "label", "category", "unit", "method", "rule", "source", "review", "sample", "exclude", "n_events",
@@ -259,9 +340,15 @@ def synth_type(method, rule, noise=0.0, seed=0):
     for s in OUTCOMES:
         dx = noise * rng.standard_normal(len(cal) + 1)
         np.add.at(dx, post, PLANT[s] * size)
-        x = np.cumsum(dx[:-1])
-        raw[s] = dict(zip(cal.tolist(), (1000 * np.exp(x / 100) if SERIES[s][2] == "log" else 3 + x).tolist()))
+        x = dx[:-1]
+        raw[s] = dict(zip(cal.tolist(), series(s, x).tolist()))
     return raw
+
+
+def series(s, x):
+    """하루 변화 x의 누적으로 만든 값: log는 지수, level은 3 + 누적, sum(흐름)은 하루 값 자체."""
+    k = events.kind(s)
+    return 1000 * np.exp(np.cumsum(x) / 100) if k == "log" else x if k == "sum" else 3 + np.cumsum(x)
 
 
 def eventdata(mod, fn, *args):
@@ -322,10 +409,31 @@ def test_dummy_means():
             rows = [d for d in dates if d <= ANN[-1]]
             hit = {max(d for d in dates if d <= D) if rule == "next_day" else min(d for d in dates if d >= D) for D in ANN}
             assert len(hit) == len(ANN)
-            y = changes(raw[s], SERIES[s][2], rows, 1, rule)
+            y = changes(raw[s], events.kind(s), rows, 1, rule)
             on = np.array([d in hit for d in rows])
             assert r[s]["n"][0] == (~np.isnan(y)).sum()
             assert abs(r[s]["mean"][0] - (np.nanmean(y[on]) - np.nanmean(y[~on]))) < 2e-6, (rule, s)
+
+
+def test_own_calendar():
+    """dummy·daily: 결과 변수마다 자기 영업일 달력으로 행을 만든다. 한 변수에서 영업일을 빼면 그 변수만 n이 달라진다."""
+    for method in ("dummy", "daily"):
+        for rule in RULES:
+            raw = synth_type(method, rule, noise=0.3, seed=6)
+            gone = set(sorted(raw["kr_fx_d"])[100:5000:97])
+            raw["kr_fx_d"] = {d: x for d, x in raw["kr_fx_d"].items() if d not in gone}
+            r = study(raw, [], 1.0, "ev", method, rule, "2000-01-01")[1]
+            assert r["kr_fx_d"]["n"][0] != r["kr_rate3_d"]["n"][0], (method, rule)
+            if method == "daily":
+                assert r["kr_fx_d"]["n"][0] == len(raw["kr_fx_d"]) - 1, (rule, r["kr_fx_d"]["n"])
+                continue
+            dates = sorted(raw["kr_fx_d"])
+            rows = [d for d in dates if d <= ANN[-1]]
+            hit = {max(d for d in dates if d <= D) if rule == "next_day" else min(d for d in dates if d >= D) for D in ANN}
+            y = changes(raw["kr_fx_d"], "log", rows, 1, rule)
+            on = np.array([d in hit for d in rows])
+            assert r["kr_fx_d"]["n"][0] == (~np.isnan(y)).sum()
+            assert abs(r["kr_fx_d"]["mean"][0] - (np.nanmean(y[on]) - np.nanmean(y[~on]))) < 2e-6, rule
 
 
 def test_hac():
@@ -433,7 +541,7 @@ def test_studies_us_mp():
             assert {k: u[name][o][k] for k in ("mean", "se", "n", "r2")} == irf[o], (name, o)
     assert u["n_events"] == {"main": blk["sample"]["n"], "all": blk["sample_with_crisis"]["n"]}
     assert u["sample"] == {k: blk["sample"][k] for k in ("start", "end")} and u["exclude"] == blk["sample"]["exclude"]
-    assert u["limits"] == blk["limits"] == us_limits(raw) and u["limits"][:4] == LIMITS and len(u["limits"]) == 10
+    assert u["limits"] == blk["limits"] == us_limits(raw) and u["limits"][:6] == LIMITS and len(u["limits"]) == 12
     assert u["unit"].startswith("발표 30분 창에서 미국 2년물 금리를 25bp") and u["variants"] == []   # 비교 계열이 없으면 변형도 없다
     assert any("마지막 발표는 %s" % max(raw[INSTRUMENT]) in x for x in u["limits"])
     assert blk["normalization"]["kappa"] == KAPPA_D
@@ -444,12 +552,15 @@ def test_studies_shape():
     import types
     raw = dict(synth_daily(noise=0.3), ev_geo=synth_type("daily", "same_day", seed=3)["ev"])
     plain = eventdata(None, studies, raw, SPEC, 0.08)
-    assert list(plain) == ["horizons", "outcomes", "types"] and plain["horizons"] == HORIZONS
-    assert plain["outcomes"] == {s: {"label": LABELS[s], "unit": "percent" if SERIES[s][2] == "log" else "percentage points"}
-                                 for s in OUTCOMES}
+    assert plain["horizons"] == HORIZONS
+    assert list(plain) == ["horizons", "groups", "outcomes", "types"] and plain["groups"] == events.groups()
+    assert list(plain["outcomes"]) == OUTCOMES and all(list(o) == ["label", "unit", "group", "start", "note"] for o in plain["outcomes"].values())
+    assert plain["outcomes"]["kr_fflow_d"] == {"label": events.DERIVED["kr_fflow_d"][0], "unit": "percent", "group": "external",
+                                               "start": min(raw["kr_fflow_d"]), "note": events.META["kr_fflow_d"][1]}
+    assert plain["outcomes"]["kr_cd_d"]["group"] == "household" and plain["outcomes"]["kr_cd_d"]["unit"] == "percentage points"
     g = plain["types"]["geo"]
     assert list(g) == ENTRY and g["available"] and g["category"] is None and g["source"] is None
-    assert (g["label"], g["method"], g["rule"]) == (TYPES["geo"][5], "daily", "same_day") and len(g["limits"]) == 5
+    assert (g["label"], g["method"], g["rule"]) == (TYPES["geo"][5], "daily", "same_day") and len(g["limits"]) == 7
     assert g["n_events"]["main"] == len([d for d in raw["ev_geo"] if not inside(d, SPEC["instrument_exclude"])])
     for name in ("main", "all"):
         for o in OUTCOMES:
@@ -487,8 +598,7 @@ def test_daily_calendar_days():
         for s in OUTCOMES:
             dx = np.zeros(len(cal) + 1)
             dx[np.arange(len(cal)) + (rule == "next_day")] += PLANT[s] * mean   # 영업일 i 창의 post_1에
-            v = np.cumsum(dx[:-1])
-            raw[s] = dict(zip(cal.tolist(), (1000 * np.exp(v / 100) if SERIES[s][2] == "log" else 3 + v).tolist()))
+            raw[s] = dict(zip(cal.tolist(), series(s, dx[:-1]).tolist()))
         r = study(raw, [], 1.0, "ev", "daily", rule, "2000-01-01")[1]
         for s in OUTCOMES:
             assert abs(r[s]["mean"][0] - PLANT[s]) < 2e-6 and abs(r[s]["r2"][0] - 1) < 2e-6, (rule, s, r[s]["mean"])
@@ -507,11 +617,11 @@ def test_notes():
     sd = np.std([x for d, x in ev.items() if not inside(d, ex)], ddof=1)
     note = a["energy"]["limits"][-1]
     assert note.startswith("+10%%는 이 계열 표준편차(%.2f%%)의 %.1f배다." % (sd, 10 / sd)) and "%.2f배다" % (sd / 10) in note, note
-    assert len(a["energy"]["limits"]) == 4 and "2026년" in a["eu_mp"]["limits"][-1] and ANN[-1] in a["eu_mp"]["limits"][-1]
+    assert len(a["energy"]["limits"]) == 6 and "2026년" in a["eu_mp"]["limits"][-1] and ANN[-1] in a["eu_mp"]["limits"][-1]
     for t in ("kr_mp", "jp_mp"):
-        assert "식별된 통화정책 충격의 효과가 아니라" in a[t]["limits"][-1] and len(a[t]["limits"]) == 4, t
+        assert "식별된 통화정책 충격의 효과가 아니라" in a[t]["limits"][-1] and len(a[t]["limits"]) == 6, t
     assert "1 표준편차" in a["geo"]["limits"][-1] and "평균" in a["geo"]["limits"][2]
-    assert a["us_mp"]["limits"] == us_limits(raw) and len(a["us_mp"]["limits"]) == 10
+    assert a["us_mp"]["limits"] == us_limits(raw) and len(a["us_mp"]["limits"]) == 12
 
 
 def test_dummy_zero():
@@ -601,7 +711,7 @@ def test_load_events():
     raw = synth_daily()
     con = db_with(dict(raw, ev_trade={"2018-03-08": 1.0}))
     got = load(con, "2025-01-01")
-    assert list(got) == [INSTRUMENT, KAPPA] + OUTCOMES + ["ev_trade"] and got["ev_trade"] == {"2018-03-08": 1.0}
+    assert list(got) == [INSTRUMENT, KAPPA] + OUTCOMES + EXTRA + ["ev_trade"] and got["ev_trade"] == {"2018-03-08": 1.0}
 
 
 def test_variants():

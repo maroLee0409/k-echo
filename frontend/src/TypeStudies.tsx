@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ApiError, EventStudies, TypeBand } from './api'
-import { DailyGrid, DailyTable, type Daily } from './EventStudy'
-import { countExcl, reviewSummary, safeUrl, sampleText, variantCell } from './lib'
+import { DailyGrid, DailyTable, GroupRow, type Daily } from './EventStudy'
+import { byGroup, countExcl, reviewSummary, safeUrl, sampleText, variantCell } from './lib'
 
 const METHOD: Record<string, string> = {
   size: '크기 회귀: 사건마다 충격의 크기에 시장 변화를 회귀했다. 표의 값은 충격 1단위당 평균 반응이다.',
@@ -41,13 +41,18 @@ export function TypeStudies({ data, error, type, onType }: {
   const bands = res ? asDaily(res) : null
   const outs = Object.keys(data.outcomes).filter((o) => bands?.[o])
   const n = bands ? outs.flatMap((o) => bands[o].n) : []
+  // 계열 비교표의 열: 주 결과 + 계열마다. sample = [기간, 사건 수] 두 줄
+  const cols = t?.variants ? [
+    { id: 'main', label: '주 결과', sample: sampleText(t).split(', '), main: t.main },
+    ...t.variants.map((v) => ({ id: v.id, label: v.label, main: v.main, sample: sampleText({ ...t, sample: v.sample, n_events: { main: v.n_events, all: v.n_events } }).split(', ') })),
+  ] : []
   const href = t?.source ? safeUrl(t.source.url) : null
   const rv = reviewSummary(t?.review)
 
   return (
     <section className="panel" aria-labelledby="types-h">
       {head}
-      <p className="note">한국 금융시장(환율·국고채·KOSPI)이 과거 같은 유형의 사건 뒤에 평균적으로 움직인 폭이다. 전망이 아니다.</p>
+      <p className="note">한국의 가계·기업·정부·국가 간 일별 시장 지표가 과거 같은 유형의 사건 뒤에 평균적으로 움직인 폭이다. 전망이 아니다.</p>
       <fieldset className="types">
         <legend className="dim small">유형</legend>
         {ids.map((id) => (
@@ -92,10 +97,12 @@ export function TypeStudies({ data, error, type, onType }: {
               </dl>
             </details>
           )}
-          <DailyGrid outcomes={data.outcomes} bands={bands} hs={data.horizons} />
+          <DailyGrid outcomes={data.outcomes} groups={data.groups} from={t.sample?.start} bands={bands} hs={data.horizons} />
           <DailyTable
             id="types-tbl"
             outcomes={data.outcomes}
+            groups={data.groups}
+            from={t.sample?.start}
             bands={bands}
             hs={data.horizons}
             caption={<>{t.label}, 충격 1단위당 평균 반응: 점추정과 [68% 구간]. <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 칸 ({countExcl(Object.values(bands))}칸 / {outs.length * data.horizons.length}칸).</>}
@@ -109,33 +116,32 @@ export function TypeStudies({ data, error, type, onType }: {
                   <caption id="variants-tbl">계열별 {data.horizons[0]}영업일 반응(주 결과 표본 기준). 점추정 (표준오차). <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 칸.</caption>
                   <thead>
                     <tr>
-                      <th scope="col">계열</th>
-                      <th scope="col">표본</th>
-                      {Object.keys(data.outcomes).map((o) => <th scope="col" key={o} className="num">{data.outcomes[o].label}</th>)}
+                      <th scope="col">변수</th>
+                      {cols.map((c) => (
+                        <th scope="col" key={c.id}>{c.label}<br /><span className="dim small">{c.sample.map((x, i) => <span key={x}>{i > 0 && <br />}{x}</span>)}</span></th>
+                      ))}
                     </tr>
                   </thead>
-                  <tbody>
-                    {[
-                      { id: 'main', label: '주 결과', note: '', sample: sampleText(t), main: t.main },
-                      ...t.variants.map((v) => ({
-                        id: v.id, label: v.label, note: v.note, main: v.main,
-                        sample: sampleText({ ...t, sample: v.sample, n_events: { main: v.n_events, all: v.n_events } }),
-                      })),
-                    ].map((r) => (
-                      <tr key={r.id}>
-                        <th scope="row" className="wrap">{r.label}</th>
-                        <td className="nowrap">{r.sample}</td>
-                        {Object.keys(data.outcomes).map((o) => {
-                          const c = variantCell(r.main?.[o], 0, data.outcomes[o].unit)
-                          return (
-                            <td key={o} className="num">
-                              {c ? <>{c.text}{c.star && <><span className="mark" aria-hidden="true">*</span><span className="sr-only">(90% 구간이 0을 포함하지 않음)</span></>}</> : '—'}
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
+                  {byGroup(data.outcomes, data.groups, Object.keys(data.outcomes).filter((o) => cols.some((c) => c.main?.[o]))).map((g) => (
+                    <tbody key={g.key}>
+                      {g.label && <GroupRow label={g.label} note={g.note} span={cols.length + 1} />}
+                      {g.ids.map((o) => {
+                        return (
+                          <tr key={o}>
+                            <th scope="row" className="wrap">{data.outcomes[o].label}</th>
+                            {cols.map((c) => {
+                              const x = variantCell(c.main?.[o], 0, data.outcomes[o].unit)
+                              return (
+                                <td key={c.id} className="num">
+                                  {x ? <>{x.text}{x.star && <><span className="mark" aria-hidden="true">*</span><span className="sr-only">(90% 구간이 0을 포함하지 않음)</span></>}</> : '—'}
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  ))}
                 </table>
               </div>
               <ul className="assumptions small">

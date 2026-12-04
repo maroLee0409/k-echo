@@ -65,7 +65,9 @@ export interface StudyBand extends Band {
   n: number[]
   r2: number[]
 }
-export interface Outcome { label: string; unit: string; transform?: string }
+export interface Outcome { label: string; unit: string; transform?: string; group?: string; start?: string; note?: string }
+/** 경제 주체 묶음(가계·기업·정부·국가 간). 키 순서가 화면 순서다. 옛 자료에는 없다 */
+export type Groups = Record<string, { label: string; note: string }>
 interface StudySample { start: string; end: string; n: number; exclude: Range[] }
 export interface EventStudyMeta {
   method: string
@@ -73,6 +75,7 @@ export interface EventStudyMeta {
   window: string // 창 규칙 문장
   horizons: number[]
   outcomes: Record<string, Outcome>
+  groups?: Groups
   normalization: { kappa: number; shock_size: number }
   sample: StudySample
   sample_with_crisis: StudySample
@@ -110,6 +113,7 @@ export interface TypeStudy {
 export interface EventStudies {
   horizons: number[]
   outcomes: Record<string, Outcome>
+  groups?: Groups
   types: Record<string, TypeStudy>
 }
 

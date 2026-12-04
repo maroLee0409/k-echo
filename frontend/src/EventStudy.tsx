@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from 'react'
-import type { Meta, Outcome, Simulation } from './api'
+import type { Groups, Meta, Outcome, Simulation } from './api'
 import { Chart, DASH, LineKey, palette, type Option, type Palette } from './Chart'
 import {
-  CMP_LABEL, MINUS, TYPICAL_SURPRISE_BP, countExcl, excludesZero, fmtBand, fmtNum, fmtShock, fmtSigned, responseUnit, type UrlState,
+  CMP_LABEL, MINUS, TYPICAL_SURPRISE_BP, byGroup, countExcl, excludesZero, fmtBand, fmtDigits, fmtNum, fmtShock, fmtSigned, outcomeExtra, responseUnit, type UrlState,
 } from './lib'
 
 // 일별 사건 연구의 작은 차트와 표. 시나리오 탭(FOMC, 충격 크기에 맞춤)과 이슈 탭(유형별, 충격 1단위)이 같이 쓴다
@@ -11,6 +11,8 @@ import {
 export interface Daily { response: number[]; lo68: number[]; hi68: number[]; lo90: number[]; hi90: number[]; n: number[] }
 
 const row = (k: string, v: string) => `<div class="tt-row"><span>${k}</span><b>${v}</b></div>`
+/** 시차 i 한 칸의 소수 자릿수(작은 값은 넷째 자리) */
+const dg = (b: Daily, i: number) => fmtDigits(b.response[i], b.lo90[i], b.hi90[i])
 const nRange = (n: number[]) => (Math.min(...n) === Math.max(...n) ? String(n[0]) : `${Math.min(...n)}~${Math.max(...n)}`)
 
 export function dailyOption(b: Daily, hs: number[], u: string, P: Palette, over?: Daily, overLabel?: string): Option {
@@ -27,8 +29,8 @@ export function dailyOption(b: Daily, hs: number[], u: string, P: Palette, over?
       axisPointer: { type: 'line', lineStyle: { color: P.axis } },
       formatter: (ps: unknown) => {
         const i = ((Array.isArray(ps) ? ps[0] : ps) as { dataIndex: number }).dataIndex
-        return `<div class="tt-head">발표 후 ${hs[i]}영업일</div>` + row('반응', fmtSigned(b.response[i]) + u) + row('68% 구간', fmtBand(b.lo68[i], b.hi68[i])) +
-          row('90% 구간', fmtBand(b.lo90[i], b.hi90[i])) + row('n', String(b.n[i])) + (over ? row(overLabel ?? '비교', fmtSigned(over.response[i]) + u) : '')
+        return `<div class="tt-head">발표 후 ${hs[i]}영업일</div>` + row('반응', fmtSigned(b.response[i], dg(b, i)) + u) + row('68% 구간', fmtBand(b.lo68[i], b.hi68[i], dg(b, i))) +
+          row('90% 구간', fmtBand(b.lo90[i], b.hi90[i], dg(b, i))) + row('n', String(b.n[i])) + (over ? row(overLabel ?? '비교', fmtSigned(over.response[i], dg(b, i)) + u) : '')
       },
     },
     xAxis: {
@@ -52,39 +54,54 @@ export function dailyOption(b: Daily, hs: number[], u: string, P: Palette, over?
   }
 }
 
-/** 결과마다 작은 차트 하나 */
-export function DailyGrid({ outcomes, bands, hs, over, overLabel, busy }: {
-  outcomes: Record<string, Outcome>; bands: Record<string, Daily>; hs: number[]; over?: Record<string, Daily>; overLabel?: string; busy?: boolean
+/** 경제 주체 묶음의 제목(이름이 없는 묶음은 제목 없음) */
+const GroupHead = ({ label, note, H = 'h4' }: { label: string; note: string; H?: 'h3' | 'h4' }) => label ? (
+  <>
+    <H className="grp">{label}</H>
+    {note && <p className="small dim">{note}</p>}
+  </>
+) : null
+
+/** 결과마다 작은 차트 하나, 경제 주체별로 묶어서. from = 유형 표본 시작(이보다 늦게 시작하는 자료만 시작월을 보인다) */
+export function DailyGrid({ outcomes, groups, bands, hs, over, overLabel, busy, from, H }: {
+  outcomes: Record<string, Outcome>; groups?: Groups; bands: Record<string, Daily>; hs: number[]; over?: Record<string, Daily>; overLabel?: string; busy?: boolean; from?: string; H?: 'h3' | 'h4'
 }) {
   const P = useMemo(palette, [])
-  const ids = Object.keys(outcomes).filter((id) => bands[id])
   return (
-    <div className={'grid' + (busy ? ' is-busy' : '')} aria-busy={busy}>
-      {ids.map((id) => {
-        const b = bands[id]
-        const u = responseUnit(outcomes[id].unit)
-        const last = hs.length - 1
-        return (
-          <figure key={id} className="card">
-            <figcaption>
-              <span className="card-title">{outcomes[id].label}</span>
-              <span className="card-unit">{u}</span>
-              <span className="card-sum est">{hs[0]}영업일 {fmtSigned(b.response[0])}{u} · {hs[last]}영업일 {fmtSigned(b.response[last])}{u}</span>
-            </figcaption>
-            <Chart
-              option={dailyOption(b, hs, u, P, over?.[id], overLabel)}
-              label={`${outcomes[id].label} 일별 반응: ${hs.map((h, i) => `${h}영업일 ${fmtSigned(b.response[i])}${u} (68% 구간 ${fmtBand(b.lo68[i], b.hi68[i])})`).join('; ')}.`}
-            />
-          </figure>
-        )
-      })}
+    <div className={busy ? 'is-busy' : undefined} aria-busy={busy}>
+      {byGroup(outcomes, groups, Object.keys(outcomes).filter((id) => bands[id])).map((g) => (
+        <div key={g.key}>
+          <GroupHead label={g.label} note={g.note} H={H} />
+          <div className="grid">
+            {g.ids.map((id) => {
+              const b = bands[id]
+              const u = responseUnit(outcomes[id].unit)
+              const last = hs.length - 1
+              const from2 = outcomeExtra({ ...outcomes[id], note: '' }, from)
+              return (
+                <figure key={id} className="card">
+                  <figcaption>
+                    <span className="card-title">{outcomes[id].label}</span>
+                    <span className="card-unit">{u}{from2 && ` · ${from2}`}</span>
+                    <span className="card-sum est">{hs[0]}영업일 {fmtSigned(b.response[0], dg(b, 0))}{u} · {hs[last]}영업일 {fmtSigned(b.response[last], dg(b, last))}{u}</span>
+                  </figcaption>
+                  <Chart
+                    option={dailyOption(b, hs, u, P, over?.[id], overLabel)}
+                    label={`${outcomes[id].label} 일별 반응: ${hs.map((h, i) => `${h}영업일 ${fmtSigned(b.response[i], dg(b, i))}${u} (68% 구간 ${fmtBand(b.lo68[i], b.hi68[i], dg(b, i))})`).join('; ')}.`}
+                  />
+                </figure>
+              )
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
 
-/** 결과 × 시차 표: 점추정 + [68% 구간], * = 90% 구간이 0을 벗어남, n */
-export function DailyTable({ id, caption, outcomes, bands, hs, busy }: {
-  id: string; caption: ReactNode; outcomes: Record<string, Outcome>; bands: Record<string, Daily>; hs: number[]; busy?: boolean
+/** 결과 × 시차 표: 점추정 + [68% 구간], * = 90% 구간이 0을 벗어남, n. 경제 주체마다 tbody 하나 */
+export function DailyTable({ id, caption, outcomes, groups, bands, hs, busy, from }: {
+  id: string; caption: ReactNode; outcomes: Record<string, Outcome>; groups?: Groups; bands: Record<string, Daily>; hs: number[]; busy?: boolean; from?: string
 }) {
   return (
     <div className="scroll" tabIndex={0} role="region" aria-labelledby={id}>
@@ -97,30 +114,39 @@ export function DailyTable({ id, caption, outcomes, bands, hs, busy }: {
             <th scope="col" className="num">n</th>
           </tr>
         </thead>
-        <tbody>
-          {Object.keys(outcomes).filter((o) => bands[o]).map((o) => {
-            const b = bands[o]
-            const u = responseUnit(outcomes[o].unit)
-            return (
-              <tr key={o}>
-                <th scope="row">{outcomes[o].label} <span className="dim">({u})</span></th>
-                {hs.map((h, i) => (
-                  <td key={h} className="num">
-                    <span className="est">{fmtSigned(b.response[i])}{u}</span>
-                    {excludesZero(b.lo90[i], b.hi90[i]) && <><span className="mark" aria-hidden="true">*</span><span className="sr-only">(90% 구간이 0을 포함하지 않음)</span></>}
-                    <br />
-                    <span className="band">{fmtBand(b.lo68[i], b.hi68[i])}</span>
-                  </td>
-                ))}
-                <td className="num">{nRange(b.n)}</td>
-              </tr>
-            )
-          })}
-        </tbody>
+        {byGroup(outcomes, groups, Object.keys(outcomes).filter((o) => bands[o])).map((g) => (
+          <tbody key={g.key}>
+            {g.label && <GroupRow label={g.label} note={g.note} span={hs.length + 2} />}
+            {g.ids.map((o) => {
+              const b = bands[o]
+              const u = responseUnit(outcomes[o].unit)
+              const extra = outcomeExtra(outcomes[o], from)
+              return (
+                <tr key={o}>
+                  <th scope="row" className="wrap">{outcomes[o].label} <span className="dim">({u})</span>{extra && <><br /><span className="dim small">{extra}</span></>}</th>
+                  {hs.map((h, i) => (
+                    <td key={h} className="num">
+                      <span className="est">{fmtSigned(b.response[i], dg(b, i))}{u}</span>
+                      {excludesZero(b.lo90[i], b.hi90[i]) && <><span className="mark" aria-hidden="true">*</span><span className="sr-only">(90% 구간이 0을 포함하지 않음)</span></>}
+                      <br />
+                      <span className="band">{fmtBand(b.lo68[i], b.hi68[i], dg(b, i))}</span>
+                    </td>
+                  ))}
+                  <td className="num">{nRange(b.n)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        ))}
       </table>
     </div>
   )
 }
+
+/** 표 안의 경제 주체 머리줄 */
+export const GroupRow = ({ label, note, span }: { label: string; note: string; span: number }) => (
+  <tr><th scope="rowgroup" colSpan={span} className="grp wrap">{label}{note && <> <span className="dim small">{note}</span></>}</th></tr>
+)
 
 const ranges = (r: [string, string][]) => (r.length ? r.map((x) => x.join(' ~ ')).join(', ') : '없음')
 
@@ -147,11 +173,15 @@ export function EventStudySection({ meta, sim, busy, s, update, monthlyMarked, m
   const firstDay = es ? countExcl(outs.map((o) => es.main[o]), [0]) : 0
   const sharper = cells > 0 && marked / cells > monthlyMarked / Math.max(1, monthlyCells)
   const typical = es && shock !== 0
-    ? outs.map((o) => {
-      const u = responseUnit(em.outcomes[o].unit)
-      return `${em.outcomes[o].label} ${fmtSigned((es.main[o].response[0] * TYPICAL_SURPRISE_BP) / shock, u === '%p' ? 3 : 2)}${u}`
-    }).join(', ')
-    : ''
+    ? byGroup(em.outcomes, em.groups, outs).map((g) => ({
+      key: g.key, label: g.label,
+      text: g.ids.map((o) => {
+        const u = responseUnit(em.outcomes[o].unit)
+        const v = (es.main[o].response[0] * TYPICAL_SURPRISE_BP) / shock
+        return `${em.outcomes[o].label} ${fmtSigned(v, u === '%p' ? 3 : fmtDigits(v))}${u}`
+      }).join(', '),
+    }))
+    : []
 
   return (
     <section className="panel" aria-labelledby="es-h">
@@ -169,7 +199,8 @@ export function EventStudySection({ meta, sim, busy, s, update, monthlyMarked, m
           <li>
             {shock === 0
               ? `충격 0bp에서는 반응도 0이다. 보통 크기의 FOMC 서프라이즈는 2년물 기준 표준편차 약 ${TYPICAL_SURPRISE_BP}bp다.`
-              : `충격 ${fmtShock(shock)}는 보통 크기의 FOMC 서프라이즈(2년물 기준 표준편차 약 ${TYPICAL_SURPRISE_BP}bp)의 ${fmtNum(Math.abs(shock) / TYPICAL_SURPRISE_BP, 1)}배다. +${TYPICAL_SURPRISE_BP}bp 서프라이즈라면 1영업일 반응은 ${typical}이다.`}
+              : `충격 ${fmtShock(shock)}는 보통 크기의 FOMC 서프라이즈(2년물 기준 표준편차 약 ${TYPICAL_SURPRISE_BP}bp)의 ${fmtNum(Math.abs(shock) / TYPICAL_SURPRISE_BP, 1)}배다. +${TYPICAL_SURPRISE_BP}bp 서프라이즈라면 1영업일 반응은 다음과 같다.`}
+            {typical.length > 0 && <ul>{typical.map((g) => <li key={g.key}>{g.label && <strong>{g.label}</strong>} {g.text}</li>)}</ul>}
           </li>
         </ul>
       )}
@@ -192,10 +223,12 @@ export function EventStudySection({ meta, sim, busy, s, update, monthlyMarked, m
         <p className="dim">반응을 불러오는 중…</p>
       ) : (
         <>
-          <DailyGrid outcomes={em.outcomes} bands={es.main} hs={hs} over={s.esCrisis ? es.with_crisis : undefined} overLabel={CMP_LABEL.with_crisis} busy={busy} />
+          <DailyGrid outcomes={em.outcomes} groups={em.groups} from={em.sample.start} bands={es.main} hs={hs} over={s.esCrisis ? es.with_crisis : undefined} overLabel={CMP_LABEL.with_crisis} busy={busy} H="h3" />
           <DailyTable
             id="es-tbl"
             outcomes={em.outcomes}
+            groups={em.groups}
+            from={em.sample.start}
             bands={es.main}
             hs={hs}
             busy={busy}

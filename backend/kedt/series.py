@@ -6,7 +6,7 @@ frbsf 코드는 '시트/열'(Year·Month 열이 있는 시트면 월별 값, Dat
 변환: 'log' = 저장값 → 100·ln, 'level' = 그대로(%).
 us_mps·us_mps_kappa는 패널·VAR 변수가 아니라 us_rate 충격의 식별 도구와 정규화 상수(model.py)다.
 *_d(일별, 기간 'YYYY-MM-DD')와 us_mps_fomc(발표일 'YYYY-MM-DD')는 월간 모델에 들어가지 않는다:
-*_d는 일별 사건 연구(events.py, OUTCOMES에 든 것만)와 대시보드 머리글의 최신 일별 값에 쓴다. us_mps_fomc는 일별 사건 연구의
+*_d는 일별 사건 연구(events.py, OUTCOMES에 든 것과 그 파생(스프레드·외국인 순매수 비율)의 원료만)와 대시보드 머리글의 최신 일별 값에 쓴다. us_mps_fomc는 일별 사건 연구의
 주 서프라이즈(ev_us_mp, eventdata.py)가 아니라 이전 Bauer–Swanson 계열과의 비교용(variants)이다.
 """
 
@@ -27,6 +27,14 @@ SERIES = {
     "kr_rate3_d": ("ecos", "817Y002/D/010200000", "level"),
     "kr_rate10_d": ("ecos", "817Y002/D/010210000", "level"),
     "kr_kospi_d": ("ecos", "802Y001/D/0001000", "log"),
+    "kr_cd_d": ("ecos", "817Y002/D/010502000", "level"),
+    "kr_corp_aa_d": ("ecos", "817Y002/D/010300000", "level"),
+    "kr_corp_bbb_d": ("ecos", "817Y002/D/010320000", "level"),
+    "kr_kosdaq_d": ("ecos", "802Y001/D/0089000", "log"),
+    "kr_fx_jpy_d": ("ecos", "731Y003/D/0000006", "log"),
+    "kr_fx_cny_d": ("ecos", "731Y003/D/0000010", "log"),
+    "kr_fbuy_d": ("ecos", "802Y001/D/0030000", "level"),
+    "kr_mcap_d": ("ecos", "802Y001/D/0183000", "level"),
     "us_mps_fomc": ("frbsf", "FOMC (update 2023)/MPS_ORTH", "level"),
     "us_ffr_d": ("fred", "DFF/D", "level"),
     "us_rate_d": ("fred", "DGS2/D", "level"),
@@ -51,6 +59,14 @@ LABELS = {
     "kr_rate3_d": "국고채 3년 금리 일별",
     "kr_rate10_d": "국고채 10년 금리 일별",
     "kr_kospi_d": "KOSPI",
+    "kr_cd_d": "CD 91일 금리",
+    "kr_corp_aa_d": "회사채 AA- 3년 금리",
+    "kr_corp_bbb_d": "회사채 BBB- 3년 금리",
+    "kr_kosdaq_d": "KOSDAQ",
+    "kr_fx_jpy_d": "원/100엔 환율",
+    "kr_fx_cny_d": "원/위안 환율",
+    "kr_fbuy_d": "외국인 순매수(유가증권시장)",
+    "kr_mcap_d": "시가총액(유가증권시장)",
     "us_mps_fomc": "FOMC 서프라이즈(발표별)",
     "us_ffr_d": "미국 연방기금 실효금리",
     "us_rate_d": "미국 국채 2년 금리(일별)",
@@ -75,6 +91,14 @@ UNITS = {
     "kr_rate3_d": "%",
     "kr_rate10_d": "%",
     "kr_kospi_d": "지수",
+    "kr_cd_d": "%",
+    "kr_corp_aa_d": "%",
+    "kr_corp_bbb_d": "%",
+    "kr_kosdaq_d": "지수",
+    "kr_fx_jpy_d": "원",
+    "kr_fx_cny_d": "원",
+    "kr_fbuy_d": "억원",
+    "kr_mcap_d": "억원",
     "us_mps_fomc": "%p",
     "us_ffr_d": "%",
     "us_rate_d": "%",

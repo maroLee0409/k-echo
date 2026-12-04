@@ -7,7 +7,8 @@ event_studies.types.us_mp.variants에 비교용으로 싣는다.
 창 규칙(사건일 D, 영업일 = 그 결과 시리즈에 관측이 있는 날):
 - next_day(한국 장 마감 뒤 발표): pre = D 이하 마지막 관측, post_k = D 다음 k번째 관측.
 - same_day(한국 장중 발표): pre = D 전 마지막 관측, post_k = D 이후(D 포함) k번째 관측.
-변화 = 100·ln(post_k / pre)(log, %) 또는 post_k − pre(level, %p). 어느 끝이든 없으면 그 시리즈·k에서 뺀다.
+변화 = 100·ln(post_k / pre)(log, %) 또는 post_k − pre(level, %p) 또는 pre 다음 날부터 post_k까지 값의 합(sum, %).
+어느 끝이든 없으면 그 시리즈·k에서 뺀다. 결과 시리즈마다 시작일이 달라 사건 유형이 같아도 n이 다르다.
 방법: size = 사건별 변화를 상수와 크기에 회귀(HC1). dummy = 표본의 모든 영업일에서 시작하는 변화를 상수와
 사건일 지시변수에, daily = 값이 있는 모든 날의 변화를 상수와 그날 값에 회귀. 둘은 k일 창이 날마다 겹쳐
 HAC(Bartlett, k−1 시차, 소표본 보정; k = 1은 HC1).
@@ -27,18 +28,64 @@ from kedt.series import LABELS, SERIES
 INSTRUMENT = "ev_us_mp"
 KAPPA = "ev_us_mp_kappa"   # {마지막 발표 달: 발표 30분 창 2년물 변화 ~ INSTRUMENT 기울기}
 COMPARE = ("us_mps_fomc", "us_mps_kappa", "ev_us_mp_pure", "ev_us_mp_info")   # variants용. DB에 있을 때만 싣는다
-OUTCOMES = ["kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]
+OUTCOMES = ["kr_cd_d", "kr_corp_aa_d", "kr_spread_aa_d", "kr_spread_bbb_d", "kr_kospi_d", "kr_kosdaq_d",
+            "kr_rate3_d", "kr_rate10_d", "kr_fx_d", "kr_fx_jpy_d", "kr_fx_cny_d", "kr_fflow_d"]   # 표시 순서
+GROUPS = {"household": ("가계", "대출 금리의 기준이 되는 시장 금리다. CD 연동 대출은 가계만의 것이 아니고, 실제 대출 금리·소비·물가는 월간 자료라 여기에 없다."),
+          "firm": ("기업", "자금 조달 금리, 신용 위험의 값(스프레드), 기업 가치(주가)다."),
+          "government": ("정부", "국채 조달 금리다."),
+          "external": ("국가 간", "환율과 외국인 주식 자금이다.")}
+NAMES = {"kr_rate3_d": "국고채 3년 금리", "kr_rate10_d": "국고채 10년 금리", "kr_fx_d": "원/달러 환율"}   # 사건 연구 안에서만 쓰는 이름(LABELS를 덮는다)
+META = {   # 결과 변수 → (묶음, 설명). 표시 이름은 NAMES, LABELS(저장 시리즈), DERIVED(파생) 순
+    "kr_cd_d": ("household", "변동금리 대출의 기준 금리 가운데 하나다. 관측일 넷 중 사흘은 전날과 값이 같아 하루 반응은 작게 나오고 몇 주에 걸쳐 움직인다."),
+    "kr_corp_aa_d": ("firm", "우량 기업의 3년 차입 금리다."),
+    "kr_spread_aa_d": ("firm", "회사채 AA- 3년 금리에서 국고채 3년 금리를 뺀 값이다. 회사채 금리는 같은 날 국고채 금리 변화의 약 0.9배만 움직여 왔다(2003년 이후 일별). 그래서 국고채 금리가 오르는 날에는 스프레드가 조금 줄어든다."),
+    "kr_spread_bbb_d": ("firm", "비우량 기업 기준이다. 계산과 읽는 법은 신용 스프레드 AA-와 같다."),
+    "kr_kospi_d": ("firm", ""), "kr_kosdaq_d": ("firm", ""),
+    "kr_rate3_d": ("government", ""), "kr_rate10_d": ("government", ""),
+    "kr_fx_d": ("external", ""),
+    "kr_fx_jpy_d": ("external", "하나은행 고시 환율이다(원/달러·원/위안은 종가)."),
+    "kr_fx_cny_d": ("external", ""),
+    "kr_fflow_d": ("external", "사건 창의 k영업일 동안 외국인이 유가증권시장에서 순매수한 금액을 날마다 직전 영업일 시가총액으로 나눠 "
+                               "더한 값이다(양수 = 순매수)."),
+}
+
+
+def diff(a, b):
+    """두 {날짜: 값}이 모두 있는 날의 a − b."""
+    return {d: a[d] - b[d] for d in a.keys() & b.keys()}
+
+
+def ratio(a, b):
+    """100·a/b: a의 날짜마다 그날 전 b의 마지막 관측(직전 영업일)이 분모. 분모가 없는 날은 뺀다."""
+    ds, out = sorted(b), {}
+    for d, x in a.items():
+        i = bisect.bisect_left(ds, d)
+        if i:
+            out[d] = 100 * x / b[ds[i - 1]]
+    return out
+
+
+# 파생 결과 변수(저장하지 않고 load가 as-of 원자료에서 만든다): id → (표시 이름, 변환, 계산, 원료 시리즈)
+DERIVED = {
+    "kr_spread_aa_d": ("신용 스프레드 AA-", "level", diff, ("kr_corp_aa_d", "kr_rate3_d")),
+    "kr_spread_bbb_d": ("신용 스프레드 BBB-", "level", diff, ("kr_corp_bbb_d", "kr_rate3_d")),
+    "kr_fflow_d": ("외국인 주식 누적 순매수(시가총액 대비)", "sum", ratio, ("kr_fbuy_d", "kr_mcap_d")),
+}
 HORIZONS = [1, 2, 5, 10, 20]  # 사건 후 k번째 한국 영업일
 WINDOW = ("발표일 D(미 동부 날짜)마다 변화 = D 다음 k번째 영업일 종가와 D 이하 마지막 영업일 종가의 차이"
-          "(환율·KOSPI는 100·ln 비율로 %, 금리는 %p). 영업일은 그 시리즈에 관측이 있는 날이다. "
+          "(환율·주가지수는 100·ln 비율로 %, 금리·스프레드는 %p, 외국인 순매수는 차이가 아니라 창 안 영업일 값의 합). 영업일은 그 시리즈에 관측이 있는 날이다. "
           "한국 종가(15:30 KST)는 같은 날짜 미 동부 01:30~02:30이라 D 종가는 발표 전, 다음 영업일 종가는 발표 후다.")
+OUTCOME_LIMITS = [
+    "결과 변수마다 자료가 시작되는 날이 달라 같은 사건 유형이어도 n이 다르다. 짧은 변수는 표본이 적어 구간이 넓다.",
+    "결과 변수 12개 × 지평 5개를 함께 보면 우연히 별(유의 표시)이 몇 개 붙는다. 한 칸이 아니라 전체 모양을 읽는다.",
+]
 LIMITS = [
     "발표일에는 다른 뉴스(경제지표, 해외 시장 움직임)도 함께 나온다. 서프라이즈와 무관하면 치우치지는 않지만 잡음이 되어 구간을 넓힌다.",
     "창이 며칠을 넘으면 다른 사건과 겹친다. k가 클수록(10·20영업일) 잡음이 커지고 구간이 넓어진다.",
     "D 종가 = 발표 전, 다음 영업일 종가 = 발표 후라는 규칙은 발표가 미 동부 02:30 이후일 때 성립한다. "
     "수집할 때마다 모든 발표 시각을 검사하고, 어긋나는 발표가 있으면 수집이 실패한다.",
     "표준오차는 이분산 강건(HC1)이고 구간은 정규 근사(±1·±1.645 SE)다. 부트스트랩이 아니다.",
-]
+] + OUTCOME_LIMITS
 
 MIN_EVENTS = 30  # 주 표본 사건이 이보다 적으면 그 유형은 available false
 # 유형: (이슈 category, 사건 계열(observation의 날짜별 시리즈, 값 = 크기), 방법, 창 규칙, 표본 시작, 기본 이름)
@@ -114,13 +161,17 @@ US_LIMITS = [
 
 
 def load(con, when):
-    """when 시점에 알 수 있던 {시리즈: {기간: 값}}: INSTRUMENT·KAPPA·OUTCOMES(없으면 예외)와 DB에 있는 TYPES 사건 계열,
-    비교 계열(COMPARE)."""
-    raw = {s: asof(con, s, when) for s in [INSTRUMENT, KAPPA] + OUTCOMES}
+    """when 시점에 알 수 있던 {시리즈: {기간: 값}}: INSTRUMENT·KAPPA·OUTCOMES(없으면 예외; 파생은 원료에서 계산)와
+    파생의 원료, DB에 있는 TYPES 사건 계열, 비교 계열(COMPARE)."""
+    need = [s for s in OUTCOMES if s not in DERIVED] + [i for x in DERIVED.values() for i in x[3] if i not in OUTCOMES]
+    raw = {s: asof(con, s, when) for s in dict.fromkeys([INSTRUMENT, KAPPA] + need)}
     for s, o in raw.items():
         if not o:
             how = "python -m kedt.eventdata" if s in (INSTRUMENT, KAPPA) else "python -m kedt.ingest"
             raise ValueError("%s: %s 기준 관측이 없다(%s를 돌려 수집한다)" % (s, when, how))
+    for s, (_, _, f, ins) in DERIVED.items():
+        raw[s] = f(*(raw[i] for i in ins))
+    raw = {s: raw[s] for s in dict.fromkeys([INSTRUMENT, KAPPA] + OUTCOMES + need)}   # 표시 순서
     for s in [t[1] for t in TYPES.values()] + list(COMPARE):
         if s not in raw:
             o = asof(con, s, when)
@@ -150,15 +201,21 @@ def window(dates, day, k, rule="next_day"):
     return i - 1, i + k - 1
 
 
+def kind(s):
+    """결과 시리즈 s의 변환(log·level·sum): 파생이면 DERIVED, 아니면 SERIES."""
+    return DERIVED[s][1] if s in DERIVED else SERIES[s][2]
+
+
 def changes(obs, transform, days, k, rule="next_day"):
-    """사건일 days마다 k영업일 변화 (len(days),). 어느 끝이든 없으면 NaN."""
+    """사건일 days마다 k영업일 변화 (len(days),). 어느 끝이든 없으면 NaN. sum은 pre 다음 날부터 post_k까지 값의 합."""
     dates = sorted(obs)
     out = np.full(len(days), np.nan)
     for j, day in enumerate(days):
         w = window(dates, day, k, rule)
         if w is not None:
             a, b = obs[dates[w[0]]], obs[dates[w[1]]]
-            out[j] = 100 * math.log(b / a) if transform == "log" else b - a
+            out[j] = (100 * math.log(b / a) if transform == "log" else
+                      sum(obs[d] for d in dates[w[0] + 1:w[1] + 1]) if transform == "sum" else b - a)
     return out
 
 
@@ -245,7 +302,7 @@ def study(raw, exclude, c, series=INSTRUMENT, method="size", rule="next_day", st
             rows, z = list(groups), np.array([np.mean(v) for v in groups.values()])
         else:
             rows, z = days, np.array(list(ev.values()))
-        fits = [regress(changes(raw[s], SERIES[s][2], rows, k, rule), z, 0 if method == "size" else k - 1)
+        fits = [regress(changes(raw[s], kind(s), rows, k, rule), z, 0 if method == "size" else k - 1)
                 for k in HORIZONS]
         b, se, n, r2 = (np.array(x) for x in zip(*fits))
         m, e = b * c, se * abs(c)
@@ -259,9 +316,15 @@ def short(irf):
     return {o: {k: r[k] for k in ("mean", "se", "n", "r2")} for o, r in irf.items()}
 
 
-def outcomes():
-    return {s: {"label": LABELS[s], "transform": SERIES[s][2],
-                "unit": "percent" if SERIES[s][2] == "log" else "percentage points"} for s in OUTCOMES}
+def outcomes(raw):
+    """결과 변수 {id: {label, transform, unit, group, start(raw에서 그 시리즈의 첫 날짜), note}}, OUTCOMES 순서."""
+    return {s: {"label": NAMES.get(s) or LABELS.get(s) or DERIVED[s][0], "transform": kind(s),
+                "unit": "percentage points" if kind(s) == "level" else "percent",
+                "group": META[s][0], "start": min(raw[s]), "note": META[s][1]} for s in OUTCOMES}
+
+
+def groups():
+    return {g: {"label": x[0], "note": x[1]} for g, x in GROUPS.items()}
 
 
 def us_limits(raw):
@@ -284,7 +347,8 @@ def block(raw, spec, kappa):
         "instrument": INSTRUMENT,
         "window": WINDOW,
         "horizons": HORIZONS,
-        "outcomes": outcomes(),
+        "outcomes": outcomes(raw),
+        "groups": groups(),
         "normalization": {"kappa": round(kappa, DIGITS), "shock_size": spec["shock_size"]},
         "sample": sample,                    # 주 표본: 쓴 발표의 처음·끝 날짜, 발표 수, 제외 구간
         "sample_with_crisis": sample_c,
@@ -360,9 +424,10 @@ def studies(raw, spec, kappa, reviewed=None):
         types[t] = dict(e, sample={"start": sm["start"], "end": sm["end"]}, exclude=ex,
                         n_events={"main": sm["n"], "all": sa["n"]}, main=main, all=every,
                         limits=us_limits(raw) if t == "us_mp"
-                        else [TYPE_LIMITS[rule]] + TYPE_LIMITS[method] + notes)
+                        else [TYPE_LIMITS[rule]] + TYPE_LIMITS[method] + OUTCOME_LIMITS + notes)
         if t == "us_mp":
             types[t]["variants"] = variants(raw, spec, reviewed)
     return {"horizons": HORIZONS,
-            "outcomes": {s: {"label": x["label"], "unit": x["unit"]} for s, x in outcomes().items()},
+            "groups": groups(),
+            "outcomes": {s: {k: x[k] for k in ("label", "unit", "group", "start", "note")} for s, x in outcomes(raw).items()},
             "types": types}
