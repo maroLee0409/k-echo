@@ -45,7 +45,7 @@ export function App() {
 
   // 뒤로·앞으로 가기: 주소에서 상태를 다시 만든다
   useEffect(() => {
-    // 이슈 탭의 상세 → 목록이면 상세를 연 동안 바꾼 상태(type·필터)는 두고 issue만 지운다. 탭이 다른 기록은 주소 값 그대로
+    // 이슈 탭의 상세 → 목록이면 상세를 연 동안 바꾼 상태(type)는 두고 issue만 지운다. 탭이 다른 기록은 주소 값 그대로
     const f = () => {
       const n = parseState(location.search)
       if (n.issue && history.state?.issue === false) history.replaceState({ ...history.state, issue: true }, '') // 목록으로가 지운 표시를 앞으로 가기로 돌아온 상세에 되살린다
@@ -177,7 +177,7 @@ export function App() {
   const versionGone = s.v !== null && (error?.status === 404 || error?.status === 422) // shock은 늘 유효값이라 422는 version 탓
   const down = error && !versionGone && (error.status === 0 || error.status >= 500)
   const issues = s.tab === 'issues'
-  const wide = issues || s.tab === 'calendar' // 이슈 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
+  const wide = issues || s.tab === 'calendar' // 이슈·일정 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
 
   return (
     <div className="app">

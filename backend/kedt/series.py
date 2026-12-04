@@ -6,7 +6,8 @@ frbsf 코드는 '시트/열'(Year·Month 열이 있는 시트면 월별 값, Dat
 변환: 'log' = 저장값 → 100·ln, 'level' = 그대로(%).
 us_mps·us_mps_kappa는 패널·VAR 변수가 아니라 us_rate 충격의 식별 도구와 정규화 상수(model.py)다.
 *_d(일별, 기간 'YYYY-MM-DD')와 us_mps_fomc(발표일 'YYYY-MM-DD')는 월간 모델에 들어가지 않는다:
-일별 사건 연구(events.py, OUTCOMES에 든 것만)와 대시보드 머리글의 최신 일별 값에 쓴다.
+*_d는 일별 사건 연구(events.py, OUTCOMES에 든 것만)와 대시보드 머리글의 최신 일별 값에 쓴다. us_mps_fomc는 일별 사건 연구의
+주 서프라이즈(ev_us_mp, eventdata.py)가 아니라 이전 Bauer–Swanson 계열과의 비교용(variants)이다.
 """
 
 SERIES = {

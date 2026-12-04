@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import type { ApiError, EventStudies, Events, IssueEvent } from './api'
 import type { Review } from './IssuesTab'
-import { TONE, apiLine, kst, relatedCountries, reaction, safeUrl, sampleText, shapeOf, since, sourceName, sourceText, statusActions, statusName, windowText } from './lib'
+import { TONE, apiLine, kst, relatedCountries, reaction, safeUrl, sampleText, shapeOf, since, sourceName, statusActions, statusName, windowText } from './lib'
 
-/** 범주 표식 견본(칩·타임라인 카드·상세). 모양과 색은 범주마다 정해져 있다 */
+/** 범주 표식 견본(목록 카드·상세). 모양과 색은 범주마다 정해져 있다 */
 export function Glyph({ cat, size = 12 }: { cat: string; size?: number }) {
   return (
     <svg className="glyph" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
@@ -71,34 +71,12 @@ export function ReactionSummary({ type, data, error, onRetry }: {
   )
 }
 
-/** 같은 묶음의 시간순 전개: 시각(KST) · 출처 · 제목(그 이슈 상세를 여는 버튼). 상세와 타임라인이 같이 쓴다. current = 지금 보는 이슈(버튼이 아닌 글자) */
-export function Flow({ items, L, current, onOpen, idPrefix }: {
-  items: IssueEvent[]; L: Events['labels']; current?: string; onOpen: (id: string) => void; idPrefix?: string
-}) {
-  return (
-    <ol className="flow">
-      {items.map((x) => {
-        const kx = kst(x.published)
-        return (
-          <li key={x.id} aria-current={x.id === current ? 'true' : undefined}>
-            <time dateTime={x.published}>{kx ? `${kx.date} ${kx.time}` : '—'}</time>
-            <span>{sourceText(sourceName(L.source, x.source), x.analysis?.publisher)}{x.kind !== 'news' && <> <span className="badge">공식 발표</span></>}</span>
-            {x.id === current ? <span lang={titleLang(x.title)}>{x.title} <span className="tag">지금 보는 이슈</span></span>
-              : <button id={idPrefix && idPrefix + x.id} type="button" className="link" lang={titleLang(x.title)} onClick={() => onOpen(x.id)}>{x.title}</button>}
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
-
 interface Props {
   id: string
   e: IssueEvent | undefined // 목록·가져온 이슈. 없으면 miss로 이유를 보인다
   miss: ApiError | null // 이슈 조회 실패(null이면 찾는 중)
   L: Events['labels']
   now: number
-  flow: IssueEvent[] // 같은 묶음, 오래된 것부터
   nav: { prev: IssueEvent | null; next: IssueEvent | null } | null // 지금 목록에서의 이웃(목록에 없으면 null)
   type: string | null | undefined
   studies: EventStudies | null
@@ -112,8 +90,8 @@ interface Props {
   autoFocus: boolean // 사용자가 연 경우만 제목으로 초점(탭을 옮겨 오며 처음 그려질 때는 아니다)
 }
 
-/** 이슈 상세: 읽는 순서대로(메타 → 과거 반응 → 분석 보기 → 분류 근거 → 관련 보도 → 검토) */
-export function IssueDetail({ id, e, miss, L, now, flow, nav, type, studies, studiesErr, review, onBack, onOpen, onAll, onRetry, toScenario, autoFocus }: Props) {
+/** 이슈 상세: 읽는 순서대로(메타 → 과거 반응 → 분석 보기 → 분류 근거 → 검토) */
+export function IssueDetail({ id, e, miss, L, now, nav, type, studies, studiesErr, review, onBack, onOpen, onAll, onRetry, toScenario, autoFocus }: Props) {
   const head = useRef<HTMLHeadingElement>(null)
   const rv = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (autoFocus) head.current?.focus() }, [id]) // 열릴 때, 다른 이슈로 바뀔 때
@@ -143,8 +121,7 @@ export function IssueDetail({ id, e, miss, L, now, flow, nav, type, studies, stu
       ) : (
         <>
           <div className="ev-meta">
-            <span className="badge">{e.kind === 'news' ? '뉴스' : '공식 발표'}</span>
-            <span>{sourceText(sourceName(L.source, e.source), a?.publisher)}</span>
+            <span>{sourceName(L.source, e.source)}</span>
             <time dateTime={e.published}>{k ? `${k.date} ${k.time} KST (${since(e.published, now)?.text})` : '—'}</time>
             <span className="ev-cat"><Glyph cat={e.category} />{cl(e.category)}</span>
             {countries.length > 0 && <span>관련 국가: {countries.join(', ')}</span>}
@@ -175,20 +152,12 @@ export function IssueDetail({ id, e, miss, L, now, flow, nav, type, studies, stu
                 <dt>범주 점수</dt><dd>{a.categories.length ? a.categories.map((c) => `${cl(c.id)} ${c.score}`).join(', ') : '없음'}</dd>
                 {a.direction_label && <><dt>방향</dt><dd>{a.direction_label}</dd></>}
                 {a.tone && <><dt>어조</dt><dd>{TONE[a.tone] ?? a.tone}</dd></>}
-                {!!a.gdelt_themes?.length && <><dt>GDELT 주제</dt><dd>{a.gdelt_themes.join(', ')}</dd></>}
                 <dt>한국 관련도</dt><dd>{a.korea}/2</dd>
               </dl>
             ) : (
               <p className="dim">이 이슈에는 규칙 분석 기록이 없다.</p>
             )}
           </section>
-
-          {flow.length > 0 && (
-            <section aria-labelledby="flow-h">
-              <h3 id="flow-h">관련 보도 전개 <span className="dim small">오래된 것부터 · KST</span></h3>
-              <Flow items={flow} L={L} current={id} onOpen={onOpen} />
-            </section>
-          )}
 
           <section aria-labelledby="rv-h" className={`st-${e.status}`}>
             <h3 id="rv-h" ref={rv} tabIndex={-1}>검토 <span className="status" role="status">{statusName(L.status, e.status)}</span></h3>

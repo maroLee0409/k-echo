@@ -48,7 +48,7 @@ def months(start, n):
 def synth_db(strength=1.0):
     """SPEC 변수 8개, 2000-01~2024-12, vintage 2025-01-01. us_cpi 2010-05는 비워 둔다.
     도구 us_mps = strength·(us_rate 충격) + 잡음, 3달에 1번 0, 2000-01~2022-12에만 있다(끝 24개월 없음).
-    kappa us_mps_kappa = 0.08 (2022-12). 사건 연구 자료는 test_events.synth_daily(noise=0.3)."""
+    kappa us_mps_kappa = 0.08 (2022-12). 사건 연구 자료는 test_events.synth_daily(noise=0.3)(일별 kappa ev_us_mp_kappa = 0.1)."""
     rng = np.random.default_rng(0)
     T = 300
     e = rng.standard_normal((T, 8))
@@ -274,15 +274,22 @@ def test_determinism():
     assert dumps(build(con, "2025-02-01")) == dumps(c)                   # 도구도 기준 시점 값으로
     store(con, "us_mps_kappa", {"2023-01": 0.2}, "2025-04-01")           # 새 kappa(더 늦은 달)
     e = build(con)
+    assert e["event_study"] == d["event_study"] and e["event_studies"] == d["event_studies"]   # 일별 블록은 월간 kappa를 쓰지 않는다
     assert e["identification"]["normalization"]["kappa"] == 0.2 and e["identification"]["normalization"]["period"] == "2023-01"
     assert e["version"] != d["version"]
     assert dumps(build(con, "2025-03-01")) == dumps(d)                   # kappa도 기준 시점 값으로
-    for x in ("irf", "irf_with_crisis"):                                 # 사건 연구도 같은 kappa로 정규화
-        for o, r in d["event_study"][x].items():
+    assert e["event_study"]["normalization"] == {"kappa": 0.1, "shock_size": 0.25} == d["event_study"]["normalization"]
+    store(con, "ev_us_mp_kappa", {"2025-01": 0.2}, "2025-05-01")        # 일별 kappa(더 늦은 달): 일별 블록만 0.1/0.2배
+    f = build(con)
+    assert f["version"] != e["version"] and dumps(build(con, "2025-04-01")) == dumps(e)
+    for x in ("irf", "irf_with_crisis"):
+        for o, r in e["event_study"][x].items():
             for k in ("mean", "se"):
-                assert np.allclose(e["event_study"][x][o][k], 0.4 * np.array(r[k]), atol=2e-6), (x, o, k)
-            assert e["event_study"][x][o]["n"] == r["n"] and e["event_study"][x][o]["r2"] == r["r2"]
-    assert e["event_study"]["normalization"] == {"kappa": 0.2, "shock_size": 0.25}
+                assert np.allclose(f["event_study"][x][o][k], 0.5 * np.array(r[k]), atol=2e-6), (x, o, k)
+            assert f["event_study"][x][o]["n"] == r["n"] and f["event_study"][x][o]["r2"] == r["r2"]
+    assert f["event_study"]["normalization"] == {"kappa": 0.2, "shock_size": 0.25}
+    assert {k: v for k, v in f.items() if not k.startswith("event_stud") and k not in ("version", "data_asof")} == \
+        {k: v for k, v in e.items() if not k.startswith("event_stud") and k not in ("version", "data_asof")}
     for blk_e, blk_d in ((e, d), (e["pre2020"], d["pre2020"]), (e["with_crisis"], d["with_crisis"])):
         for v in SPEC["variables"]:                                      # kappa는 고정 상수: 점추정·구간 모두 0.08/0.2배
             for k in ("mean", "lo68", "hi68", "lo90", "hi90"):
@@ -298,7 +305,9 @@ def test_monthly_unchanged():
     assert hashlib.sha256(dumps(mon).encode()).hexdigest() == MONTHLY_SHA256
     assert list(ART)[-3:] == ["event_study", "event_studies", "validation"]
     raw = events.load(synth_db(), "2025-01-01")
-    assert ART["event_study"] == events.block(raw, SPEC, 0.08) and ART["event_studies"] == events.studies(raw, SPEC, 0.08)
+    kd = events.latest(raw)                                              # 일별 kappa(ev_us_mp_kappa). 월간 us_mps_kappa 0.08이 아니다
+    assert kd == 0.1 and ART["event_study"] == events.block(raw, SPEC, kd) and ART["event_studies"] == events.studies(raw, SPEC, kd)
+    assert ART["event_study"]["normalization"]["kappa"] == kd != ART["identification"]["normalization"]["kappa"]
     types = ART["event_studies"]["types"]                               # 합성 DB에는 사건 계열이 FOMC뿐: 나머지는 이유와 함께
     assert types["us_mp"]["available"] and all(not types[t]["available"] and types[t]["reason"] for t in list(types)[1:])
 
@@ -317,7 +326,7 @@ def test_daily_inputs():
     prev = ART
     for vintage, s, obs, moved in (("2025-02-01", "kr_fx_d", {quiet: fx[quiet] * 1.01}, False),
                                    ("2025-03-01", "kr_fx_d", {post: fx[post] * 1.01}, True),
-                                   ("2025-04-01", "us_mps_fomc", {ANN[20]: 0.3}, True)):
+                                   ("2025-04-01", "ev_us_mp", {ANN[20]: 0.3}, True)):
         store(con, s, obs, vintage)
         b = build(con)
         assert b["data_asof"] == vintage and monthly(b) == monthly(ART) and b["version"] != prev["version"], s
@@ -350,8 +359,8 @@ def test_review_build():
     """이슈 검토: 모두 auto이거나 검토 대상 밖 category(energy)거나 이미 사건일인 승인이면 아티팩트가 그대로(version까지).
     us_mp 사건일 기각은 event_study와 event_studies us_mp에서 같이 빠지고 version이 바뀐다. 상태를 되돌리면 원래 파일."""
     con = synth_db()
-    con.execute("CREATE TABLE event (category TEXT, published TEXT, status TEXT)")
-    con.executemany("INSERT INTO event VALUES (?, ?, ?)", [("us_mp", ANN[20] + "T19:00:00Z", "auto"),
+    con.execute("CREATE TABLE event (category TEXT, published TEXT, status TEXT, source TEXT DEFAULT 'fed')")
+    con.executemany("INSERT INTO event (category, published, status) VALUES (?, ?, ?)", [("us_mp", ANN[20] + "T19:00:00Z", "auto"),
                                                            ("energy", ANN[21] + "T12:00:00Z", "rejected")])
     assert dumps(build(con)) == dumps(ART)
     con.execute("UPDATE event SET status = 'rejected' WHERE category = 'us_mp'")
@@ -431,7 +440,7 @@ def test_no_instrument():
     con = synth_db()
     con.execute("DELETE FROM observation WHERE series_id = 'us_mps_kappa'")
     assert "us_mps_kappa" in raises(build, con)
-    for s in ("us_mps_fomc", "kr_rate10_d"):                             # 사건 연구 자료도 없으면 실패
+    for s in ("ev_us_mp", "ev_us_mp_kappa", "kr_rate10_d"):              # 사건 연구 자료도 없으면 실패
         con = synth_db()
         con.execute("DELETE FROM observation WHERE series_id = ?", (s,))
         assert s in raises(build, con)

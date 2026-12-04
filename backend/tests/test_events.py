@@ -13,8 +13,8 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kedt import events  # noqa: E402
-from kedt.events import (HORIZONS, INSTRUMENT, LIMITS, OUTCOMES, TYPES, WINDOW, apply, block, changes, load,  # noqa: E402
-                         regress, review, studies, study, window)
+from kedt.events import (HORIZONS, INSTRUMENT, KAPPA, LIMITS, OUTCOMES, TYPES, VARIANTS, WINDOW, apply, block,  # noqa: E402
+                         changes, latest, load, regress, review, studies, study, us_limits, variants, window)
 from kedt.ingest import SCHEMA, store  # noqa: E402
 from kedt.model import SPEC  # noqa: E402
 from kedt.series import LABELS, SERIES  # noqa: E402
@@ -22,11 +22,12 @@ from kedt.series import LABELS, SERIES  # noqa: E402
 TRUE = {"kr_fx_d": (5.0, 3.0), "kr_rate3_d": (0.8, -0.2), "kr_rate10_d": (0.6, 0.1), "kr_kospi_d": (-10.0, -4.0)}
 LATE = 3   # kr_rate10_d는 처음 LATE개 발표 다음 날부터 있다 → 그 발표들은 pre가 없다
 TAIL = 15  # 자료는 마지막 발표 다음 15번째 영업일에서 끝난다 → 마지막 발표는 k=20에서만 빠진다
+KAPPA_D = 0.1   # 합성 일별 kappa(ev_us_mp_kappa). 월간 us_mps_kappa(0.08)와 일부러 다르다
 ANN = [d.strftime("%Y-%m-%d") for d in pd.date_range("2000-02-02", "2024-10-01", freq="45D")]  # 주말·휴일 발표도 있다
 
 
 def synth_daily(noise=0.0, seed=0):
-    """합성 {시리즈: {날짜: 값}} (INSTRUMENT, OUTCOMES). 영업일 = 2000-01-03 ~ 평일 중 무작위 97%(나머지는 휴일).
+    """합성 {시리즈: {날짜: 값}} (INSTRUMENT, KAPPA, OUTCOMES). 영업일 = 2000-01-03 ~ 평일 중 무작위 97%(나머지는 휴일).
     발표 = ANN, z ~ N(0, 0.05²). 시리즈의 하루 변화(log는 100·ln 단위, level은 %p) = noise·N(0, 1)에 더해
     발표 다음 1번째 영업일에 a·z, 5번째에 b·z (TRUE의 (a, b)) → 서프라이즈 1단위당 참 반응 k=1,2: a, k≥5: a+b."""
     rng = np.random.default_rng(seed)
@@ -34,7 +35,7 @@ def synth_daily(noise=0.0, seed=0):
     z = rng.normal(0, 0.05, len(ANN))
     first = np.searchsorted(cal, ANN, side="right")  # 발표 다음 첫 영업일
     cal = cal[:first[-1] + TAIL]
-    raw = {INSTRUMENT: dict(zip(ANN, z.tolist()))}
+    raw = {INSTRUMENT: dict(zip(ANN, z.tolist())), KAPPA: {"2024-10": KAPPA_D}}
     for s, (a, b) in TRUE.items():
         dx = noise * rng.standard_normal(len(cal))
         dx[first] += a * z
@@ -172,7 +173,8 @@ def test_hc1():
 
 
 def test_block_fields():
-    a = block(synth_daily(), SPEC, 0.758)
+    raw0 = synth_daily()
+    a = block(raw0, SPEC, 0.758)
     assert list(a) == ["method", "instrument", "window", "horizons", "outcomes", "normalization", "sample",
                        "sample_with_crisis", "limits", "warnings", "irf", "irf_with_crisis"]
     assert a["instrument"] == INSTRUMENT and a["horizons"] == HORIZONS == [1, 2, 5, 10, 20] and a["window"] == WINDOW
@@ -180,7 +182,7 @@ def test_block_fields():
                              "kr_rate3_d": {"label": LABELS["kr_rate3_d"], "transform": "level", "unit": "percentage points"},
                              "kr_rate10_d": {"label": LABELS["kr_rate10_d"], "transform": "level", "unit": "percentage points"},
                              "kr_kospi_d": {"label": LABELS["kr_kospi_d"], "transform": "log", "unit": "percent"}}
-    assert a["limits"] == LIMITS and len(LIMITS) == 4 and a["warnings"] == []
+    assert a["limits"] == us_limits(raw0) and a["limits"][:4] == LIMITS and len(LIMITS) == 4 and a["warnings"] == []
     assert a["sample"]["exclude"] == SPEC["instrument_exclude"] and a["sample_with_crisis"]["exclude"] == SPEC["with_crisis_exclude"]
     for blk in (a["irf"], a["irf_with_crisis"]):
         assert list(blk) == OUTCOMES and all(list(r) == ["mean", "se", "n", "r2"] for r in blk.values())
@@ -216,6 +218,24 @@ def test_load():
         assert INSTRUMENT in str(e)
     else:
         raise AssertionError("vintage 전에는 관측이 없다")
+    con = db_with({k: v for k, v in raw.items() if k != "kr_fx_d"})        # 결과 시리즈가 없으면 ingest 안내
+    try:
+        load(con, "2025-01-01")
+    except ValueError as e:
+        assert "kr_fx_d" in str(e) and "kedt.ingest" in str(e) and "kedt.eventdata" not in str(e), e
+    else:
+        raise AssertionError("kr_fx_d 없이 load가 되면 안 된다")
+    for s in (KAPPA, INSTRUMENT):                                          # 환산 배수도 필수: 수집 안내가 메시지에 있다
+        con = db_with({k: v for k, v in raw.items() if k != s})
+        try:
+            load(con, "2025-01-01")
+        except ValueError as e:
+            assert s in str(e) and "python -m kedt.eventdata" in str(e), e
+        else:
+            raise AssertionError("%s 없이 load가 되면 안 된다" % s)
+    cmp = {"us_mps_fomc": {ANN[0]: 0.1}, "us_mps_kappa": {"2022-12": 0.08}, "ev_us_mp_pure": {ANN[0]: 0.2}, "ev_us_mp_info": {ANN[0]: 0.3}}
+    got = load(db_with(dict(raw, **cmp)), "2025-01-01")                  # 비교 계열은 있을 때만 싣는다
+    assert got == dict(raw, **cmp) and latest(got) == KAPPA_D and latest(got, "us_mps_kappa") == 0.08 and latest({}) is None
 
 
 PLANT = {"kr_fx_d": 2.0, "kr_rate3_d": -0.3, "kr_rate10_d": 0.5, "kr_kospi_d": -4.0}
@@ -406,14 +426,17 @@ def test_unavailable():
 def test_studies_us_mp():
     """event_studies의 us_mp = event_study 블록의 숫자(main = irf, all = irf_with_crisis)."""
     raw = synth_daily(noise=0.3)
-    blk, u = block(raw, SPEC, 0.08), eventdata(None, studies, raw, SPEC, 0.08)["types"]["us_mp"]
+    blk, u = block(raw, SPEC, KAPPA_D), eventdata(None, studies, raw, SPEC, KAPPA_D)["types"]["us_mp"]
     for name, irf in (("main", blk["irf"]), ("all", blk["irf_with_crisis"])):
         assert list(u[name]) == OUTCOMES
         for o in OUTCOMES:
             assert {k: u[name][o][k] for k in ("mean", "se", "n", "r2")} == irf[o], (name, o)
     assert u["n_events"] == {"main": blk["sample"]["n"], "all": blk["sample_with_crisis"]["n"]}
     assert u["sample"] == {k: blk["sample"][k] for k in ("start", "end")} and u["exclude"] == blk["sample"]["exclude"]
-    assert u["limits"][:4] == LIMITS and u["unit"].startswith("발표 30분 창에서 미국 2년물 금리를 25bp")
+    assert u["limits"] == blk["limits"] == us_limits(raw) and u["limits"][:4] == LIMITS and len(u["limits"]) == 10
+    assert u["unit"].startswith("발표 30분 창에서 미국 2년물 금리를 25bp") and u["variants"] == []   # 비교 계열이 없으면 변형도 없다
+    assert any("마지막 발표는 %s" % max(raw[INSTRUMENT]) in x for x in u["limits"])
+    assert blk["normalization"]["kappa"] == KAPPA_D
 
 
 def test_studies_shape():
@@ -436,7 +459,7 @@ def test_studies_shape():
             for k, want in (("lo68", m - se), ("hi68", m + se), ("lo90", m - 1.645 * se), ("hi90", m + 1.645 * se)):
                 assert np.allclose(c[k], want, atol=3e-6), (name, o, k)
             assert all(type(n) is int for n in c["n"]) and (se > 0).all()
-    assert plain["types"]["us_mp"]["source"]["url"].startswith("https://www.frbsf.org/")
+    assert plain["types"]["us_mp"]["source"] is None                      # 내장 대체값은 없다: 출처는 SOURCES에서만
     fake = types.ModuleType("kedt.eventdata")
     fake.SOURCES = {"ev_geo": {"label": "지정학 위험 지수", "citation": "C&I", "url": "https://x.org", "licence": "free",
                                "unit": "표준편차"}}
@@ -444,6 +467,8 @@ def test_studies_shape():
     assert f["geo"]["label"] == "지정학 위험 지수" and f["geo"]["source"] == {"citation": "C&I", "url": "https://x.org", "licence": "free"}
     assert f["geo"]["unit"] == g["unit"] + " (원자료 단위: 표준편차)" and f["geo"]["main"] == g["main"]
     assert f["trade"] == plain["types"]["trade"] and f["us_mp"] == plain["types"]["us_mp"]   # 키가 없으면 내장값
+    import kedt.eventdata as real
+    assert eventdata(real, studies, raw, SPEC, 0.08)["types"]["us_mp"]["source"]["url"].endswith("shocks_fed_jk_t.csv")
 
 
 def test_daily_calendar_days():
@@ -486,7 +511,7 @@ def test_notes():
     for t in ("kr_mp", "jp_mp"):
         assert "식별된 통화정책 충격의 효과가 아니라" in a[t]["limits"][-1] and len(a[t]["limits"]) == 4, t
     assert "1 표준편차" in a["geo"]["limits"][-1] and "평균" in a["geo"]["limits"][2]
-    assert a["us_mp"]["limits"] == LIMITS + [a["us_mp"]["limits"][-1]] and len(a["us_mp"]["limits"]) == 5
+    assert a["us_mp"]["limits"] == us_limits(raw) and len(a["us_mp"]["limits"]) == 10
 
 
 def test_dummy_zero():
@@ -514,8 +539,9 @@ def test_dummy_zero():
 def issue_db(rows):
     """event 테이블(검토에 쓰는 열만)과 행 (category, published, status)."""
     con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE event (category TEXT, published TEXT, status TEXT)")
-    con.executemany("INSERT INTO event VALUES (?, ?, ?)", rows)
+    con.execute("CREATE TABLE event (category TEXT, published TEXT, status TEXT, source TEXT DEFAULT 'fed')")
+    con.executemany("INSERT INTO event (category, published, status, source) VALUES (?, ?, ?, ?)",
+                    [r + ("fed",) if len(r) == 3 else r for r in rows])
     return con
 
 
@@ -523,7 +549,8 @@ def test_review_read():
     """review: published의 UTC 날짜, auto는 읽지 않는다. event 테이블이 없으면 {}."""
     assert review(sqlite3.connect(":memory:")) == {}
     con = issue_db([("trade", "2018-03-08T23:59:59Z", "rejected"), ("trade", "2018-03-09T00:00:00Z", "approved"),
-                    ("us_mp", "2020-01-29T19:00:00Z", "auto"), ("energy", "2020-03-06T12:00:00Z", "approved")])
+                    ("us_mp", "2020-01-29T19:00:00Z", "auto"), ("energy", "2020-03-06T12:00:00Z", "approved"),
+                    ("trade", "2018-03-12T00:00:00Z", "approved", "gdelt")])   # 수집을 멈춘 출처의 행은 읽지 않는다
     assert review(con) == {"trade": {"approved": {"2018-03-09"}, "rejected": {"2018-03-08"}},
                            "energy": {"approved": {"2020-03-06"}, "rejected": set()}}
 
@@ -574,7 +601,50 @@ def test_load_events():
     raw = synth_daily()
     con = db_with(dict(raw, ev_trade={"2018-03-08": 1.0}))
     got = load(con, "2025-01-01")
-    assert list(got) == [INSTRUMENT] + OUTCOMES + ["ev_trade"] and got["ev_trade"] == {"2018-03-08": 1.0}
+    assert list(got) == [INSTRUMENT, KAPPA] + OUTCOMES + ["ev_trade"] and got["ev_trade"] == {"2018-03-08": 1.0}
+
+
+def test_variants():
+    """us_mp variants: 이전 BS 계열(배수 = shock_size / us_mps_kappa 최신값)과 JK 두 성분(배수 = shock_size / 일별 kappa)을
+    주 표본 규칙으로 추정한 main. 계열이 없으면 그 변형만 빠지고, 검토로 뺀 날짜는 변형에서도 빠진다."""
+    rng = np.random.default_rng(13)
+    rand = lambda: dict(zip(ANN, rng.normal(0, 1, len(ANN)).tolist()))  # noqa: E731
+    raw = synth_daily(noise=0.3)
+    cmp = {"us_mps_fomc": rand(), "us_mps_kappa": {"2022-12": 0.08, "2023-12": 0.05}, "ev_us_mp_pure": rand(), "ev_us_mp_info": rand()}
+    full = dict(raw, **cmp)
+    ex = SPEC["instrument_exclude"]
+    u = eventdata(None, studies, full, SPEC, KAPPA_D)["types"]["us_mp"]
+    v = u["variants"]
+    assert [x["id"] for x in v] == list(VARIANTS) == ["bs", "pure", "info"]
+    for x, (sid, k) in zip(v, (("us_mps_fomc", 0.05), ("ev_us_mp_pure", KAPPA_D), ("ev_us_mp_info", KAPPA_D))):
+        sm, want = study(full, ex, SPEC["shock_size"] / k, sid, "size", "next_day", "2000-01-01")
+        assert list(x) == ["id", "label", "note", "sample", "n_events", "main"] and (x["label"], x["note"]) == VARIANTS[x["id"]][2:]
+        assert x["main"] == want and x["n_events"] == sm["n"] and x["sample"] == {"start": sm["start"], "end": sm["end"]}, x["id"]
+        assert list(x["main"]) == OUTCOMES and all(list(r) == CELL for r in x["main"].values())
+    assert variants(full, SPEC, None) == v
+    same = dict(full, us_mps_fomc=raw[INSTRUMENT], us_mps_kappa={"2023-12": KAPPA_D})   # 같은 계열·같은 배수면 주 결과와 같다
+    assert variants(same, SPEC, None)[0]["main"] == u["main"]
+    for gone, rest in (("ev_us_mp_pure", ["bs", "info"]), ("us_mps_kappa", ["pure", "info"]), ("us_mps_fomc", ["pure", "info"])):
+        got = eventdata(None, studies, {k: x for k, x in full.items() if k != gone}, SPEC, KAPPA_D)["types"]["us_mp"]
+        assert [x["id"] for x in got["variants"]] == rest and got["main"] == u["main"], gone
+    thin = dict(full, ev_us_mp_info={d: x for d, x in cmp["ev_us_mp_info"].items() if d < "2003"})   # 주 표본 30개 미만
+    assert [x["id"] for x in eventdata(None, studies, thin, SPEC, KAPPA_D)["types"]["us_mp"]["variants"]] == ["bs", "pure"]
+    adj, info = apply(full, {"us_mp": {"rejected": {ANN[30]}, "approved": set()}})
+    r = eventdata(None, studies, adj, SPEC, KAPPA_D, info)["types"]["us_mp"]["variants"]
+    assert [x["n_events"] for x in r] == [x["n_events"] - 1 for x in v] and [x["main"] for x in r] != [x["main"] for x in v]
+    gone = {d: x for d, x in cmp["ev_us_mp_pure"].items() if d != ANN[30]}
+    assert r[1]["main"] == study(dict(full, ev_us_mp_pure=gone), ex, SPEC["shock_size"] / KAPPA_D, "ev_us_mp_pure", "size",
+                                 "next_day", "2000-01-01")[1]
+    none = eventdata(None, studies, {k: x for k, x in full.items() if k != INSTRUMENT}, SPEC, KAPPA_D)["types"]["us_mp"]
+    assert none["available"] is False and "variants" not in none
+
+
+def test_daily_kappa_not_monthly():
+    """block·studies의 배수는 인자 kappa(= 일별 ev_us_mp_kappa)이고 raw의 월간 us_mps_kappa와 무관하다."""
+    raw = dict(synth_daily(noise=0.3), us_mps_kappa={"2022-12": 0.08})
+    a, b = block(raw, SPEC, KAPPA_D), block(dict(raw, us_mps_kappa={"2022-12": 0.5}), SPEC, KAPPA_D)
+    assert a == b and a["normalization"] == {"kappa": KAPPA_D, "shock_size": 0.25}
+    assert a["irf"]["kr_fx_d"]["mean"] == study(raw, SPEC["instrument_exclude"], 0.25 / KAPPA_D)[1]["kr_fx_d"]["mean"]
 
 
 if __name__ == "__main__":

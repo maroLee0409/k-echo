@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, fetchMeta, type IssueEvent, type TargetScore } from './api'
 import {
-  MINUS, addMonths, autoLine, countBy, countExcl, dayAge, excludesZero, filterOf, fmtBand, fmtChange, fmtLevel, fmtShock, fmtSigned,
-  clusterFlow, reaction, relatedCountries, sampleText, typeOfIssue, windowText,
-  foldClusters, countryName, kst, matches, newIssues, newestDaily, parseState, pollDue, ratios, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
-  chronological, displayOrder, neighbors, seriesSummary, tileSeries, tileStart,
-  sourceName, sourceText,
-  snapShock, sortEvents, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
+  MINUS, addMonths, autoLine, countExcl, dayAge, excludesZero, fmtBand, fmtChange, fmtLevel, fmtShock, fmtSigned,
+  reaction, relatedCountries, sampleText, typeOfIssue, variantCell, windowText,
+  countryName, kst, newIssues, newestDaily, parseState, pollDue, ratios, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
+  neighbors, seriesSummary, tileSeries, tileStart,
+  sourceName,
+  snapShock, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
 } from './lib'
 
 const ISSUE_DEFAULTS = {
-  cat: [] as string[], kind: 'all' as const, src: 'all' as const, kr: false, sort: 'new' as const, status: 'all' as const, type: null, issue: null, cal: null, esCrisis: false,
+  type: null, issue: null, cal: null, esCrisis: false,
 }
 
 describe('단위 변환', () => {
@@ -112,25 +112,19 @@ describe('API 오류 정리 (api.ts)', () => {
 })
 
 describe('이슈 탭 URL 상태', () => {
-  it('cat·kind·src·kr·sort·status·type·es_cmp 왕복, 기본값(전체·최신·상태 전체)은 URL에 쓰지 않는다', () => {
-    const s = {
-      ...parseState(''), tab: 'issues' as const, cat: ['us_mp', 'energy'], kind: 'decision' as const, src: 'news' as const, kr: true, sort: 'imp' as const,
-      status: 'approved' as const, type: 'energy', issue: '0123456789abcdef', esCrisis: true,
-    }
+  it('type·issue·es_cmp 왕복, 기본값은 URL에 쓰지 않는다', () => {
+    const s = { ...parseState(''), tab: 'issues' as const, type: 'energy', issue: '0123456789abcdef', esCrisis: true }
     const q = serializeState(s)
-    expect(q).toBe('?shock_bp=25&view=change&tab=issues&cat=us_mp,energy&kind=decision&src=news&kr=1&sort=imp&status=approved&type=energy&issue=0123456789abcdef&es_cmp=with_crisis')
+    expect(q).toBe('?shock_bp=25&view=change&tab=issues&type=energy&issue=0123456789abcdef&es_cmp=with_crisis')
     expect(parseState(q)).toEqual(s)
     expect(serializeState(parseState('?tab=issues'))).toBe('?shock_bp=25&view=change&tab=issues')
-    expect(parseState('?kind=all').kind).toBe('all') // 예전 링크
   })
-  it('id 모양이 아닌 값과 중복은 버린다. 옛 링크의 pick·map은 무시된다', () => {
-    const s = parseState('?cat=us_mp,<x>,us_mp,,a%20b&kind=other&src=wire&kr=yes&sort=old&status=done&type=<b>&issue=<i>&es_cmp=1')
-    expect(s.cat).toEqual(['us_mp'])
-    expect([s.kind, s.src, s.kr, s.sort]).toEqual(['all', 'all', false, 'new'])
-    expect([s.status, s.type, s.issue, s.esCrisis]).toEqual(['all', null, null, false])
-    const old = parseState('?tab=issues&pick=us_mp:US&map=2/127/37')
-    expect('pick' in old || 'map' in old).toBe(false)
-    expect(serializeState(old)).toBe('?shock_bp=25&view=change&tab=issues') // 주소에서 사라진다
+  it('id 모양이 아닌 값은 버리고, 옛 링크의 필터·pick·map 키는 무시되어 주소에서 사라진다', () => {
+    const s = parseState('?type=<b>&issue=<i>&es_cmp=1')
+    expect([s.type, s.issue, s.esCrisis]).toEqual([null, null, false])
+    const old = parseState('?tab=issues&cat=us_mp&kind=decision&src=news&kr=1&sort=imp&status=approved&pick=us_mp:US&map=2/127/37')
+    for (const k of ['cat', 'kind', 'src', 'kr', 'sort', 'status', 'pick', 'map']) expect(k in old, k).toBe(false)
+    expect(serializeState(old)).toBe('?shock_bp=25&view=change&tab=issues')
   })
 })
 
@@ -188,61 +182,14 @@ describe('상단 타일', () => {
 })
 
 const an = (o: Partial<NonNullable<IssueEvent['analysis']>>): IssueEvent['analysis'] => ({
-  categories: [], countries: [], direction: null, direction_label: null, tone: null, korea: 0, importance: 0, cluster: '', cluster_size: 1, matched: [], ...o,
+  categories: [], countries: [], direction: null, direction_label: null, tone: null, korea: 0, importance: 0, matched: [], ...o,
 })
 
-describe('이슈 필터', () => {
-  const evs = [
-    ev({ id: '1', kind: 'decision' }),
-    ev({ id: '2', source: 'eia', category: 'energy' }),
-    ev({ id: '3', source: 'fedreg', category: 'energy', kind: 'decision' }),
-    ev({ id: '4', source: 'bok', category: 'kr_mp', country: 'KR', lat: 37.566, lon: 126.978 }), // 분석 없음 → 한국 출처면 한국 관련
-    ev({ id: '5', source: 'gdelt', category: 'fx', kind: 'news', country: 'KR', analysis: an({ korea: 1 }) }),
-    ev({ id: '6', source: 'hankyung', category: 'fx', kind: 'news', country: 'CN', analysis: an({ korea: 0 }) }),
-  ]
-  const ids = (f: Parameters<typeof matches>[1]) => evs.filter((e) => matches(e, f)).map((e) => e.id)
-  it('kind·출처·한국·범주·검토 상태는 모두 AND, 빈 조건은 전체', () => {
-    expect(ids({})).toEqual(['1', '2', '3', '4', '5', '6'])
-    expect(ids({ kind: 'decision' })).toEqual(['1', '3'])
-    expect(ids({ src: 'news' })).toEqual(['5', '6'])
-    expect(ids({ src: 'official' })).toEqual(['1', '2', '3', '4'])
-    expect(ids({ src: 'all', kind: 'all' })).toEqual(['1', '2', '3', '4', '5', '6'])
-    expect(ids({ kr: true })).toEqual(['4', '5'])
-    expect(ids({ cat: ['energy', 'kr_mp'] })).toEqual(['2', '3', '4'])
-    expect(ids({ status: 'all' })).toEqual(['1', '2', '3', '4', '5', '6'])
-    expect(evs.filter((e) => matches({ ...e, status: e.id === '2' ? 'approved' : 'auto' }, { status: 'approved' })).map((e) => e.id)).toEqual(['2'])
-    expect(countBy(evs, 'category')).toEqual({ us_mp: 1, energy: 2, kr_mp: 1, fx: 2 })
-    expect(ids(filterOf({ ...parseState('?src=news&kr=1') }))).toEqual(['5'])
-  })
-  it('정렬: 최신, 중요도(같으면 최신), 읽지 못한 시각은 맨 뒤. 원본은 그대로', () => {
-    const xs = [
-      ev({ id: 'a', published: '2026-11-25T01:00:00Z', analysis: an({ importance: 40 }) }),
-      ev({ id: 'b', published: 'bad', analysis: an({ importance: 90 }) }),
-      ev({ id: 'c', published: '2026-11-25T03:00:00Z', analysis: an({ importance: 40 }) }),
-      ev({ id: 'd', published: '2026-11-25T02:00:00Z' }), // 분석 없음 = 0
-    ]
-    expect(sortEvents(xs, 'new').map((e) => e.id)).toEqual(['c', 'd', 'a', 'b'])
-    expect(sortEvents(xs, 'imp').map((e) => e.id)).toEqual(['b', 'c', 'a', 'd'])
-    expect(xs.map((e) => e.id)).toEqual(['a', 'b', 'c', 'd'])
-  })
-  it('관련 기사 묶기: 자리 = 처음 나온 자리, 대표 = 가장 최신, cluster 없으면 혼자', () => {
-    const xs = [
-      ev({ id: 'big', published: '2026-11-25T01:00:00Z', analysis: an({ cluster: 'k1' }) }), // 중요도 순으로 맨 앞이지만 묶음에서 오래된 것
-      ev({ id: 'solo', published: '2026-11-25T04:00:00Z' }),
-      ev({ id: 'new', published: '2026-11-25T03:00:00Z', analysis: an({ cluster: 'k1' }) }),
-      ev({ id: 'mid', published: '2026-11-25T02:00:00Z', analysis: an({ cluster: 'k1' }) }),
-      ev({ id: 'own', published: '2026-11-25T05:00:00Z', analysis: an({ cluster: 'k2' }) }),
-    ]
-    expect(foldClusters(xs).map((f) => [f.key, f.head.id, f.rest.map((e) => e.id)])).toEqual([
-      ['c:k1', 'new', ['mid', 'big']], ['e:solo', 'solo', []], ['c:k2', 'own', []],
-    ])
-    expect(foldClusters([])).toEqual([])
-  })
-  it('새 이슈 = 보이는 목록에 없고 지금 조건에 맞는 것', () => {
-    const cur = evs.slice(0, 3)
-    expect(newIssues(cur, evs, {}).map((e) => e.id)).toEqual(['4', '5', '6'])
-    expect(newIssues(cur, evs, { src: 'official' }).map((e) => e.id)).toEqual(['4'])
-    expect(newIssues(evs, evs, {})).toEqual([])
+describe('새 이슈', () => {
+  it('보이는 목록에 없는 id만', () => {
+    const evs = ['1', '2', '3', '4'].map((id) => ev({ id }))
+    expect(newIssues(evs.slice(0, 2), evs).map((e) => e.id)).toEqual(['3', '4'])
+    expect(newIssues(evs, evs)).toEqual([])
   })
 })
 
@@ -366,22 +313,11 @@ describe('검토 반영 요약', () => {
 })
 
 describe('출처 이름', () => {
-  it('API 이름 > 수집 중단 출처 이름 > id', () => {
-    expect(sourceName({ gdelt: 'GDELT(해외 언론)' }, 'gdelt')).toBe('GDELT(해외 언론)')
-    expect(sourceName({ gdelt: 'GDELT(해외 언론)' }, 'yna')).toBe('연합뉴스 (수집 중단)')
-    expect(sourceName(null, 'yna')).toBe('연합뉴스 (수집 중단)')
-    expect(sourceName({ yna: '연합뉴스' }, 'yna')).toBe('연합뉴스')
-    expect(sourceName(undefined, 'newsrc')).toBe('newsrc')
-  })
-})
-
-describe('출처 표시(GDELT 언론사)', () => {
-  it('publisher가 있으면 괄호 설명과 www.를 빼고 붙인다', () => {
-    expect(sourceText('GDELT(해외 언론)', 'koreaherald.com')).toBe('GDELT · koreaherald.com')
-    expect(sourceText('GDELT (해외 언론)', 'www.reuters.com')).toBe('GDELT · reuters.com')
-    expect(sourceText('정책브리핑', null)).toBe('정책브리핑')
-    expect(sourceText('미 연준', '  ')).toBe('미 연준')
-    expect(sourceText('gdelt', undefined)).toBe('gdelt') // labels에 없는 출처는 id 그대로
+  it('API 이름, 없으면 id', () => {
+    expect(sourceName({ fed: '미 연준' }, 'fed')).toBe('미 연준')
+    expect(sourceName({ fed: '미 연준' }, 'ecb')).toBe('ecb')
+    expect(sourceName(null, 'ecb')).toBe('ecb')
+    expect(sourceName(undefined, 'ecb')).toBe('ecb')
   })
 })
 
@@ -406,15 +342,10 @@ describe('이슈 상세', () => {
     expect(typeOfIssue(ev({ category: 'fx', type: 'x' }), undefined)).toBe('x')
     expect(typeOfIssue(ev({ category: 'us_mp' }), undefined)).toBe(undefined)
   })
-  it('관련 국가, 묶음 전개(오래된 것부터, 혼자면 없음)', () => {
+  it('관련 국가: analysis.countries, 없으면 country, 빈 값이면 없음', () => {
     expect(relatedCountries(ev({ country: 'KR', analysis: an({ countries: ['US', 'JP'] }) }))).toEqual([countryName('US'), countryName('JP')])
     expect(relatedCountries(ev({ country: 'KR' }))).toEqual([countryName('KR')])
     expect(relatedCountries(ev({ country: '' }))).toEqual([])
-    const a = ev({ id: 'a', published: '2026-11-02T00:00:00Z', analysis: an({ cluster: 'c' }) })
-    const b = ev({ id: 'b', published: '2026-11-01T00:00:00Z', analysis: an({ cluster: 'c' }) })
-    const c = ev({ id: 'c', category: 'fx', country: 'KR' })
-    expect(clusterFlow([a, b, c], a).map((e) => e.id)).toEqual(['b', 'a'])
-    expect(clusterFlow([a, c], a)).toEqual([])
   })
   it('과거 반응: 첫 시차의 점추정·90% 구간, 0 포함은 weak(값은 그대로), 없는 지표는 null, n은 범위', () => {
     const band = (m: number, lo: number, hi: number, n: number) => ({ mean: [m, 9], se: [], lo68: [], hi68: [], lo90: [lo, 9], hi90: [hi, 9], n: [n, n], r2: [] })
@@ -461,15 +392,9 @@ describe('타일 그래프·이전 다음 이슈', () => {
     expect(neighbors(o, 'c')?.next).toBe(null)
     expect(neighbors(o, 'z')).toBe(null)
   })
-  it('시간순(오래된 것부터)은 원본을 바꾸지 않는다', () => {
-    const e = (id: string, published: string) => ({ id, published }) as IssueEvent
-    const xs = [e('b', '2026-11-02T00:00:00Z'), e('a', '2026-11-01T00:00:00Z')]
-    expect(chronological(xs).map((x) => x.id)).toEqual(['a', 'b'])
-    expect(xs[0].id).toBe('b')
-  })
 })
 
-describe('일정 cal 키·타일 계열·목록 순서', () => {
+describe('일정 cal 키·타일 계열', () => {
   it('cal: calendar 탭에서만 쓰고, 왕복·정규식 거절', () => {
     const s = parseState('?tab=calendar&cal=fed-2026-12')
     expect(s.cal).toBe('fed-2026-12')
@@ -487,12 +412,18 @@ describe('일정 cal 키·타일 계열·목록 순서', () => {
     expect(tileSeries({ a_d: x(null) }, 'a_d', null)).toBe(null)
     expect(tileSeries(undefined, 'a_d', 'a')).toBe(null)
   })
-  it('이전·다음 순서: 묶음은 오래된 것부터, 혼자인 것은 그대로', () => {
-    const e = (id: string, published: string) => ({ id, published }) as IssueEvent
-    const folds = [
-      { head: e('h', '2026-11-03T00:00:00Z'), rest: [e('r2', '2026-11-02T00:00:00Z'), e('r1', '2026-11-01T00:00:00Z')] },
-      { head: e('solo', '2026-11-00T00:00:00Z'), rest: [] },
-    ]
-    expect(displayOrder(folds).map((x) => x.id)).toEqual(['r1', 'r2', 'h', 'solo'])
+})
+
+describe('계열 비교표 칸 variantCell', () => {
+  const vb = { mean: [1.41, -0.05], se: [0.28, 0.02], lo68: [], hi68: [], lo90: [0.95, -0.09], hi90: [1.87, 0.01], n: [208, 208], r2: [0, 0] }
+  it('계열 비교 칸: 양수, 2자리, 90% 구간이 0을 벗어나면 별표', () => {
+    expect(variantCell(vb, 0, 'percent')).toEqual({ text: '+1.41% (0.28)', star: true })
+  })
+  it('계열 비교 칸: 작은 값은 4자리, 구간이 0을 포함하면 별표 없음, 음수 부호', () => {
+    expect(variantCell(vb, 1, 'pp')).toEqual({ text: `${MINUS}0.0500%p (0.0200)`, star: false })
+  })
+  it('계열 비교 칸: band나 그 시차 값이 없으면 null', () => {
+    expect(variantCell(undefined, 0, 'percent')).toBeNull()
+    expect(variantCell(vb, 5, 'percent')).toBeNull()
   })
 })

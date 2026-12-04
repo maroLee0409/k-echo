@@ -3,7 +3,6 @@ urllib로 부른다. localhost 밖 네트워크·실제 DB·실제 아티팩트 
 
 실행: cd backend && .venv/bin/python tests/test_api.py
 """
-import datetime
 import http.client
 import json
 import logging
@@ -28,7 +27,7 @@ import uvicorn
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kedt import issues, model, refresh  # noqa: E402
 from kedt.api import COLLECTING, app  # noqa: E402
-from kedt.ingest import SCHEMA, asof, store  # noqa: E402
+from kedt.ingest import SCHEMA, store  # noqa: E402
 from kedt.model import SPEC, build, dumps, save, simulate  # noqa: E402
 from kedt.series import LABELS, SERIES, UNITS  # noqa: E402
 from test_events import synth_daily  # noqa: E402
@@ -43,8 +42,7 @@ issues.fetch = no_network   # POST /api/events/collect는 호출 때 issues.fetc
 os.environ["KEDT_REFRESH_MIN"] = "0"   # 앱 시작 때의 자동 수집을 끈다. test_auto_refresh만 직접 켠다
 AUTO_OFF = {"enabled": False, "interval_min": 0, "last": None, "next": None, "market_last": None}
 NO_RUNS = {"latest": None, "by_source": {}, "auto": AUTO_OFF}
-ANALYSIS_KEYS = ["categories", "countries", "direction", "direction_label", "tone", "korea", "importance", "matched",
-                 "cluster", "cluster_size"]
+ANALYSIS_KEYS = ["categories", "countries", "direction", "direction_label", "tone", "korea", "importance", "matched"]
 SOURCE_KEYS = ["source", "fetched", "new", "decisions", "skipped", "latest", "error"]
 
 TMP = tempfile.mkdtemp(prefix="kedt_api_")
@@ -90,6 +88,7 @@ def synth():
     raw["us_mps_kappa"] = {"2022-12": 0.08}
     raw["us_ffr"] = {p: 1.0 + i / 100 for i, p in enumerate(months("1999-01", 312))}
     raw.update(synth_daily(noise=0.3))
+    raw["us_mps_fomc"] = {d: x * 0.9 for d, x in raw["ev_us_mp"].items()}   # 이전 계열(비교용 variants의 bs)
     con = sqlite3.connect(DB)
     con.execute(SCHEMA)
     for s, o in raw.items():
@@ -248,6 +247,7 @@ def test_event_studies():
     assert list(r["types"]) == ["us_mp", "eu_mp", "jp_mp", "kr_mp", "energy", "trade", "geo"]
     u = r["types"]["us_mp"]
     assert u["available"] is True and u["method"] == "size" and u["rule"] == "next_day" and u["category"] == "us_mp"
+    assert [v["id"] for v in u["variants"]] == ["bs"] and u["variants"][0]["n_events"] == u["n_events"]["main"]   # 비교 계열은 이전 BS뿐
     for name, blk in (("main", "irf"), ("all", "irf_with_crisis")):
         for o, x in u[name].items():
             assert list(x) == ["mean", "se", "lo68", "hi68", "lo90", "hi90", "n", "r2"]
@@ -279,11 +279,12 @@ def test_events():
         "type": "trade"}
     assert robot["analysis"] == {"categories": [{"id": "trade", "score": 5}], "countries": ["US"], "direction": None,
                                  "direction_label": None, "tone": None, "korea": 0, "importance": 45,
-                                 "matched": ["Imports"], "cluster": rid, "cluster_size": 1}, robot["analysis"]
+                                 "matched": ["Imports"]}, robot["analysis"]
     assert [e["type"] for e in r["events"]] == ["kr_mp", "us_mp", "trade", "eu_mp", "trade"]
     assert [e["analysis"]["categories"][0]["id"] for e in r["events"]] == ["kr_mp", "us_mp", "trade", "eu_mp", "trade"]
     assert r["events"][0]["analysis"]["korea"] == 2 and r["events"][0]["country"] == "KR"   # 한국은행 출처
-    assert titles(kind="news") == [] and titles(category="geo") == [] and titles(category="general") == []
+    assert titles(category="geo") == [] and titles(category="general") == []
+    assert get("/api/events", kind="news")[0] == 422 and "news" not in r["labels"]["kind"] and "gdelt" not in r["labels"]["source"]
     assert r["events"][1]["id"] == FED_ID and r["events"][1]["kind"] == "decision"
     assert all("note" not in e for e in r["events"])                                          # LLM 제안은 없다
     assert r["labels"]["status"] == {"auto": "자동 분류", "approved": "승인", "rejected": "기각"}
@@ -335,6 +336,29 @@ def test_event_one():
                 con.execute("DELETE FROM event WHERE id = ?", (gone,))
 
 
+def test_gdelt_rows_hidden():
+    """DB에 gdelt 행이 옛 분석 JSON(cluster·publisher 키)과 남아 있어도 목록·단건에 나오지 않는다. 공식 행의 분석은 정해진 키만."""
+    gone = "e" * 16
+    old = {"categories": [{"id": "markets", "score": 2}], "countries": ["KR"], "direction": None, "direction_label": None,
+           "tone": None, "korea": 2, "importance": 40, "matched": [], "publisher": "news.example", "gdelt_tone": -1.5,
+           "gdelt_themes": [], "cluster": gone, "cluster_size": 1}
+    with closing(sqlite3.connect(DB)) as con:
+        with con:
+            con.execute("INSERT INTO event VALUES (?, 'gdelt', 'markets', 'news', '2026-11-03T00:00:00Z', '옛 뉴스', "
+                        "'https://news.example/1', 'KR', 37.5665, 126.978, '2026-11-24T00:00:00Z', 'auto')", (gone,))
+            con.execute("INSERT INTO event_analysis VALUES (?, ?, ?, '2026-11-24T00:00:00Z')", (gone, gone, json.dumps(old)))
+        try:
+            code, r = get("/api/events", limit=1000)
+            assert code == 200 and gone not in [e["id"] for e in r["events"]] and "옛 뉴스" not in titles(limit=1000)
+            assert all(list(e["analysis"]) == ANALYSIS_KEYS for e in r["events"])
+            assert get("/api/events/" + gone)[0] == 404
+            assert "gdelt" not in r["collected"]["by_source"]
+        finally:
+            with con:
+                con.execute("DELETE FROM event_analysis WHERE id = ?", (gone,))
+                con.execute("DELETE FROM event WHERE id = ?", (gone,))
+
+
 def test_calendar():
     code, r = get("/api/calendar")
     assert code == 200 and list(r) == ["events", "labels", "notice"], (code, r)
@@ -347,7 +371,7 @@ def test_calendar():
 
 
 def test_events_422():
-    for name, bad in (("kind", "decided"), ("kind", ""), ("kind", "Decision"), ("category", "cn_mp"),
+    for name, bad in (("kind", "news"), ("kind", "decided"), ("kind", ""), ("kind", "Decision"), ("category", "cn_mp"),
                       ("category", "US"), ("category", "us_mp|trade"), ("since", "2026-1-01"), ("since", "20260101"),
                       ("since", "2026-01-01T00:00:00Z"), ("since", "yesterday"), ("since", " 2026-01-01"),
                       ("limit", 0), ("limit", 1001), ("limit", -1), ("limit", "abc"), ("limit", 2.5), ("limit", ""),
@@ -443,26 +467,18 @@ def test_collect():
         issues.fetch = get_
         code, r = post("/api/events/collect", {})
         assert code == 200 and list(r) == ["ok", "sources"] and r["ok"] is True, (code, r)
-        assert len(calls) == len(issues.SOURCES) + 4                 # fedreg 요청 2번, gdelt lastupdate 2개 + zip 2개
+        assert len(calls) == len(issues.SOURCES) + 1                 # fedreg 요청 2번
         assert [x["source"] for x in r["sources"]] == list(issues.SOURCES)
         assert all(list(x) == SOURCE_KEYS for x in r["sources"])
         assert r["sources"][0] == {"source": "fed", "fetched": 2, "new": 2, "decisions": 0, "skipped": 0,
                                    "latest": "2026-11-19T09:00:00Z", "error": None}
         assert r["sources"][4] == {"source": "fedreg", "fetched": 6, "new": 3, "decisions": 2, "skipped": 8,
                                    "latest": "2026-10-28T00:00:00Z", "error": None}
-        assert r["sources"][5] == {"source": "gdelt", "fetched": 5, "new": 5, "decisions": 0, "skipped": 4,
-                                   "latest": "2026-11-25T01:30:00Z", "error": None}   # 영어·번역 흐름, 같은 링크는 한 번
         code, g = get("/api/events", limit=500)
         c = g["collected"]
         assert list(c["by_source"]) == list(issues.SOURCES) and len(set(c["by_source"].values())) == 1, c
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", c["latest"]) and c["latest"] == c["by_source"]["fed"]
-        assert len(g["events"]) == len(EVENTS) + 2 * 4 + 3 + 5                            # RSS 4곳 × 2건 + 연방관보 3건 + gdelt 5건
-        n = get("/api/events", kind="news")[1]["events"]
-        assert [(e["source"], e["kind"], e["category"], e["type"], e["country"]) for e in n] == [
-            ("gdelt", "news", "us_mp", "us_mp", "US"), ("gdelt", "news", "general", None, "US"),
-            ("gdelt", "news", "fx", None, "JP"), ("gdelt", "news", "markets", None, "KR"),
-            ("gdelt", "news", "markets", None, "KR")], n                                  # 분석이 정한 범주·위치
-        assert all(e["analysis"]["cluster_size"] == 1 for e in n)
+        assert len(g["events"]) == len(EVENTS) + 2 * 4 + 3                                # RSS 4곳 × 2건 + 연방관보 3건
         code, r = post("/api/events/collect", {})                                         # 다시: 신규 0, 그래도 확인 시각은 갱신
         assert code == 200 and r["ok"] and [x["new"] for x in r["sources"]] == [0] * len(issues.SOURCES)
         with closing(sqlite3.connect(path)) as con, con:
@@ -541,7 +557,7 @@ def test_auto_refresh():
         auto = get("/api/events")[1]["collected"]["auto"]
         assert auto["enabled"] is True and auto["interval_min"] == 1 and auto["market_last"] is None, auto
         assert auto["last"] == get("/api/events")[1]["collected"]["latest"]               # 그 실행이 event_run에 남았다
-        assert len(calls) == len(issues.SOURCES) + 4 and len(titles(kind="news")) == 5
+        assert len(calls) == len(issues.SOURCES) + 1
         stop.set()
         base, started, release = stub()[0], threading.Event(), threading.Event()
 

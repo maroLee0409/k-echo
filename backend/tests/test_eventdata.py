@@ -49,6 +49,114 @@ def test_parse_jk():
     assert "열이 예상과" in raises(ValueError, ev.parse_jk, "date,pc1\n2008-10-08,0.1\n")
 
 
+JKF = ("start,pc1,SP500,MP_pm,CBI_pm,MP_median,CBI_median\n"
+       "1999-12-21 14:15,0.5,0,0,0,0.5,0\n"
+       "2005-05-03 14:15,0.125,0,0,0,0.0625,0.0625\n"
+       "2005-05-03 16:00,0.25,0,0,0,0.25,0\n"
+       "2008-10-08 07:00,-0.5,0,0,0,-0.75,0.25\n"
+       "2010-05-09 21:15,0.5,NaN,-0,-0,0,0\n"       # 미국 주가 반응이 없어 성분을 나누지 못한 발표(성분 0)
+
+       "2020-03-03 10:00,,0,0,0,,\n"
+       "2026-09-16 14:00,0.0625,0,0,0,,0.0625\n")
+
+
+def test_parse_jk_fed():
+    # FROM 이전은 뺀다. 같은 날 두 발표는 더한다(2005-05-03). 빈 값 행은 그 열에서만 뺀다. 시각이 늦은 밤(21:15)이어도 02:30 뒤다.
+    # SP500이 NaN인 발표(2010-05-09)는 pc1에는 남고 성분(0으로 적힌 값)에서는 빠진다
+    assert ev.parse_jk_fed(JKF, "pc1") == {"2005-05-03": 0.375, "2008-10-08": -0.5, "2010-05-09": 0.5, "2026-09-16": 0.0625}
+    assert ev.parse_jk_fed(JKF, "MP_median") == {"2005-05-03": 0.3125, "2008-10-08": -0.75}
+    assert ev.parse_jk_fed(JKF, "CBI_median") == {"2005-05-03": 0.0625, "2008-10-08": 0.25, "2026-09-16": 0.0625}
+    assert "열이 예상과" in raises(ValueError, ev.parse_jk_fed, "start,pc1,MP_median\n2008-10-08 07:00,0.1,0.1\n", "MP_median")   # SP500 열 필요
+    assert "열이 예상과" in raises(ValueError, ev.parse_jk_fed, "start,pc1\n2008-10-08 07:00,0.1\n", "MP_median")
+    assert "열이 예상과" in raises(ValueError, ev.parse_jk_fed, "date,pc1\n2008-10-08,0.1\n", "pc1")
+    sp = "start,pc1,SP500,MP_median\n2008-10-08 07:00,0.1,%s,0.1\n"
+    assert ev.parse_jk_fed(sp % "", "MP_median") == {} and ev.parse_jk_fed(sp % "inf", "MP_median") == {}
+    assert ev.parse_jk_fed(sp % "0.5", "MP_median") == {"2008-10-08": 0.1}
+    for bad in ("NA", "-"):                                     # 숫자가 아니면 형식이 바뀐 것: 조용히 넘기지 않는다
+        raises(ValueError, ev.parse_jk_fed, sp % bad, "MP_median")
+    head = "start,pc1\n"
+    assert ev.parse_jk_fed(head + "2008-10-08 02:31,0.1\n", "pc1") == {"2008-10-08": 0.1}
+    for bad in ("2008-10-08 02:30", "2008-10-08 00:00", "2008-10-08", "2008-10-08 07:00:00", "2008-13-08 07:00", "2008-10-08 25:00", "2008-10-8 1:00", "2008-10-08 7:00"):
+        assert "발표" in raises(ValueError, ev.parse_jk_fed, head + "2008-10-08 07:00,0.1\n%s,0.2\n" % bad, "pc1"), bad
+    # FROM 이전 행이어도 시각 검사는 모든 행에 적용한다
+    assert "02:30" in raises(ValueError, ev.parse_jk_fed, head + "1995-01-04 01:00,0.1\n2008-10-08 07:00,0.1\n", "pc1")
+    assert "1995-01-04 01:00" in raises(ValueError, ev.parse_jk_fed, head + "1995-01-04 01:00,0.1\n", "pc1")
+
+
+def test_parse_jk_kappa():
+    shocks = ("start,pc1,MP_median,CBI_median\n"
+              "1999-12-21 14:15,9,0,0\n"        # FROM 이전: 뺀다
+              "2005-05-03 14:15,1,0,0\n"         # 같은 날 두 발표도 발표 단위로 센다
+              "2005-05-03 16:00,2,0,0\n"
+              "2008-10-08 07:00,3,0,0\n"
+              "2008-11-06 10:00,,0,0\n"          # pc1 빈 값
+              "2010-05-09 21:15,4,0,0\n"
+              "2012-01-25 12:30,5,0,0\n")       # TFUT02 빈 값
+    source = ("start,Event,TFUT02\n"
+              "1999-12-21 14:15:00,x,5\n"
+              "2005-05-03 14:15:00,x,2\n"
+              "2005-05-03 16:00:00,x,3\n"
+              "2008-10-08 07:00:00,x,7\n"
+              "2008-11-06 10:00:00,x,1\n"
+              "2010-05-09 21:15:00,x,8\n"
+              "2012-01-25 12:30:00,x,\n"
+              "2013-01-30 14:00:00,x,4\n")      # 충격 파일에 없는 발표
+    # x = [1, 2, 3, 4], y = [2, 3, 7, 8]: 기울기 11/5 = 2.2, R² = 11²/(5·26)
+    obs, n, r2 = ev.parse_jk_kappa(shocks, source)
+    assert list(obs) == ["2010-05"] and abs(obs["2010-05"] - 2.2) < 1e-12 and n == 4 and abs(r2 - 121 / 130) < 1e-12
+    assert "열이 예상과" in raises(ValueError, ev.parse_jk_kappa, shocks, "start,Event\n2005-05-03 14:15:00,x\n")
+    assert "2개뿐" in raises(ValueError, ev.parse_jk_kappa, shocks.split("2008-10-08")[0], source)
+    assert "같은 기간" in raises(ValueError, ev.parse_jk_kappa, shocks, source + "2005-05-03 14:15:30,x,1\n")
+    assert "02:30" in raises(ValueError, ev.parse_jk_kappa, shocks + "2013-01-30 02:00,6,0,0\n", source)
+
+
+def test_main_ids():
+    """main: id를 주면 그 시리즈만, 없으면 전부, 모르는 id는 run 없이 종료 코드 2."""
+    import tempfile
+    seen, real, old = [], ev.run, os.environ.get("KEDT_DB")
+    ev.run = lambda con, builders=ev.BUILDERS, **kw: seen.append(list(builders)) or 0
+    err = io.StringIO()
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["KEDT_DB"] = os.path.join(d, "t.sqlite")
+            assert ev.main(["ev_us_mp", "ev_us_mp_kappa"]) == 0 and seen == [["ev_us_mp", "ev_us_mp_kappa"]]
+            assert ev.main([]) == 0 and seen[1] == list(ev.BUILDERS)
+            with contextlib.redirect_stderr(err):
+                assert ev.main(["ev_us_mp", "ev_nope"]) == 2
+            assert len(seen) == 2 and "ev_nope" in err.getvalue()
+    finally:
+        ev.run = real
+        if old is None:
+            del os.environ["KEDT_DB"]
+        else:
+            os.environ["KEDT_DB"] = old
+
+
+def test_us_builders():
+    """BUILDERS의 미국 4개: 파일 2개를 받아 파서로 넘긴다. 환산 배수는 값 1개({달: 기울기}), 사건 수 자리 = 회귀 n, 줄 끝에 R²."""
+    src = ("start,Event,TFUT02\n2005-05-03 14:15:00,x,2\n2008-10-08 07:00:00,x,7\n2010-05-09 21:15:00,x,8\n"
+           "2013-01-30 14:00:00,x,4\n")
+    files = {ev.JKFED_URL: JKF.replace("2005-05-03 16:00,0.25", "2013-01-30 14:00,0.25").encode(), ev.JKFED_SRC_URL: src.encode()}
+    got = lambda sid: ev.BUILDERS[sid](files.__getitem__, None)  # noqa: E731
+    assert got("ev_us_mp")[0] == ev.parse_jk_fed(files[ev.JKFED_URL].decode(), "pc1")
+    assert got("ev_us_mp_pure")[0] == ev.parse_jk_fed(files[ev.JKFED_URL].decode(), "MP_median")
+    obs, n, dropped, note = got("ev_us_mp_kappa")
+    assert list(obs) == ["2013-01"] and n == 4 and dropped == [] and note.startswith("R² ")
+    con = sqlite3.connect(":memory:")
+    code, lines = run_quiet(con, {"ev_us_mp_kappa": ev.BUILDERS["ev_us_mp_kappa"]}, get=files.__getitem__)
+    assert code == 0 and lines[0].startswith("ev_us_mp_kappa 사건     4  값     1  신규     1  2013-01 ~ 2013-01") and lines[0].endswith("R² " + note[3:]), lines
+
+
+def test_run_fetches_once():
+    """run: 같은 주소를 여러 builder가 요청해도 실제 호출은 한 번(한 번 실행 동안만 산다)."""
+    con = sqlite3.connect(":memory:")
+    calls = []
+    get = lambda url: calls.append(url) or JKF.encode()  # noqa: E731
+    code, _ = run_quiet(con, {k: ev.BUILDERS[k] for k in ("ev_us_mp", "ev_us_mp_pure", "ev_us_mp_info")}, get=get)
+    assert code == 0 and calls == [ev.JKFED_URL]
+    assert run_quiet(con, {"ev_us_mp": ev.BUILDERS["ev_us_mp"]}, get=get)[0] == 0 and len(calls) == 2   # 다음 실행은 다시 받는다
+
+
 def test_boj_dates():
     html = """<li><a href="/en/mopo/mpmdeci/state_2017/index.htm">2017</a></li>
     <td>Jan.&nbsp;29,&nbsp;2016</td><td><a href="/en/mopo/mpmdeci/mpr_2016/k160129a.pdf">Statement</a></td>
@@ -201,7 +309,11 @@ def test_run_zeroes_dropped_trade_dates():
 
 
 def test_sources_cover_builders():
-    assert set(ev.SOURCES) == set(ev.BUILDERS) == {"ev_energy", "ev_eu_mp", "ev_jp_mp", "ev_kr_mp", "ev_trade", "ev_geo"}
+    assert set(ev.BUILDERS) - set(ev.SOURCES) == {"ev_us_mp_kappa"}   # 환산 배수는 사건 계열이 아니다
+    assert set(ev.SOURCES) == {"ev_energy", "ev_eu_mp", "ev_us_mp", "ev_us_mp_pure", "ev_us_mp_info", "ev_jp_mp", "ev_kr_mp",
+                               "ev_trade", "ev_geo"}
+    assert ev.SOURCES["ev_us_mp"]["label"] == "미국 통화정책(FOMC 서프라이즈)" and "MP_median" in ev.SOURCES["ev_us_mp_pure"]["unit"]
+    assert "CBI_median" in ev.SOURCES["ev_us_mp_info"]["unit"] and ev.SOURCES["ev_us_mp"]["url"] == ev.JKFED_URL
     assert all(set(s) == {"label", "unit", "citation", "url", "licence"} for s in ev.SOURCES.values())
 
 

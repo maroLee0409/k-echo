@@ -1,6 +1,8 @@
-"""유형별 사건 연구의 사건 계열 6개 → SQLite observation (추가 전용). DESIGN.md §9 단계 3, §10의 엔진에 넣는 사건 목록.
+"""유형별 사건 연구의 사건 계열 9개와 미국 통화정책의 2년물 환산 배수(ev_us_mp_kappa) → SQLite observation (추가 전용).
+DESIGN.md §9 단계 3, §10의 엔진에 넣는 사건 목록.
 
-실행: cd backend && .venv/bin/python -B -m kedt.eventdata   (ev_kr_mp는 ECOS_API_KEY 필요)
+실행: cd backend && .venv/bin/python -B -m kedt.eventdata [시리즈 id ...]   (ev_kr_mp는 ECOS_API_KEY 필요)
+id를 주면 그 시리즈만(예: ev_us_mp ev_us_mp_pure ev_us_mp_info ev_us_mp_kappa), 없으면 전부. 모르는 id는 종료 코드 2.
 DB: 환경변수 KEDT_DB, 없으면 <저장소>/data/kedt.sqlite
 기간 = 'YYYY-MM-DD'(출처 자체 달력의 사건 날짜, 주말 날짜도 그대로), 값 = 사건 크기(SOURCES의 unit).
 받은 파일은 메모리에서만 읽고 디스크에 저장하지 않는다. 같은 사이트 요청 사이에는 GAP초를 둔다.
@@ -9,6 +11,7 @@ import csv
 import datetime
 import io
 import json
+import math
 import os
 import re
 import sqlite3
@@ -20,12 +23,16 @@ import urllib.request
 
 import pandas as pd
 
-from kedt.ingest import ECOS_START, ECOS_URL, ROOT, SCHEMA, asof, by_period, ecos_rows, parse_ecos, store
+from kedt.ingest import (ECOS_START, ECOS_URL, ROOT, SCHEMA, asof, by_period, ecos_rows, parse_ecos, parse_kappa,
+                         store)
 from kedt.issues import REPUBLISHED, classify
 
 FROM = "2000-01-01"
 TRADE_FROM = "2017-01-01"
 GEO_SD_WINDOW = ("2000-01-01", "2019-12-31")   # ev_geo 표준화에 쓰는 고정 구간(양끝 포함)
+# ponytail: ZERO_MISSING 밖의 모든 계열(ev_us_mp*, ev_eu_mp, ev_energy, ev_jp_mp, ev_kr_mp, ev_geo)은 출처에서 빠지거나
+# 날짜가 바뀐 사건이 DB에 남는다(추가 전용).
+# 개선: ZERO_MISSING에 넣어 0.0으로 덮는다(크기 0은 관측치라 사건 목록 대신 별도 표식이 필요하다).
 ZERO_MISSING = ("ev_trade",)   # 이번에 받은 목록에 없는 저장된 날짜는 0.0(= 사건 아님)으로 덮는다(행은 지우지 않는다)
 UA = "Mozilla/5.0 (compatible; data-fetch/1.0)"
 TIMEOUT = 60
@@ -34,6 +41,9 @@ GAP = 1.1                     # 같은 호스트 요청 간격(초)
 
 KAENZIG_URL = "https://raw.githubusercontent.com/dkaenzig/oilsupplynews/master/oilSupplyNewsShocks_2025M12.xlsx"
 JK_URL = "https://raw.githubusercontent.com/marekjarocinski/jkshocks_update_ecb/main/shocks_ecb_mpd_me_d.csv"
+JKFED_URL = "https://raw.githubusercontent.com/marekjarocinski/jkshocks_update_fed/main/shocks_fed_jk_t.csv"
+JKFED_SRC_URL = "https://raw.githubusercontent.com/marekjarocinski/jkshocks_update_fed/main/source_data/fomc_surprises_jk.csv"
+FED_QUIET_END = "02:30"   # 미 동부 이 시각 이하의 발표는 한국 종가 창 규칙(events.py next_day)이 성립하지 않는다
 BOJ_URL = "https://www.boj.or.jp/en/mopo/mpmdeci/state_{year}/index.htm"
 MOF_URLS = ["https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/historical/jgbcme_all.csv",
             "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/jgbcme.csv"]   # 뒤(이번 달)가 우선
@@ -68,6 +78,31 @@ SOURCES = {
         "citation": "Jarociński, M. and Karadi, P. (2020). Deconstructing Monetary Policy Surprises - The Role of "
                     "Information Shocks. AEJ: Macroeconomics. https://doi.org/10.1257/mac.20180090",
         "url": JK_URL,
+        "licence": "자료 CC BY 4.0, 코드 BSD 3-Clause (저장소 README)",
+    },
+    "ev_us_mp": {
+        "label": "미국 통화정책(FOMC 서프라이즈)",
+        "unit": "%p (연율. 발표 30분 창 금리 선물 변화(MP1·FF4·ED2·ED3·ED4)의 첫 주성분, ED4 변화와 같은 표준편차. "
+                "파일의 pc1 열. 같은 날 발표가 둘이면 더한다)",
+        "citation": "Jarociński, M. and Karadi, P. (2020). Deconstructing Monetary Policy Surprises - The Role of "
+                    "Information Shocks. AEJ: Macroeconomics. https://doi.org/10.1257/mac.20180090",
+        "url": JKFED_URL,
+        "licence": "자료 CC BY 4.0, 코드 BSD 3-Clause (저장소 README)",
+    },
+    "ev_us_mp_pure": {
+        "label": "미국 통화정책 순수 통화정책 성분",
+        "unit": "%p (연율. pc1의 순수 통화정책 성분, 파일의 MP_median 열. 같은 날 발표가 둘이면 더한다)",
+        "citation": "Jarociński, M. and Karadi, P. (2020). Deconstructing Monetary Policy Surprises - The Role of "
+                    "Information Shocks. AEJ: Macroeconomics. https://doi.org/10.1257/mac.20180090",
+        "url": JKFED_URL,
+        "licence": "자료 CC BY 4.0, 코드 BSD 3-Clause (저장소 README)",
+    },
+    "ev_us_mp_info": {
+        "label": "미국 통화정책 중앙은행 정보 성분",
+        "unit": "%p (연율. pc1의 중앙은행 정보 성분, 파일의 CBI_median 열. 같은 날 발표가 둘이면 더한다)",
+        "citation": "Jarociński, M. and Karadi, P. (2020). Deconstructing Monetary Policy Surprises - The Role of "
+                    "Information Shocks. AEJ: Macroeconomics. https://doi.org/10.1257/mac.20180090",
+        "url": JKFED_URL,
         "licence": "자료 CC BY 4.0, 코드 BSD 3-Clause (저장소 README)",
     },
     "ev_jp_mp": {
@@ -140,6 +175,53 @@ def parse_jk(text):
     if not rows or not {"date", "MP_median"} <= set(rows[0]):
         raise ValueError("JK CSV 열이 예상과 다르다: %r" % (list(rows[0]) if rows else None))
     return by_period((r["date"], float(r["MP_median"])) for r in rows if r["date"] >= FROM and r["MP_median"] != "")
+
+
+def jk_fed_rows(text, *cols):
+    """JK 연준 충격 CSV(열 start와 cols) → 행 목록. 모든 행의 start가 'YYYY-MM-DD HH:MM'(미 동부)이고 시각이 02:30보다
+    늦어야 한다(events.py의 창 규칙 전제). 어긋나는 행이 하나라도 있으면 예외."""
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if not rows or not {"start", *cols} <= set(rows[0]):
+        raise ValueError("JK 연준 CSV 열이 예상과 다르다: %r" % (list(rows[0]) if rows else None))
+    for r in rows:
+        t = r["start"]
+        try:
+            if not re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d", t):
+                raise ValueError
+            datetime.datetime.strptime(t, "%Y-%m-%d %H:%M")
+        except ValueError:
+            raise ValueError("JK 연준 CSV 발표 시각 형식이 예상과 다르다: %r" % t) from None
+        if t[11:] <= FED_QUIET_END:
+            raise ValueError("발표 %s(미 동부)가 %s 이하라 한국 종가 창 규칙이 성립하지 않는다" % (t, FED_QUIET_END))
+    return rows
+
+
+def parse_jk_fed(text, col):
+    """JK 연준 충격 CSV → {발표일(start의 날짜): col 값}. FROM 이후, 빈 값은 뺀다. 같은 날 발표가 둘이면 더한다.
+    성분 열(pc1 아닌 것)은 미국 주가 반응(SP500)이 없는 발표를 뺀다: 파일이 성분을 나누지 못하고 0으로 적은 행이다."""
+    out = {}
+    for r in jk_fed_rows(text, col, *(() if col == "pc1" else ("SP500",))):
+        d = r["start"][:10]
+        if col != "pc1" and (r["SP500"] == "" or not math.isfinite(float(r["SP500"]))):
+            continue   # 숫자가 아닌 값(NA, - 등)은 float()가 예외를 내 수집이 실패한다
+        if d >= FROM and r[col] != "":
+            out[d] = out.get(d, 0.0) + float(r[col])
+    return out
+
+
+def parse_jk_kappa(shocks, source):
+    """충격 CSV(pc1)와 발표 30분 창 변화 CSV(TFUT02, start는 초까지)를 start 앞 16자로 맞붙여, FROM 이후 발표 단위로
+    TFUT02를 상수와 pc1에 회귀 → ({마지막 발표의 달: 기울기}, n, R²). ingest.parse_kappa와 같다."""
+    rows = jk_fed_rows(shocks, "pc1")
+    src = list(csv.DictReader(io.StringIO(source)))
+    if not src or not {"start", "TFUT02"} <= set(src[0]):
+        raise ValueError("JK 발표 창 CSV 열이 예상과 다르다: %r" % (list(src[0]) if src else None))
+    tf = by_period((r["start"][:16], float(r["TFUT02"])) for r in src if r["TFUT02"] != "")
+    pairs = [(r["start"], float(r["pc1"]), tf[r["start"]]) for r in rows
+             if r["pc1"] != "" and r["start"] in tf]
+    df = pd.DataFrame(pairs, columns=["Date", "pc1", "TFUT02"])
+    df["Date"] = pd.to_datetime(df["Date"])
+    return parse_kappa(df, "TFUT02", "pc1", FROM)
 
 
 def boj_dates(html, year):
@@ -279,9 +361,18 @@ def whole(obs):
     return obs, len(obs), []
 
 
-BUILDERS = {   # 시리즈 → build(get, key) → ({날짜: 값}, 받은 사건 수, [값을 못 만든 사건 날짜])
+def build_us_kappa(get, key):
+    obs, n, r2 = parse_jk_kappa(get(JKFED_URL).decode("utf-8-sig"), get(JKFED_SRC_URL).decode("utf-8-sig"))
+    return obs, n, [], "R² %.3f" % r2
+
+
+BUILDERS = {   # 시리즈 → build(get, key) → ({날짜: 값}, 받은 사건 수, [값을 못 만든 사건 날짜][, 출력에 덧붙일 설명])
     "ev_energy": lambda get, key: whole(parse_energy(get(KAENZIG_URL))),
     "ev_eu_mp": lambda get, key: whole(parse_jk(get(JK_URL).decode("utf-8-sig"))),
+    "ev_us_mp": lambda get, key: whole(parse_jk_fed(get(JKFED_URL).decode("utf-8-sig"), "pc1")),
+    "ev_us_mp_pure": lambda get, key: whole(parse_jk_fed(get(JKFED_URL).decode("utf-8-sig"), "MP_median")),
+    "ev_us_mp_info": lambda get, key: whole(parse_jk_fed(get(JKFED_URL).decode("utf-8-sig"), "CBI_median")),
+    "ev_us_mp_kappa": build_us_kappa,   # {마지막 발표 달: 발표 30분 창 2년물 변화(TFUT02) ~ pc1 기울기}, 사건 수 자리 = 회귀 n
     "ev_jp_mp": build_jp,
     "ev_kr_mp": build_kr,
     "ev_trade": build_trade,
@@ -293,10 +384,12 @@ def run(con, builders=BUILDERS, key=None, get=fetch):
     """시리즈마다 받아 저장하고 한 줄 출력. 실패는 그 시리즈만 건너뛴다. 하나라도 실패하면 1, 아니면 0."""
     con.execute(SCHEMA)
     vintage = datetime.date.today().isoformat()
+    cache, fetch_get = {}, get
+    get = lambda url: cache[url] if url in cache else cache.setdefault(url, fetch_get(url))   # noqa: E731 한 번 실행 동안 주소별 1번
     ok = True
     for sid, build in builders.items():
         try:
-            obs, n, dropped = build(get, key)
+            obs, n, dropped, *info = build(get, key)
             if not obs:
                 raise ValueError("값 0개")
             # 이번 목록에서 빠진 저장 날짜(규칙이 좁아졌거나 출처가 뺐다)는 0.0으로 덮어 사건에서 빠지게 한다
@@ -312,15 +405,21 @@ def run(con, builders=BUILDERS, key=None, get=fetch):
         note = "  제외 %d (%s%s)" % (len(dropped), ", ".join(dropped[:5]), ", ..." if len(dropped) > 5 else "") \
             if dropped else ""
         note += "  0으로 %d" % len(zeroed) if zeroed else ""
+        note += "  " + info[0] if info else ""
         print("%-9s 사건 %5d  값 %5d  신규 %5d  %s ~ %s%s" % (sid, n, len(obs), new, min(obs), max(obs), note))
     return 0 if ok else 1
 
 
-def main():
+def main(ids=None):
+    ids = sys.argv[1:] if ids is None else ids
+    unknown = [i for i in ids if i not in BUILDERS]
+    if unknown:
+        print("모르는 시리즈: %s (가능: %s)" % (", ".join(unknown), ", ".join(BUILDERS)), file=sys.stderr)
+        return 2
     path = os.environ.get("KEDT_DB") or os.path.join(ROOT, "data", "kedt.sqlite")
     con = sqlite3.connect(path)
     try:
-        return run(con, key=os.environ.get("ECOS_API_KEY"))
+        return run(con, {i: BUILDERS[i] for i in ids} if ids else BUILDERS, key=os.environ.get("ECOS_API_KEY"))
     finally:
         con.close()
 

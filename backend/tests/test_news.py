@@ -1,7 +1,7 @@
-"""뉴스 규칙 분석·저장·자동 수집 점검 (네트워크 없음, 메모리 DB).
+"""규칙 분석·지도 위치·자동 수집 점검 (네트워크 없음, 메모리 DB).
 
-공식 출처(연준·ECB·일본은행·한국은행·미 연방관보)의 제목은 실제로 본 것이다. 한국어 뉴스 제목과 영어 뉴스 제목은 기사 제목
-형식대로 지어낸 것이다(실제 기사가 아니다). ※ 표시는 규칙의 경계를 보이려고 만든 짧은 제목.
+공식 출처(연준·ECB·일본은행·한국은행·미 연방관보)의 제목은 실제로 본 것이다. 그 밖의 한국어·영어 제목은 규칙을 보이려고
+지어낸 것이다(실제 제목이 아니다). ※ 표시는 규칙의 경계를 보이려고 만든 짧은 제목.
 실행: cd backend && .venv/bin/python -B tests/test_news.py
 """
 import os
@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kedt import ingest, issues, news, refresh  # noqa: E402
-from kedt.news import analyze, clusters, countries, grams, jaccard, position  # noqa: E402
+from kedt.news import analyze, countries  # noqa: E402
 
 # 한국어 보도자료 RSS 형식(한국은행 피드처럼 CDATA 제목·설명, +0900 날짜, dc 이름공간). 항목은 지어낸 것
 KR_RSS = """<?xml version="1.0" encoding="UTF-8"?>
@@ -56,33 +56,6 @@ def db():
     con = sqlite3.connect(":memory:")
     con.execute(issues.SCHEMA)
     return con
-
-
-def gdelt_items(rows, where=("KR", 37.5665, 126.978)):
-    """(제목, 링크 번호, ISO 시각) → gdelt 항목(collect_gdelt가 돌려주는 모양: 위치와 분석에 넣을 extra가 있다)."""
-    return [{"title": t, "url": "https://news.example/%d" % n, "published": p, "subtype": "", "desc": "",
-             "where": where, "extra": {"publisher": "news.example", "gdelt_tone": -1.5, "gdelt_themes": ["ECON_STOCKMARKET"]}}
-            for t, n, p in rows]
-
-
-def test_store_news_rows():
-    """뉴스 행: kind news, category = 분석의 첫 category, 지도 위치 = 항목의 위치, 언론사·어조·주제는 분석에.
-    설명은 DB 어디에도 없다."""
-    con = db()
-    items = gdelt_items([("日증시, 반도체주 강세에 급등…닛케이지수 2.8%↑(종합)", 1, "2026-11-24T15:05:12Z"),
-                         ("유통업체 A사, 준법경영 국제표준 인증 갱신", 2, "2026-11-24T15:05:12Z")])
-    items[0].update(desc="비밀설명문구 일본 증시가 급등했다.", where=("JP", 35.0, 139.0))
-    assert issues.store(con, "gdelt", items, "2026-11-25T00:00:00Z") == 2
-    assert issues.store(con, "gdelt", items, "2026-11-25T00:10:00Z") == 0                         # 같은 링크는 한 행
-    rows = con.execute("SELECT kind, category, country, lat, lon, title FROM event ORDER BY url").fetchall()
-    assert rows == [("news", "markets", "JP", 35.0, 139.0, items[0]["title"]),
-                    ("news", "general", "KR", 37.5665, 126.978, items[1]["title"])], rows
-    assert "비밀설명문구" not in "\n".join(con.iterdump())                                         # 설명은 저장하지 않는다
-    e = {x["title"]: x["analysis"] for x in issues.events(con)}
-    assert [e[x["title"]]["categories"][0]["id"] for x in items] == ["markets", "general"]
-    a = e[items[0]["title"]]
-    assert a["direction"] == "up" and a["countries"] == ["JP"]
-    assert (a["publisher"], a["gdelt_tone"], a["gdelt_themes"]) == ("news.example", -1.5, ["ECON_STOCKMARKET"])
 
 
 # ---- 분류: category마다 맞아야 하는 제목 2개 이상, 맞으면 안 되는 제목 1개 이상 (공식 출처는 prior 없이 제목만) ----
@@ -166,12 +139,11 @@ def test_countries():
         ("Notice of Action: Brazil's Acts, Policies, and Practices Related to Digital Trade", ["BR"], "BR"),
         ("North Korea test-fires missile as sanctions tighten", ["KP"], "KP"),                   # North Korea는 KR이 아니다
         ("Seoul shares open sharply lower on US tech losses", ["KR", "US"], "US"),
-        ("유통업체 A사, 준법경영 국제표준 인증 갱신", [], None),                                  # 없음 → 출처 위치
+        ("유통업체 A사, 준법경영 국제표준 인증 갱신", [], None),                                  # 없음
     ]
-    for title, want, pos in cases:
+    for title, want, _ in cases:
         got = countries(title)
         assert got == want, (title, got)
-        assert position(got) == pos, (title, position(got))
     for trap in ("신한은행 예금 금리", "그것이란 무엇인가", "미분양 아파트", "핵심광물 공급망", "tell us more", "참가자 모집",
                  "中企 수출 지원"):
         assert countries(trap) == [], (trap, countries(trap))
@@ -228,54 +200,12 @@ def test_korea_and_importance():
     bok = analyze("통화정책방향(2026.10.22)", prior="kr_mp", kind="decision")["importance"]
     fx = analyze("[외환] 원/달러 환율 3.1원 내린 1,347.5원(15:30 기준가)")["importance"]
     plain = analyze("유통업체 A사, 준법경영 국제표준 인증 갱신")["importance"]
-    assert bok == 75 and fx == 75 and plain == 5, (bok, fx, plain)
-    assert analyze("[표] 코스피 지수선물 시세표")["importance"] <= 10                                  # 표·게시판은 10 이하
-    assert analyze("[게시판] 지방은행 B사, 공공기관과 주거래 은행 협약")["importance"] <= 10
+    assert bok == 75 and fx == 80 and plain == 10, (bok, fx, plain)   # 출처 점수: 결정 20, 기타 10
     for t in [t for yes, no in CATEGORY_CASES.values() for t in yes + no]:
         a = analyze(t, "설명: " + t, prior="kr_mp", kind="decision")
         assert 0 <= a["importance"] <= 100 and a["korea"] in (0, 1, 2) and len(a["matched"]) <= 5
         assert analyze(t) == analyze(t)                                                           # 결정적
     assert analyze("미국 연은 다수, 내달 회의서 금리인상 지지")["matched"] == ["연은", "인상"]
-
-
-# 같은 이야기(지어낸 쌍, 실제로 본 형식): 고쳐 쓴 제목은 묶이고, 같은 주제의 다른 기사는 따로
-SAME = [("\"美USTR, 이르면 다음주 '철강 관세' 조사 결과 발표\"(종합)",
-         "[속보] \"美USTR, 다음주 '철강 관세' 조사결과 발표\" < WSJ>"),                         # 0.76
-        ("중동 한 도시 고층 빌딩, 경보 없이 또 피격…부상자 발생(종합)",
-         "중동 한 도시 고층 빌딩, 일주일 만에 또 피격…\"경보 안 울려\""),                         # 0.37
-        ("환율, 위험선호 회복에 하락…3.1원 내린 1,347.5원", "[외환] 원/달러 환율 3.1원 내린 1,347.5원(15:30 기준가)"),  # 0.44
-        ("내달부터 EU행 한국산 전기차 무관세 5만대로 제한(종합)", "EU행 한국산 전기차 수출 연간 5만대로 제한"),               # 0.50
-        ("Thomas Smith indicted on federal fraud charges", "Thomas Smith, ex-bank chief, indicted on federal fraud charges")]
-DIFFERENT = [("코스피, 3%대 급락에 매도 사이드카…반도체주 4%대 하락", "코스피 2%대 반등…외국인 '사자'에 상승폭 확대"),   # 0.06
-             ("코스피, 3%대 급락에 매도 사이드카…반도체주 4%대 하락", "[속보] 코스피 3%대로 낙폭 확대…매도 사이드카 발동"),  # 0.31
-             ("준법감시위 \"주주환원 결정, 준법 위반 아냐\"(종합)", "준법감시위원장 \"주주환원 이해상충 논란 신중히 검토\""),  # 0.24
-             ("美 '철강 관세' 이르면 오늘 발표…외신 \"韓 15% 유지 예상\"(종합2보)",
-              "\"美USTR, 이르면 다음주 '철강 관세' 조사 결과 발표\"(종합)"),                          # 0.18
-             ("Fed holds rates steady as inflation cools", "Oil prices rise as supply concerns grow")]
-
-
-def test_similarity_threshold():
-    for a, b in SAME:
-        assert jaccard(grams(a), grams(b)) >= news.SAME_STORY, (a, b, jaccard(grams(a), grams(b)))
-    for a, b in DIFFERENT:
-        assert jaccard(grams(a), grams(b)) < news.SAME_STORY, (a, b, jaccard(grams(a), grams(b)))
-    assert grams("[속보] 코스피 급락(종합)") == grams("코스피 급락 < WSJ>") and grams("") == grams("!") == set()
-
-
-def test_clusters():
-    t0, later, far = "2026-11-24T01:00:00Z", "2026-11-24T05:00:00Z", "2026-11-27T05:00:00Z"
-    a, b = SAME[1]
-    c, d = DIFFERENT[0]
-    got = clusters([("2", later, b), ("1", t0, a), ("3", later, c), ("4", later, d), ("5", far, a)], [])
-    assert got == {"1": "1", "2": "1", "3": "3", "4": "4", "5": "5"}, got                       # 48시간 밖은 따로
-    assert clusters([("9", later, SAME[0][1])], [("0", t0, SAME[0][0], "c0")]) == {"9": "c0"}     # 기존 묶음에 붙는다
-    con = db()                                                                                     # DB: 묶음 id와 크기
-    issues.store(con, "gdelt", gdelt_items([(a, 1, "2026-11-24T01:00:00Z"), (c, 3, "2026-11-24T05:00:00Z")]),
-                 "2026-11-24T05:00:00Z")
-    issues.store(con, "gdelt", gdelt_items([(b, 2, "2026-11-24T05:00:00Z")]), "2026-11-24T06:00:00Z")
-    e = {x["title"]: x["analysis"] for x in issues.events(con)}
-    assert e[a]["cluster"] == e[b]["cluster"] and e[a]["cluster_size"] == e[b]["cluster_size"] == 2
-    assert e[c]["cluster"] != e[a]["cluster"] and e[c]["cluster_size"] == 1
 
 
 def test_analyse_missing():
@@ -292,23 +222,22 @@ def test_analyse_missing():
     e = {x["id"]: x for x in issues.events(con)}
     assert e["a" * 16]["category"] == "trade" and e["a" * 16]["analysis"]["categories"][0]["id"] == "geo"
     assert e["a" * 16]["analysis"]["countries"][0] == "RU"                                          # 언급 국가는 분석에 남는다
-    assert e["b" * 16]["analysis"]["korea"] == 2 and e["b" * 16]["analysis"]["cluster"] == "b" * 16
+    assert e["b" * 16]["analysis"]["korea"] == 2 and "cluster" not in e["b" * 16]["analysis"]     # 묶음 키는 없다
 
 
 def test_place_target_country():
-    """연방관보: 미국 아닌 나라가 정확히 하나일 때만 그 나라, 아니면 소재지. 중앙은행은 늘 소재지, gdelt는 where."""
+    """연방관보: 미국 아닌 나라가 정확히 하나일 때만 그 나라, 아니면 소재지. 중앙은행은 늘 소재지."""
     us, kr = ("US", 38.9072, -77.0369), ("KR",) + tuple(news.GAZETTEER["KR"][:2])
-    for countries, want in ((["US", "KR"], "KR"), (["US", "CA"], "CA"), (["CN"], "CN"), (["US", "MX", "CA"], "US"),
+    for codes, want in ((["US", "KR"], "KR"), (["US", "CA"], "CA"), (["CN"], "CN"), (["US", "MX", "CA"], "US"),
                             (["RU", "IR"], "US"), (["KR", "CN"], "US"), (["US"], "US"), ([], "US")):
-        assert issues.place("fedreg", countries)[0] == want, countries
+        assert issues.place("fedreg", codes)[0] == want, codes
     assert issues.place("fedreg", ["US"]) == us and issues.place("fedreg", ["US", "KR"]) == kr
     assert issues.place("fed", ["KR", "CN"]) == us and issues.place("bok", ["US"])[0] == "KR"
-    assert issues.place("gdelt", ["US"], ("JP", 35.0, 139.0)) == ("JP", 35.0, 139.0)
 
 
 def test_place_rules_and_fix_places():
     """중앙은행은 다른 나라를 말해도 소재지, 연방관보는 상대국이 하나면 그 나라(미국이 먼저여도, 한국만이면 KR), 없거나 둘 이상이면 미국,
-    gdelt는 항목의 위치. fix_places는 지금 규칙의 위치로 맞추고(분석 없는 연방관보·gdelt·RETIRED 행은 그대로) 두 번째는 0.
+    fix_places는 지금 규칙의 위치로 맞추고(분석 없는 연방관보·gdelt·RETIRED 행은 그대로) 두 번째는 0.
     수집 실행이 부른다."""
     con = db()
     pub = "2026-11-01T00:00:00Z"
@@ -321,8 +250,9 @@ def test_place_rules_and_fix_places():
     fr(6, "Implementing the U.S.-Korea Strategic Trade and Investment Deal")      # 한국도 상대국이 된다
     issues.store(con, "bok", [{"title": "미국 연준 통화정책 관련 통화정책방향(2026.11.26)", "url": "https://x.org/5",
                                "published": "2026-11-26T01:00:00Z", "subtype": ""}], "2026-11-26T00:00:00Z")
-    issues.store(con, "gdelt", gdelt_items([("일본 증시가 급등했다", 2, "2026-11-24T05:00:00Z")], where=("JP", 35.0, 139.0)),
-                 "2026-11-24T06:00:00Z")
+    with con:                                                                   # 받지 않는 gdelt 행: 위치를 건드리지 않는다
+        con.execute("INSERT INTO event VALUES ('%s', 'gdelt', 'markets', 'news', '2026-11-02T00:00:00Z', '일본 증시가 급등했다', "
+                    "'https://news.example/1', 'JP', 35.0, 139.0, '2026-11-24T00:00:00Z', 'auto')" % ("e" * 16))
     pos = lambda: {r[0]: r[1:] for r in con.execute("SELECT title, country, lat, lon FROM event")}
     got = pos()
     by = lambda start: next(v for k, v in got.items() if k.startswith(start))
@@ -332,7 +262,7 @@ def test_place_rules_and_fix_places():
     assert by("미국 연준") == ("KR", 37.5665, 126.978)                                       # 중앙은행: 미국을 말해도 소재지
     assert by("일본 증시")[0] == "JP"
     assert "VN" in next(x for x in issues.events(con) if x["title"].startswith("Section"))["analysis"]["countries"]
-    vn, us = by("Section 301"), (("US", 38.9072, -77.0369))
+    us = ("US", 38.9072, -77.0369)
     with con:                                                                   # 옛 규칙·지난 수정으로 어긋난 행, RETIRED 행
         con.execute("UPDATE event SET country = 'US', lat = 38.9072, lon = -77.0369 WHERE title LIKE 'Section 301%'")   # (a)
         con.execute("UPDATE event SET country = 'US', lat = 38.9072, lon = -77.0369 WHERE source = 'bok'")               # (b)

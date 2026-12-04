@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, asError, fetchEvent, fetchEventStudies, fetchEvents, postCollect, postStatus, type EventStudies, type Events, type IssueEvent, type Status } from './api'
-import { Flow, Glyph, IssueDetail, titleLang } from './IssueDetail'
+import { Glyph, IssueDetail, titleLang } from './IssueDetail'
 import {
-  STALE_DAYS, STATUSES, TONE, autoLine, chronological, clusterFlow, countBy, displayOrder, filterOf, foldClusters, isStale, kst, matches, neighbors, newIssues, pollDue,
-  apiLine, relTime, relatedCountries, since, sortEvents, sourceList, sourceName, sourceText, statusName, summarizeCollect, typeForCategory, typeOfIssue, withStatus, type UrlState,
+  STALE_DAYS, TONE, autoLine, isStale, kst, neighbors, newIssues, pollDue,
+  apiLine, relTime, relatedCountries, since, sourceList, sourceName, statusName, summarizeCollect, typeOfIssue, withStatus, type UrlState,
 } from './lib'
 import { TypeStudies } from './TypeStudies'
 
@@ -13,14 +13,6 @@ const EVENTS_POLL_MS = 60e3
 const isOff = (e: ApiError) => e.status === 404 || e.status === 0 || e.status >= 500
 // 내용이 같으면 이전 객체를 그대로 쓴다(매분 갱신에 목록이 다시 그려지지 않게)
 const same = <T,>(a: T | undefined, b: T): T => (a !== undefined && JSON.stringify(a) === JSON.stringify(b) ? a : b)
-// GDELT 이용 조건: 자료를 쓰는 곳에 GDELT Project 인용과 누리집 링크를 반드시 단다
-const GdeltCredit = () => (
-  <p className="small credit">
-    해외 언론 항목: <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener noreferrer">The GDELT Project (gdeltproject.org)<span className="sr-only"> (새 탭)</span></a>
-  </p>
-)
-const hasGdelt = (d: Events | null) => !!d?.events.some((e) => e.source === 'gdelt')
-
 /** every ms마다 fn. 탭이 숨겨져 있으면 쉬고, 다시 보이면 밀린 갱신을 바로 한 번 한다(pollDue) */
 export function usePoll(fn: () => void, every: number) {
   const ref = useRef(fn)
@@ -100,8 +92,8 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
     )
   }, EVENTS_POLL_MS)
 
-  // 지금 조건에 보일 새 이슈가 없으면 조용히 반영(상태·수집 시각 등). 있으면 '새 이슈 n건' 버튼을 누를 때까지 목록을 그대로 둔다
-  const fresh = data && latest && latest !== data ? newIssues(data.events, latest.events, filterOf(s)).length : 0
+  // 새 이슈가 없으면 조용히 반영(상태·수집 시각 등). 있으면 '새 이슈 n건' 버튼을 누를 때까지 목록을 그대로 둔다
+  const fresh = data && latest && latest !== data ? newIssues(data.events, latest.events).length : 0
   useEffect(() => {
     if (data && latest && latest !== data && !fresh) setData(latest)
   }, [data, latest, fresh])
@@ -149,7 +141,7 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
   return (
     <div className={s.issue && data && !error ? 'iss has-detail' : 'iss'}>
       <p className="note">
-        공식 출처와 뉴스({data ? sourceList(data.labels.source) : '중앙은행·정부 공보'})에서 제목과 링크만 모은다. 범주·국가·방향·중요도와 관련 기사 묶음은
+        공식 출처({data ? sourceList(data.labels.source) : '중앙은행·정부 공보'})에서 제목과 링크만 모은다. 범주·국가·방향·중요도는
         규칙(키워드)으로 자동 분류했고, 승인·기각은 아래에서 사람이 한다.
         검토는 다음 모형 실행 때 유형별 과거 반응 추정에 반영된다: 기각한 이슈의 날짜는 그 유형의 사건에서 빠진다. 승인한 이슈의 날짜는 날짜만 있으면 되는 관세·무역 유형에만 더해지고,
         크기 자료가 필요한 유형에는 더할 수 없다.
@@ -162,7 +154,6 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
           </ul>
         </details>
       )}
-      {hasGdelt(data) && <GdeltCredit />}
       {error ? (
         <section className="panel" role="status" aria-labelledby="iss-off-h">
           <h2 id="iss-off-h">{off ? '이슈 피드가 아직 연결되지 않았다' : 'API가 이슈 요청을 거절했다'}</h2>
@@ -251,40 +242,13 @@ export function CollectBar({ data, now, pollErr, onDone }: { data: Events; now: 
   )
 }
 
-/** 분절 토글(네이티브 라디오) */
-function Seg<T extends string>({ name, legend, hideLegend, value, opts, onChange }: {
-  name: string; legend: string; hideLegend?: boolean; value: T; opts: [T, ReactNode][]; onChange: (v: T) => void
-}) {
-  return (
-    <fieldset className="seg">
-      <legend className={hideLegend ? 'sr-only' : undefined}>{legend}</legend>
-      {opts.map(([k, label]) => (
-        <label key={k}>
-          <input type="radio" name={name} value={k} checked={value === k} onChange={() => onChange(k)} />
-          <span>{label}</span>
-        </label>
-      ))}
-    </fieldset>
-  )
-}
-
 export function IssuesView({ data, latest, pulled, s, update, toScenario, closeIssue, jump, onJumped, review, studies, studiesErr, onRetry, now, fresh, onFresh }: Props & {
   data: Events; latest: Events | null; pulled: Pulled | null; review: Review; studies: EventStudies | null; studiesErr: ApiError | null
   onRetry: () => void; now: number; fresh: number; onFresh: () => void
 }) {
   const L = data.labels
   const evs = data.events
-  const { cats, chipN, statusN, shown } = useMemo(() => {
-    // 범주 순서 = API labels 순서, 거기 없는 범주는 뒤에
-    const cats = [...new Set([...Object.keys(L.category), ...evs.map((e) => e.category)])]
-    // 건수: 검토 상태 = 종류·출처·한국, 범주 칩 = + 검토 상태
-    const base = evs.filter((e) => matches(e, { kind: s.kind, src: s.src, kr: s.kr }))
-    const byStatus = base.filter((e) => matches(e, { status: s.status }))
-    const shown = byStatus.filter((e) => matches(e, { cat: s.cat }))
-    return { cats, chipN: countBy(byStatus, 'category'), statusN: countBy(base, 'status'), shown }
-  }, [evs, L, s.kind, s.src, s.kr, s.status, s.cat])
-  const folds = useMemo(() => foldClusters(sortEvents(shown, s.sort)), [shown, s.sort])
-  const order = useMemo(() => displayOrder(folds), [folds]) // 이전·다음 이슈의 순서(화면에 보이는 순서)
+  const order = evs // 이전·다음 이슈의 순서 = 화면 목록 순서(API가 최신 먼저로 준다)
 
   // 새 이슈 보이기: 목록을 맨 위로, 초점은 목록 제목(버튼은 사라진다)
   const listRef = useRef<HTMLElement>(null)
@@ -297,9 +261,9 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
   }
 
   // 목록에서 상세를 열 때 스크롤 위치와 연 버튼을 기억했다가, 목록으로 돌아오면(버튼·뒤로 가기) 되돌린다
-  const pos = useRef<{ y: number; top: number; back: string[] } | null>(null)
-  const open = (id: string, back: string[]) => {
-    if (!s.issue) pos.current = { y: scrollY, top: listRef.current?.scrollTop ?? 0, back }
+  const pos = useRef<{ y: number; top: number } | null>(null)
+  const open = (id: string) => {
+    if (!s.issue) pos.current = { y: scrollY, top: listRef.current?.scrollTop ?? 0 }
     update({ issue: id }) // 상세 안에서 다른 이슈로 가는 것은 기록을 늘리지 않는다(App)
   }
   const was = useRef(s.issue)
@@ -312,7 +276,7 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
         scrollTo(0, p.y)
         if (listRef.current) listRef.current.scrollTop = p.top
       }
-      const el = [...(p?.back ?? []), `ev-open-${was.current}`, 'list-h'].map((i) => document.getElementById(i)).find(Boolean)
+      const el = [`ev-open-${was.current}`, 'list-h'].map((i) => document.getElementById(i)).find(Boolean)
       el?.focus({ preventScroll: !!p })
     }
     was.current = s.issue
@@ -336,103 +300,51 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
   }
 
   const total = evs.length
-  const cl = (c: string) => L.category[c] ?? c
-  const typeOf = (c: string) => (studies ? typeForCategory(studies.types, c) : null)
-  const withType = (c: string) => { const t = typeOf(c); return t ? { type: t } : {} }
-  const hasStudy = (e: IssueEvent) => { const t = typeOfIssue(e, studies?.types); return !!t && !!studies?.types[t]?.available }
-  const filtered = s.cat.length > 0 || s.kind !== 'all' || s.src !== 'all' || s.kr || s.status !== 'all'
 
   return (
-    <>
-      <section className="panel iss-filters" aria-label="이슈 필터">
-        <div role="group" aria-labelledby="cat-l" className="cat-group">
-          <span id="cat-l" className="dim small">범주 <span className="sr-only">(여러 개 선택, 선택하지 않으면 전체)</span></span>
-          {cats.map((c) => {
-            const on = s.cat.includes(c)
-            return (
-              <button
-                key={c}
-                type="button"
-                className="cat-chip"
-                aria-pressed={on}
-                onClick={() => update({ cat: cats.filter((x) => (x === c ? !on : s.cat.includes(x))), ...(on ? {} : withType(c)) })}
-              >
-                <Glyph cat={c} /> {cl(c)} <span className="n">{chipN[c] ?? 0}<span className="sr-only">건</span></span>
-              </button>
-            )
-          })}
+    <div className="iss-layout">
+      {s.issue && (
+        <IssueDetail
+          id={s.issue} e={cur} miss={got?.err ?? null} L={cur && !evs.includes(cur) && got?.labels ? got.labels : L} now={now}
+          nav={cur ? neighbors(order, cur.id) : null} type={cur ? typeOfIssue(cur, studies?.types) : null} studies={studies} studiesErr={studiesErr}
+          review={review} autoFocus={moved.current} onBack={closeIssue} onOpen={(id) => update({ issue: id })} onAll={toTypes} onRetry={onRetry} toScenario={toScenario}
+        />
+      )}
+      {/* 상세가 열린 동안은 숨기기만 한다(목록 DOM이 남아 있어 초점·스크롤을 돌려줄 수 있다) */}
+      <section ref={listRef} hidden={!!s.issue} className="panel iss-list" aria-labelledby="list-h" tabIndex={0}>
+        <div className="fresh-wrap" aria-live="polite">
+          {fresh > 0 && (
+            <button type="button" className="btn fresh" onClick={showFresh}>새 이슈 {fresh}건<span className="sr-only"> — 목록 맨 위에 보이기</span></button>
+          )}
         </div>
-        <div className="filter-row">
-          <Seg name="src" legend="출처" value={s.src} onChange={(src) => update({ src })} opts={[['all', '전체'], ['official', '공식 발표'], ['news', '뉴스']]} />
-          <Seg name="kind" legend="종류" hideLegend value={s.kind} onChange={(kind) => update({ kind })} opts={[['all', '전체'], ['decision', '정책 결정만']]} />
-          <button type="button" className="cat-chip" aria-pressed={s.kr} onClick={() => update({ kr: !s.kr })}>한국 관련만</button>
-          <Seg name="sort" legend="정렬" value={s.sort} onChange={(sort) => update({ sort })} opts={[['new', '최신'], ['imp', '규칙 기반 중요도']]} />
-          <Seg
-            name="status" legend="검토" value={s.status} onChange={(status) => update({ status })}
-            opts={(['all', ...STATUSES] as const).map((k): [Status | 'all', ReactNode] => [k, <>
-              {k === 'all' ? '전체' : statusName(L.status, k)} <span className="dim">{k === 'all' ? Object.values(statusN).reduce((a, b) => a + b, 0) : statusN[k] ?? 0}</span>
-            </>])}
-          />
+        <div className="panel-head">
+          <h2 id="list-h" ref={headRef} tabIndex={-1}>공식 발표 <span className="dim small">최신 순 · 시각은 한국시간(KST)</span></h2>
         </div>
+        <p className="dim small" role="status">
+          불러온 발표 {total}건
+          {total >= LIMIT ? ` · 최근 ${LIMIT}건까지만 불러온다` : ''}
+        </p>
+        <p className="dim small">승인·기각은 제목을 눌러 연 상세에서 한다. 바로 저장되고, 유형별 추정에는 모형을 다시 만들 때(<code>python -m kedt.model</code>) 반영된다.</p>
+        {total === 0 ? (
+          <p className="dim">아직 수집된 이슈가 없다.</p>
+        ) : (
+          <ol className="evs">
+            {evs.map((e) => (
+              <Item key={e.id} e={e} L={L} now={now} onOpen={() => open(e.id)} />
+            ))}
+          </ol>
+        )}
       </section>
 
-      <div className="iss-layout">
-        {s.issue && (
-          <IssueDetail
-            id={s.issue} e={cur} miss={got?.err ?? null} L={cur && !evs.includes(cur) && got?.labels ? got.labels : L} now={now}
-            flow={cur ? clusterFlow(evs, cur) : []} nav={cur ? neighbors(order, cur.id) : null} type={cur ? typeOfIssue(cur, studies?.types) : null} studies={studies} studiesErr={studiesErr}
-            review={review} autoFocus={moved.current} onBack={closeIssue} onOpen={(id) => update({ issue: id })} onAll={toTypes} onRetry={onRetry} toScenario={toScenario}
-          />
-        )}
-        {/* 상세가 열린 동안은 숨기기만 한다(관련 기사 펼침·DOM이 남아 초점을 돌려줄 수 있다) */}
-        <section ref={listRef} hidden={!!s.issue} className="panel iss-list" aria-labelledby="list-h" tabIndex={0}>
-          <div className="fresh-wrap" aria-live="polite">
-            {fresh > 0 && (
-              <button type="button" className="btn fresh" onClick={showFresh}>새 이슈 {fresh}건<span className="sr-only"> — 목록 맨 위에 보이기</span></button>
-            )}
-          </div>
-          <div className="panel-head">
-            <h2 id="list-h" ref={headRef} tabIndex={-1}>타임라인 <span className="dim small">{s.sort === 'imp' ? '규칙 기반 중요도 순' : '최신 순'} · 시각은 한국시간(KST)</span></h2>
-          </div>
-          <p className="dim small" role="status">
-            불러온 이슈 {total}건 중 {shown.length}건 표시{folds.length < shown.length ? `(관련 기사 묶음 ${folds.length}줄)` : ''}
-            {total >= LIMIT ? ` · 최근 ${LIMIT}건까지만 불러온다` : ''}
-          </p>
-          {hasGdelt(data) && <GdeltCredit />}
-          <p className="dim small">승인·기각은 제목을 눌러 연 상세에서 한다. 바로 저장되고, 유형별 추정에는 모형을 다시 만들 때(<code>python -m kedt.model</code>) 반영된다.</p>
-          {total === 0 ? (
-            <p className="dim">아직 수집된 이슈가 없다.</p>
-          ) : shown.length === 0 ? (
-            <p className="dim">
-              조건에 맞는 이슈가 없다.{' '}
-              {filtered && <button type="button" className="link" onClick={() => update({ cat: [], kind: 'all', src: 'all', kr: false, status: 'all' })}>모든 필터 해제</button>}
-            </p>
-          ) : (
-            <ol className="evs">
-              {folds.map(({ key, head, rest }) => (
-                <Item key={key} e={head} L={L} now={now} study={hasStudy(head)} onOpen={() => open(head.id, [`ev-open-${head.id}`])}>
-                  {rest.length > 0 && (
-                    <details className="related">
-                      <summary>관련 기사 {rest.length}건 · 시간순 전개</summary>
-                      <Flow items={chronological([head, ...rest])} L={L} onOpen={(id) => open(id, [`fl-open-${id}`])} idPrefix="fl-open-" />
-                    </details>
-                  )}
-                </Item>
-              ))}
-            </ol>
-          )}
-        </section>
-
-        <div className="iss-types">
-          <TypeStudies data={studies} error={studiesErr} type={s.type} onType={(type) => update({ type })} />
-        </div>
+      <div className="iss-types">
+        <TypeStudies data={studies} error={studiesErr} type={s.type} onType={(type) => update({ type })} />
       </div>
-    </>
+    </div>
   )
 }
 
-function Item({ e, L, now, study, onOpen, children }: {
-  e: IssueEvent; L: Events['labels']; now: number; study: boolean; onOpen: () => void; children?: ReactNode
+function Item({ e, L, now, onOpen }: {
+  e: IssueEvent; L: Events['labels']; now: number; onOpen: () => void
 }) {
   const a = e.analysis
   const k = kst(e.published)
@@ -441,21 +353,18 @@ function Item({ e, L, now, study, onOpen, children }: {
     <li className={`ev st-${e.status}`}>
       <div className="ev-meta">
         <time dateTime={e.published} title={k ? `${k.date} ${k.time} KST` : undefined}>{relTime(e.published, now)}</time>
-        <span>{sourceText(sourceName(L.source, e.source), a?.publisher)}</span>
+        <span>{sourceName(L.source, e.source)}</span>
         <span className="ev-cat"><Glyph cat={e.category} />{L.category[e.category] ?? e.category}</span>
         {cs.length > 0 && <span>관련 국가: {cs.join(', ')}</span>}
-        {e.kind !== 'news' && <span className="badge">공식 발표</span>}
         {e.kind === 'decision' && <span className="badge">정책 결정</span>}
         {a?.direction_label && <span className="tag">{a.direction_label}</span>}
         {a?.tone && <span className="tag">{TONE[a.tone] ?? a.tone}</span>}
         {a?.korea === 2 && <span className="tag">한국 관련</span>}
-        {study && <span className="tag">과거 반응 있음</span>}
         <span className="status">{statusName(L.status, e.status)}</span>
       </div>
       <button id={`ev-open-${e.id}`} type="button" className="ev-title" onClick={onOpen}>
         <span lang={titleLang(e.title)}>{e.title}</span>
       </button>
-      {children}
     </li>
   )
 }

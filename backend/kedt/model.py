@@ -242,6 +242,7 @@ def build(con, when=None, spec=SPEC):
         pmean_pre, pband_pre, ident_pre = identify(res_pre, pre, z[:len(pre)], spec, kd[kp])
     daily = events.load(con, when)
     adjusted, reviewed = events.apply(daily, events.review(con))  # 이슈 검토(승인·기각)를 사건 목록에 반영
+    kappa_d = events.latest(daily)  # 일별 사건 연구의 환산 배수(JK 발표별 회귀). 월간 식별의 kd[kp]와 다르다
     return {
         "version": version(spec, df, (z, zc), (kp, kd[kp]), daily,
                            {"sources": {t[1]: events.source(t[1]) for t in events.TYPES.values()}, "review": reviewed}),
@@ -278,8 +279,8 @@ def build(con, when=None, spec=SPEC):
             "identification": dict(ident_c, normalization=norm),
             "irf": by_var(spec, mean=pmean_c, **pband_c),
         },
-        "event_study": events.block(adjusted, spec, kd[kp]),  # 일별 사건 연구(같은 제외 구간·kappa, 경고도 따로)
-        "event_studies": events.studies(adjusted, spec, kd[kp], reviewed),  # 유형별(us_mp = event_study와 같은 숫자)
+        "event_study": events.block(adjusted, spec, kappa_d),  # 일별 사건 연구(같은 제외 구간, 일별 kappa, 경고도 따로)
+        "event_studies": events.studies(adjusted, spec, kappa_d, reviewed),  # 유형별(us_mp = event_study와 같은 숫자)
         "validation": evaluate(load(con, spec["variables"], when), spec),  # 기준 전망의 표본 외 평가(경고도 따로)
     }
 
@@ -366,6 +367,8 @@ def main():
             i["sample"]["start"], i["sample"]["end"], i["n"], i["n_nonzero"], fs["r2"], fs["F"], fs["F_robust"]))
     nm = art["identification"]["normalization"]
     print("정규화    kappa %.6f (%s, 마지막 발표 달 %s): %s" % (nm["kappa"], art["spec"]["kappa"], nm["period"], nm["method"]))
+    from kedt.events import KAPPA
+    print("일별 kappa %.6f (%s): 일별 사건 연구의 환산 배수" % (art["event_study"]["normalization"]["kappa"], KAPPA))
     s, size = art["spec"]["shock"], art["spec"]["shock_size"]
     print("%-9s h=0 반응 / %.2f = %.3f (주), %.3f (pre2020), %.3f (with_crisis)" % (
         s, size, art["irf"][s]["mean"][0] / size, pre["irf"][s]["mean"][0] / size, crisis["irf"][s]["mean"][0] / size))

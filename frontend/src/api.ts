@@ -82,6 +82,13 @@ export interface EventStudyMeta {
 
 /** 유형별 사건 연구(/api/event-studies). 결과는 충격 1단위당 평균 반응 */
 export interface TypeBand { mean: number[]; se: number[]; lo68: number[]; hi68: number[]; lo90: number[]; hi90: number[]; n: number[]; r2: number[] }
+/** 서프라이즈 계열만 바꿔 다시 추정한 비교 결과(us_mp만, 옛 아티팩트에는 없음) */
+export interface TypeVariant {
+  id: string; label: string; note: string
+  sample: { start: string; end: string }
+  n_events: number
+  main: Record<string, TypeBand>
+}
 export interface TypeStudy {
   available: boolean
   label: string
@@ -97,6 +104,7 @@ export interface TypeStudy {
   review?: { excluded?: string[]; added?: string[]; unmatched?: string[] } // 검토가 사건 목록에 반영된 날짜
   main?: Record<string, TypeBand>
   all?: Record<string, TypeBand>
+  variants?: TypeVariant[]
   limits?: string[]
 }
 export interface EventStudies {
@@ -151,20 +159,15 @@ export interface Analysis {
   tone: 'hawkish' | 'dovish' | null
   korea: 0 | 1 | 2
   importance: number // 0~100
-  cluster: string
-  cluster_size: number
   matched: string[]
-  publisher?: string | null // GDELT: 기사를 낸 언론사 도메인
-  gdelt_tone?: number | null
-  gdelt_themes?: string[]
 }
 
-/** 이슈 한 건: 공식 출처·뉴스의 제목과 링크만(본문 없음). 분류는 규칙 기반, status = 'auto'(검토 전) */
+/** 이슈 한 건: 공식 출처의 제목과 링크만(본문 없음). 분류는 규칙 기반, status = 'auto'(검토 전) */
 export interface IssueEvent {
   id: string
   source: string
   category: string
-  kind: 'decision' | 'other' | 'news'
+  kind: 'decision' | 'other'
   published: string // ISO, UTC
   title: string
   url: string
@@ -220,7 +223,7 @@ export const fetchValidation = (version: string) => get<Validation>('validation'
 export const fetchSeries = (id: string, start: string, version: string | null) => get<Series>(`series/${id}`, { start, version })
 export const fetchSimulation = (shock_bp: number, version: string, signal: AbortSignal) =>
   get<Simulation>('simulate', { shock_bp, version }, signal)
-// 필터는 화면에서 건다(범주 칩·상태의 건수를 한 번에 세려고 전부 받는다)
+// 최근 limit건을 한 번에 받는다(화면은 목록 그대로 보인다)
 export const fetchEvents = (limit: number, signal?: AbortSignal) => get<Events>('events', { limit }, signal)
 /** 이슈 한 건. 404 = 모르는 id(한국어 detail) 또는 경로가 아직 없는 예전 API(detail 'Not Found') */
 export const fetchEvent = (id: string, signal?: AbortSignal) =>

@@ -1,5 +1,5 @@
 // 순수 함수: 단위 변환, 숫자 형식, URL 상태, 구간 판정, 기준모형 비율, 이슈 묶기
-import type { Auto, Bench, CollectResult, IssueEvent, Outcome, Status, TargetScore, TypeStudy } from './api'
+import type { Auto, Bench, CollectResult, IssueEvent, Outcome, Status, TargetScore, TypeBand, TypeStudy } from './api'
 
 export const MINUS = '−'
 export const UVICORN = 'cd backend && .venv/bin/uvicorn kedt.api:app --port 8000'
@@ -7,10 +7,6 @@ export const UVICORN = 'cd backend && .venv/bin/uvicorn kedt.api:app --port 8000
 // 화면 상태 중 URL에 담는 것
 export type View = 'change' | 'level'
 export type Tab = 'scenario' | 'validation' | 'issues' | 'calendar'
-export type Kind = 'all' | 'decision'
-export type Src = 'all' | 'official' | 'news' // 공식 발표 = kind가 news가 아닌 것
-export type Sort = 'new' | 'imp'
-export const STATUSES = ['auto', 'approved', 'rejected'] as const
 export const COMPARISONS = ['recursive', 'with_crisis', 'pre2020'] as const
 export type Cmp = (typeof COMPARISONS)[number]
 export const CMP_LABEL: Record<Cmp, string> = { recursive: '재귀 식별', with_crisis: '위기 구간 포함', pre2020: '2019년까지 표본' }
@@ -32,12 +28,6 @@ export interface UrlState {
   view: View
   tab: Tab
   cmp: Cmp[]
-  cat: string[] // 이슈 범주 필터(비면 전체)
-  kind: Kind // 기본 = 전체
-  src: Src // 기본 = 전체
-  kr: boolean // 한국 관련(korea ≥ 1)만
-  sort: Sort // 기본 = 최신
-  status: Status | 'all' // 검토 상태 필터
   type: string | null // 이슈 탭 '유형별 과거 반응'에서 고른 유형
   cal: string | null // 일정 탭에서 고른 일정 id
   issue: string | null // 이슈 탭 상세로 연 이슈 id(유형과 별개)
@@ -62,19 +52,12 @@ export function parseState(search: string): UrlState {
   const v = q.get('v')
   const cmp = (q.get('cmp') ?? '').split(',')
   const tab = q.get('tab')
-  const src = q.get('src')
   return {
     shock: raw === null || raw.trim() === '' ? DEFAULT_SHOCK : snapShock(Number(raw)),
     v: v?.trim() || null, // 형식 검사는 API가 한다(틀리면 422를 화면에 보여 준다)
     view: q.get('view') === 'level' ? 'level' : 'change',
     tab: tab === 'validation' || tab === 'issues' || tab === 'calendar' ? tab : 'scenario',
     cmp: COMPARISONS.filter((c) => cmp.includes(c)),
-    cat: ids(q.get('cat')),
-    kind: q.get('kind') === 'decision' ? 'decision' : 'all',
-    src: src === 'official' || src === 'news' ? src : 'all',
-    kr: q.get('kr') === '1',
-    sort: q.get('sort') === 'imp' ? 'imp' : 'new',
-    status: STATUSES.find((x) => x === q.get('status')) ?? 'all',
     type: ID.test(q.get('type') ?? '') ? q.get('type') : null,
     issue: ID.test(q.get('issue') ?? '') ? q.get('issue') : null,
     cal: ID.test(q.get('cal') ?? '') ? q.get('cal') : null,
@@ -82,9 +65,8 @@ export function parseState(search: string): UrlState {
   }
 }
 
-// 범주·출처 id는 API가 정한다. URL에는 이 모양만 받는다(인코딩 없이 그대로 쓸 수 있는 글자)
+// 유형·이슈 id는 API가 정한다. URL에는 이 모양만 받는다(인코딩 없이 그대로 쓸 수 있는 글자)
 const ID = /^[\w-]{1,40}$/
-const ids = (x: string | null | undefined) => [...new Set((x ?? '').split(','))].filter((c) => ID.test(c))
 
 /** 직접 이어 붙인다(쉼표가 %2C로 바뀌지 않게). 자유 입력은 v뿐이라 v만 인코딩 */
 export function serializeState(s: UrlState): string {
@@ -92,12 +74,6 @@ export function serializeState(s: UrlState): string {
   if (s.v) parts.push(`v=${encodeURIComponent(s.v)}`)
   parts.push(`view=${s.view}`, `tab=${s.tab}`)
   if (s.cmp.length) parts.push(`cmp=${s.cmp.join(',')}`)
-  if (s.cat.length) parts.push(`cat=${s.cat.join(',')}`)
-  if (s.kind === 'decision') parts.push('kind=decision')
-  if (s.src !== 'all') parts.push(`src=${s.src}`)
-  if (s.kr) parts.push('kr=1')
-  if (s.sort === 'imp') parts.push('sort=imp')
-  if (s.status !== 'all') parts.push(`status=${s.status}`)
   if (s.type) parts.push(`type=${s.type}`)
   if (s.issue) parts.push(`issue=${s.issue}`)
   if (s.cal && s.tab === 'calendar') parts.push(`cal=${s.cal}`)
@@ -210,46 +186,10 @@ export function relTime(iso: string, now: number): string {
   return a.days < 1 ? a.text : `${k.date} ${k.time}`
 }
 
-/** 한국 관련도 0~2. 분석이 없는 예전 이슈는 한국 출처면 2로 본다 */
-export const korea = (e: IssueEvent) => e.analysis?.korea ?? (e.country === 'KR' ? 2 : 0)
-
-export interface Filter { kind?: Kind; src?: Src; kr?: boolean; status?: Status | 'all'; cat?: string[] }
-export const filterOf = (s: UrlState): Filter => ({ kind: s.kind, src: s.src, kr: s.kr, status: s.status, cat: s.cat })
-
-/** 필터: 준 조건만 본다(검토 건수 = 종류·출처·한국, 범주 칩 = + 검토, 목록 = 전부) */
-export function matches(e: IssueEvent, f: Filter): boolean {
-  return (f.kind !== 'decision' || e.kind === 'decision') &&
-    (!f.src || f.src === 'all' || (e.kind === 'news') === (f.src === 'news')) &&
-    (!f.kr || korea(e) >= 1) &&
-    (!f.status || f.status === 'all' || e.status === f.status) &&
-    (!f.cat?.length || f.cat.includes(e.category))
-}
-
-const ts = (e: { published: string }) => Date.parse(e.published) || 0
-/** 최신 = 게재 시각 내림차순, 중요도 = importance 내림차순(같으면 최신). 시각을 읽지 못한 건은 맨 뒤 */
-export function sortEvents(evs: IssueEvent[], by: Sort): IssueEvent[] {
-  const imp = (e: IssueEvent) => e.analysis?.importance ?? 0
-  return [...evs].sort((a, b) => (by === 'imp' ? imp(b) - imp(a) : 0) || ts(b) - ts(a))
-}
-
-export interface Fold { key: string; head: IssueEvent; rest: IssueEvent[] }
-/** 같은 cluster를 한 줄로: 자리 = 정렬에서 처음 나온 자리, 대표 = 가장 최신, 나머지는 최신 순. cluster가 없으면 혼자 */
-export function foldClusters(evs: IssueEvent[]): Fold[] {
-  const by = new Map<string, IssueEvent[]>()
-  for (const e of evs) {
-    const k = e.analysis?.cluster ? `c:${e.analysis.cluster}` : `e:${e.id}`
-    by.set(k, [...(by.get(k) ?? []), e])
-  }
-  return [...by].map(([key, g]) => {
-    const [head, ...rest] = [...g].sort((a, b) => ts(b) - ts(a))
-    return { key, head, rest }
-  })
-}
-
-/** 지금 보이는 목록에 없고 지금 조건에 맞는 새 이슈 */
-export function newIssues(cur: IssueEvent[], next: IssueEvent[], f: Filter): IssueEvent[] {
+/** 지금 보이는 목록에 없는 새 이슈 */
+export function newIssues(cur: IssueEvent[], next: IssueEvent[]): IssueEvent[] {
   const have = new Set(cur.map((e) => e.id))
-  return next.filter((e) => !have.has(e.id) && matches(e, f))
+  return next.filter((e) => !have.has(e.id))
 }
 
 /** 주기 갱신: 탭이 보일 때만, 마지막 갱신에서 every ms 지났으면 */
@@ -280,13 +220,7 @@ export function countryName(code: string): string {
   }
 }
 
-export function countBy(evs: IssueEvent[], key: 'category' | 'source' | 'status'): Record<string, number> {
-  const m: Record<string, number> = {}
-  for (const e of evs) m[e[key]] = (m[e[key]] ?? 0) + 1
-  return m
-}
-
-// 범주 표식 모양(색과 함께 쓰는 두 번째 구분). 0~100 상자의 SVG 경로를 범주 칩·타임라인 카드·상세가 쓴다.
+// 범주 표식 모양(색과 함께 쓰는 두 번째 구분). 0~100 상자의 SVG 경로를 목록 카드·상세가 쓴다.
 const CIRCLE = 'M50 0C77.6 0 100 22.4 100 50C100 77.6 77.6 100 50 100C22.4 100 0 77.6 0 50C0 22.4 22.4 0 50 0Z'
 export const SHAPES: Record<string, { d: string }> = {
   us_mp: { d: CIRCLE }, // 원
@@ -313,10 +247,6 @@ export const tileStart = (period: string) =>
 export const tileSeries = (ser: Record<string, { last_period: string | null }> | undefined, d: string, m: string | null) =>
   ser?.[d]?.last_period ? d : m && ser?.[m]?.last_period ? m : null
 
-/** 목록에 보이는 순서(이전·다음 이슈의 순서): 묶음은 펼친 전개 순서(오래된 것부터), 혼자인 것은 타임라인 순서 */
-export const displayOrder = (folds: { head: IssueEvent; rest: IssueEvent[] }[]) =>
-  folds.flatMap((f) => (f.rest.length ? chronological([f.head, ...f.rest]) : [f.head]))
-
 /** 그래프 낭독용 요약: 처음·마지막 관측과 최저·최고 */
 export function seriesSummary(label: string, obs: { period: string; value: number }[], unit: string): string {
   if (!obs.length) return `${label}: 표시할 관측이 없다.`
@@ -325,7 +255,7 @@ export function seriesSummary(label: string, obs: { period: string; value: numbe
   return `${label} 최근 관측 ${obs.length}개: ${obs[0].period} ${f(obs[0].value)}에서 ${obs[obs.length - 1].period} ${f(obs[obs.length - 1].value)}까지, 최저 ${f(Math.min(...vs))}, 최고 ${f(Math.max(...vs))}.`
 }
 
-/** 목록 순서(묶음을 편 순서)에서 이 이슈의 이전·다음. 목록에 없으면 null */
+/** 목록 순서에서 이 이슈의 이전·다음. 목록에 없으면 null */
 export function neighbors<T extends { id: string }>(order: T[], id: string): { prev: T | null; next: T | null } | null {
   const i = order.findIndex((e) => e.id === id)
   return i < 0 ? null : { prev: order[i - 1] ?? null, next: order[i + 1] ?? null }
@@ -349,17 +279,18 @@ export function relatedCountries(e: IssueEvent): string[] {
   return cs.map(countryName)
 }
 
-/** 같은 묶음(cluster)의 이슈를 오래된 것부터. 자기 포함. 묶음이 없거나 혼자면 빈 배열 */
-export function clusterFlow(evs: IssueEvent[], e: IssueEvent): IssueEvent[] {
-  const c = e.analysis?.cluster
-  const g = c ? evs.filter((x) => x.analysis?.cluster === c) : []
-  return g.length > 1 ? chronological(g) : []
-}
-/** 오래된 것부터 */
-export const chronological = (evs: IssueEvent[]) => [...evs].sort((a, b) => ts(a) - ts(b))
-
 /** API 오류 한 줄: 'HTTP 404 · 사유', 연결이 안 되면 '연결 실패 · 사유' */
 export const apiLine = (e: { status: number; detail: string }) => `${e.status ? `HTTP ${e.status}` : '연결 실패'} · ${e.detail}`
+
+/** 한 칸 안에서 자릿수를 맞춘다. 가장 큰 값이 0.1보다 작으면 둘째 자리 반올림에 0으로 보이므로 넷째 자리까지 */
+const bandDigits = (b: TypeBand, i: number) => (Math.max(Math.abs(b.mean[i]), Math.abs(b.lo90[i]), Math.abs(b.hi90[i])) < 0.1 ? 4 : 2)
+
+/** 계열 비교표의 한 칸: '+1.41% (0.28)'. 90% 구간이 0을 포함하지 않으면 star. 값이 없으면 null */
+export function variantCell(b: TypeBand | undefined, i: number, unit: string): { text: string; star: boolean } | null {
+  if (!b || b.mean[i] === undefined) return null
+  const d = bandDigits(b, i)
+  return { text: `${fmtSigned(b.mean[i], d)}${responseUnit(unit)} (${b.se[i].toFixed(d)})`, star: excludesZero(b.lo90[i], b.hi90[i]) }
+}
 
 /** 같은 유형의 과거 반응 한 줄씩: 주 결과의 첫 시차, 90% 구간. 구간이 0을 포함하면 weak(값은 그대로). 결과에 없는 지표는 value가 null */
 export function reaction(t: TypeStudy, outcomes: Record<string, Outcome>) {
@@ -368,7 +299,7 @@ export function reaction(t: TypeStudy, outcomes: Record<string, Outcome>) {
     const u = responseUnit(outcomes[id].unit)
     if (!b || b.mean[0] === undefined) return { id, label: outcomes[id].label, value: null, band: null, weak: false }
     // 한 줄 안에서 자릿수를 맞춘다. 가장 큰 값이 0.1보다 작으면 둘째 자리 반올림에 0으로 보이므로 넷째 자리까지
-    const d = Math.max(Math.abs(b.mean[0]), Math.abs(b.lo90[0]), Math.abs(b.hi90[0])) < 0.1 ? 4 : 2
+    const d = bandDigits(b, 0)
     return {
       id, label: outcomes[id].label, value: fmtSigned(b.mean[0], d) + u, band: `[${fmtSigned(b.lo90[0], d)}, ${fmtSigned(b.hi90[0], d)}]`,
       weak: !excludesZero(b.lo90[0], b.hi90[0]),
@@ -443,13 +374,5 @@ export function reviewSummary(r: { excluded?: string[]; added?: string[]; unmatc
   return e + a + u ? `검토 반영: 제외 ${e}건, 추가 ${a}건, 크기 자료가 없어 반영하지 못한 승인 ${u}건` : null
 }
 
-/** API가 더는 이름을 주지 않는(수집을 멈춘) 출처의 이름 */
-const RETIRED_SOURCES: Record<string, string> = { yna: '연합뉴스 (수집 중단)' }
-/** 출처 id → 이름: API labels.source, 없으면 수집 중단 출처 이름, 그것도 없으면 id */
-export const sourceName = (labels: Record<string, string> | null | undefined, id: string) => labels?.[id] ?? RETIRED_SOURCES[id] ?? id
-
-/** 피드의 출처 표시: GDELT처럼 언론사(publisher)가 있으면 'GDELT · koreaherald.com'(출처 이름의 괄호 설명과 www.는 뺀다) */
-export function sourceText(label: string, publisher?: string | null): string {
-  const p = publisher?.trim().replace(/^www\./i, '')
-  return p ? `${label.replace(/\s*\(.*\)$/, '')} · ${p}` : label
-}
+/** 출처 id → 이름: API labels.source, 없으면 id */
+export const sourceName = (labels: Record<string, string> | null | undefined, id: string) => labels?.[id] ?? id

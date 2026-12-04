@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ApiError, EventStudies, TypeBand } from './api'
 import { DailyGrid, DailyTable, type Daily } from './EventStudy'
-import { countExcl, reviewSummary, safeUrl } from './lib'
+import { countExcl, reviewSummary, safeUrl, sampleText, variantCell } from './lib'
 
 const METHOD: Record<string, string> = {
   size: '크기 회귀: 사건마다 충격의 크기에 시장 변화를 회귀했다. 표의 값은 충격 1단위당 평균 반응이다.',
@@ -100,6 +100,49 @@ export function TypeStudies({ data, error, type, onType }: {
             hs={data.horizons}
             caption={<>{t.label}, 충격 1단위당 평균 반응: 점추정과 [68% 구간]. <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 칸 ({countExcl(Object.values(bands))}칸 / {outs.length * data.horizons.length}칸).</>}
           />
+          {!!t.variants?.length && (
+            <>
+              <h3>계열을 바꿔 본 결과</h3>
+              <p className="small dim">같은 방법, 같은 제외 구간으로 서프라이즈 계열만 바꿔 다시 추정한 {data.horizons[0]}영업일 반응이다. 위 표본 선택과 상관없이 늘 주 결과 표본 기준이다.</p>
+              <div className="scroll" tabIndex={0} role="region" aria-labelledby="variants-tbl">
+                <table>
+                  <caption id="variants-tbl">계열별 {data.horizons[0]}영업일 반응(주 결과 표본 기준). 점추정 (표준오차). <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 칸.</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">계열</th>
+                      <th scope="col">표본</th>
+                      {Object.keys(data.outcomes).map((o) => <th scope="col" key={o} className="num">{data.outcomes[o].label}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      { id: 'main', label: '주 결과', note: '', sample: sampleText(t), main: t.main },
+                      ...t.variants.map((v) => ({
+                        id: v.id, label: v.label, note: v.note, main: v.main,
+                        sample: sampleText({ ...t, sample: v.sample, n_events: { main: v.n_events, all: v.n_events } }),
+                      })),
+                    ].map((r) => (
+                      <tr key={r.id}>
+                        <th scope="row" className="wrap">{r.label}</th>
+                        <td className="nowrap">{r.sample}</td>
+                        {Object.keys(data.outcomes).map((o) => {
+                          const c = variantCell(r.main?.[o], 0, data.outcomes[o].unit)
+                          return (
+                            <td key={o} className="num">
+                              {c ? <>{c.text}{c.star && <><span className="mark" aria-hidden="true">*</span><span className="sr-only">(90% 구간이 0을 포함하지 않음)</span></>}</> : '—'}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <ul className="assumptions small">
+                {t.variants.filter((v) => v.note).map((v) => <li key={v.id}><strong>{v.label}</strong>: {v.note}</li>)}
+              </ul>
+            </>
+          )}
           {!!t.limits?.length && (
             <>
               <h3>한계</h3>

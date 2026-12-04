@@ -1,6 +1,6 @@
 """HTTP API: 저장된 아티팩트와 DB를 읽는다. 쓰기는 셋뿐이다: POST /api/events/{id}/status(검토 결과),
 POST /api/events/collect(이슈 수집 1회, kedt.issues와 같은 일), 앱이 떠 있는 동안의 자동 수집(kedt.refresh:
-KEDT_REFRESH_MIN분마다 이슈·뉴스, KEDT_MARKET_REFRESH_MIN분마다 일별 시리즈. 0이면 끔).
+KEDT_REFRESH_MIN분마다 공식 출처 이슈, KEDT_MARKET_REFRESH_MIN분마다 일별 시리즈. 0이면 끔).
 
 실행: cd backend && .venv/bin/uvicorn kedt.api:app --port 8000   (127.0.0.1에만 열린다)
 CORS 헤더를 보내지 않는다: 다른 웹 페이지의 스크립트는 응답을 읽지 못하고, application/json 본문의 POST는
@@ -149,7 +149,7 @@ def events(kind: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.EVE
            since: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
            limit: int = Query(300, ge=1, le=1000),
            status: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.STATUSES))):
-    """수집한 이슈·뉴스(kedt.issues) 최신순, since(그날 00:00 UTC) 이후 게재분만. 모델 version과 무관.
+    """수집한 공식 발표 이슈(kedt.issues) 최신순, since(그날 00:00 UTC) 이후 게재분만. 모델 version과 무관.
     이슈마다 analysis: 규칙 기반 분석(kedt.news) 또는 null(분석 전),
     type: category에 맞는 사건 연구 유형 id 또는 null. event 테이블이 아직 없으면(수집 전) 빈 목록.
     collected: 출처별 마지막 성공 수집 시각(kedt.issues.collected)과 auto(자동 수집 상태, kedt.refresh). 필터와 무관."""

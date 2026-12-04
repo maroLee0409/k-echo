@@ -1,20 +1,17 @@
-"""이슈 제목(+ 뉴스 RSS 설명) → 규칙 기반 분석. 같은 입력이면 같은 결과. 사전은 이 파일 맨 위 한 곳에 둔다.
+"""공식 발표 제목(+ RSS 설명) → 규칙 기반 분석. 같은 입력이면 같은 결과. 사전은 이 파일 맨 위 한 곳에 둔다.
 
 analyze(title, desc, prior, kind) → {categories, countries, direction, direction_label, tone, korea, importance, matched}
   categories: 사전 점수(제목에서 맞은 용어 2점, 설명에서만 맞은 용어 1점, 용어마다 한 번) 높은 순. 공식 출처는 출처의
               category에 PRIOR점을 더한다. 아무것도 안 맞으면 [general 0].
-  countries:  GAZETTEER에 맞은 나라(제목 2점·설명 1점 × 맞은 횟수) 많은 순. 뉴스(GDELT)의 지도 위치는 position(countries).
+  countries:  GAZETTEER에 맞은 나라(제목 2점·설명 1점 × 맞은 횟수) 많은 순.
   direction:  제목이 말하는 방향만(크기는 만들지 않는다). category에 따라 FAMILIES의 사전을 차례로 보고, 먼저 맞은 사전에서
               제목의 가장 뒤에 나온 낱말(한국어 제목은 서술어가 뒤에 온다). 방향의 대상은 그 낱말이 가리키는 양이다:
               금리(인상 up), 관세(부과·인상 up, 유예·철회 down), 산유량(감산 down, 증산 up), 가격(급등 up, 급락 down).
   tone:       중앙은행 category에서 제목의 매파·비둘기파 낱말 수가 많은 쪽, 같으면 None.
   korea:      KOREA_DIRECT가 제목에 있으면 2, 설명에만 있거나 KOREA_SECTOR가 어디든 있으면 1, 아니면 0. kr_mp는 2.
-  importance: 0~100 = category 점수(최대 40) + 15 × korea + 방향·어조 10 + 출처(결정 20, 공식 기타 10, 뉴스 5).
-              NOISE(표·게시판·인사 등)는 최대 10.
-같은 이야기 묶음: clusters(새 항목, 기존 항목) — 48시간 안에서 정규화한 제목의 문자 바이그램 자카드가 SAME_STORY 이상인
-가장 비슷한 항목의 묶음, 없으면 자기 id. 기사 본문은 받지 않는다. RSS 설명은 분석에만 쓰고 저장하지 않는다(kedt.issues).
+  importance: 0~100 = category 점수(최대 40) + 15 × korea + 방향·어조 10 + 출처(결정 20, 기타 10).
+기사 본문은 받지 않는다. RSS 설명은 분석에만 쓰고 저장하지 않는다(kedt.issues).
 """
-import datetime
 import re
 
 H = r"(?<![가-힣])"   # 앞이 한글 음절이 아닐 때만: '것이란'의 '이란', '신한은행'의 '한은' 같은 부분 일치를 막는다
@@ -51,7 +48,7 @@ GENERAL = "general"
 PRIOR = 3                                   # 공식 출처의 category(연준 → us_mp 등)에 더하는 점수
 MP = ("us_mp", "eu_mp", "jp_mp", "kr_mp")   # 중앙은행 category: 금리 방향과 어조를 본다
 # 국내 경기 category는 외국만 언급하고 한국(KR)은 언급하지 않는 항목에서 0점(아르헨티나 경기침체, 미국 소비자신뢰지수 등).
-# 한글이 없는 제목(해외 언론)은 한국을 언급할 때만 국내 경기다: 나라 없는 "inflation soars"는 그 언론사 나라의 이야기다.
+# 한글이 없는 제목(영어 등)은 한국을 언급할 때만 국내 경기다: 나라 없는 "inflation soars"는 한국 이야기가 아니다.
 
 # 나라: ISO 코드(EU는 유럽연합) → (위도, 경도, 정규식 목록). 좌표는 수도(EU는 브뤼셀). 중앙은행 이름도 그 나라로.
 GAZETTEER = {
@@ -118,19 +115,7 @@ KOREA_DIRECT = ["한국", "韓", "국내", "원화", "원/달러", "원·달러"
                 r"\b(the|Korean) won\b|\bwon[-/]dollar\b"]   # 'won'만으로는 동사 win의 과거형과 섞인다
 KOREA_SECTOR = ["반도체", "자동차", "완성차", "조선", "철강", "석유화학", "배터리", "이차전지", "디스플레이", "수출", "삼성",
                 "하이닉스", "현대차", r"\bsemiconductor", r"\bchips?\b", r"\bshipbuild", r"\bsteel\b", r"\bbatter(y|ies)\b"]
-# 일상 표·알림 기사: 중요도 최대 10.
-NOISE = r"^\s*\[(표|게시판|인사|부고|동정|포토|영상|쇼츠)\]|세계의 날씨|이 시각 헤드라인|외국환시세"
-SOURCE_SCORE = {"decision": 20, "other": 10, "news": 5}
-
-# 같은 이야기: 제목에서 [속보]·(종합)·< WSJ> 같은 꼬리표와 기호·공백을 지운 문자열의 바이그램 자카드.
-# 0.35: 2026-11-24~25 국내 경제 뉴스 제목 304건의 모든 쌍에서 같은 기사를 고쳐 쓴 제목은 0.37~1.00([속보]·(종합)만
-# 다르면 1.00), 같은 주제의 다른 기사는 0.26 이하였다. 크게 고쳐 쓴 같은 기사(0.31)는 묶지 않는다: 다른 기사를 묶는 것보다
-# 덜 나쁘다. 틀이 같은 제목([표] 시세표 등)은 다른 기사여도 묶인다. 영어(GDELT 2026-11-25 01:30 파일의 제목 885건):
-# 같은 기사의 다른 제목은 0.40~0.81, 0.35 이상인 다른 기사는 주로 같은 사이트 꼬리(" | 방송사 이름")나 틀이 같은 제목.
-# 예시 쌍(지어낸 제목)은 tests/test_news.py.
-SAME_STORY = 0.35
-WINDOW_HOURS = 48
-TAGS = r"\[[^\]]*\]|\([^)]*\)|<[^>]*>"
+SOURCE_SCORE = {"decision": 20, "other": 10}
 # ---------------------------------------------------------------------------------------------------------------
 
 
@@ -167,14 +152,6 @@ def countries(title, desc=""):
     return sorted(score, key=score.get)
 
 
-def position(codes):
-    """뉴스(GDELT) 전용 지도 위치 나라: 한국 밖에서 가장 많이 언급된 나라, 없으면 KR(언급했으면), 없으면 None.
-    None일 때의 순서(한국어 제목이면 KR, 그래도 없으면 GDELT 기사 위치)는
-    kedt.issues.collect_gdelt가 정한다. 공식 출처는 쓰지 않는다: 중앙은행은 늘 소재지, 연방관보는
-    미국 아닌 나라가 하나일 때 그 나라(kedt.issues.place)."""
-    return next((c for c in codes if c != "KR"), "KR" if "KR" in codes else None)
-
-
 def direction(title, category):
     """(방향, 낱말) 또는 (None, None). category의 사전을 차례로 보고 처음 맞은 사전에서 제목의 가장 뒤 낱말."""
     for fam in FAMILIES.get(category, DEFAULT_FAMILIES):
@@ -184,8 +161,8 @@ def direction(title, category):
     return None, None
 
 
-def analyze(title, desc="", prior=None, kind="news"):
-    """제목·설명 → 분석 dict(위 모듈 설명). prior = 공식 출처의 category, kind = decision | other | news."""
+def analyze(title, desc="", prior=None, kind="other"):
+    """제목·설명 → 분석 dict(위 모듈 설명). prior = 출처의 category, kind = decision | other."""
     desc = clean(desc)
     codes = countries(title, desc)
     foreign_only = "KR" not in codes and bool(codes or not re.search("[가-힣]", title + desc))
@@ -209,37 +186,6 @@ def analyze(title, desc="", prior=None, kind="news"):
     korea = (2 if hits(_DIRECT, title) or top == "kr_mp" else
              1 if hits(_DIRECT, desc) or hits(_SECTOR, title + " " + desc) else 0)
     importance = min(cats[0]["score"], 8) * 5 + 15 * korea + (10 if way or tone else 0) + SOURCE_SCORE[kind]
-    if re.search(NOISE, title):
-        importance = min(importance, 10)
     terms = list(dict.fromkeys(w for c in order for w in matched[c]))
     return {"categories": cats, "countries": codes, "direction": way, "direction_label": label, "tone": tone,
             "korea": korea, "importance": importance, "matched": (terms + ([label] if label else []))[:5]}
-
-
-def grams(title):
-    """같은 이야기 비교용 문자 바이그램 집합: 꼬리표([속보]·(종합)·<WSJ>)와 기호·공백을 지우고 소문자로."""
-    s = re.sub(r"[\W_]+", "", re.sub(TAGS, " ", title)).lower()
-    return {s[i:i + 2] for i in range(len(s) - 1)}
-
-
-def jaccard(a, b):
-    return len(a & b) / len(a | b) if a and b else 0.0
-
-
-def when(iso):
-    return datetime.datetime.fromisoformat(iso)
-
-
-def clusters(new, pool, threshold=SAME_STORY, hours=WINDOW_HOURS):
-    """new [(id, published, title)], pool [(id, published, title, cluster)] → {new id: cluster}.
-    게재 순서대로: 앞뒤 hours시간 안(pool과 앞서 묶은 new)에서 가장 비슷한 제목이 threshold 이상이면 그 묶음, 아니면 자기 id."""
-    # ponytail: 새 항목 × 창 안의 항목 전부 비교(O(n·m)). 한 번에 수백 건이라 충분하다. 수만 건이면 바이그램 역색인으로.
-    span = datetime.timedelta(hours=hours)
-    seen = [(when(p), grams(t), c) for _, p, t, c in pool]
-    out = {}
-    for id_, p, title in sorted(new, key=lambda r: (r[1], r[0])):
-        g, w = grams(title), when(p)
-        score, c = max(((jaccard(g, h), c) for t, h, c in seen if abs(t - w) <= span), default=(0.0, None))
-        out[id_] = c if score >= threshold else id_
-        seen.append((w, g, out[id_]))
-    return out

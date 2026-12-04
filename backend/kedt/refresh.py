@@ -1,4 +1,4 @@
-"""API 프로세스 안의 자동 수집: 데몬 스레드가 KEDT_REFRESH_MIN분(기본 10, 0이면 끔)마다 이슈·뉴스 출처를 1번씩
+"""API 프로세스 안의 자동 수집: 데몬 스레드가 KEDT_REFRESH_MIN분(기본 10, 0이면 끔)마다 공식 출처를 1번씩
 수집하고(kedt.issues.collect_once, 출처별 결과·오류는 event_run에), KEDT_MARKET_REFRESH_MIN분(기본 60, 0이면 끔)마다
 kedt.ingest.refresh(일별 시리즈, 없으면 건너뜀)를 부른다. 시작은 API의 lifespan(start)이 한다. 시험은 환경변수로 끈다.
 

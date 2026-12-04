@@ -1,5 +1,8 @@
 """일별 사건 연구: 사건일 전후 한국 금융변수의 변화를 사건 크기(또는 사건일 여부)에 회귀.
 아티팩트의 event_study 블록(미국 FOMC, 시나리오 화면과 simulate가 쓴다)과 event_studies 블록(유형 7개, TYPES).
+미국 FOMC의 서프라이즈는 Jarociński–Karadi 연준 충격 pc1(ev_us_mp)이고, 2년물 환산 배수는 월간 모형의 us_mps_kappa가
+아니라 같은 파일의 ev_us_mp_kappa(발표별 회귀)다. 이전 Bauer–Swanson 계열과 두 성분(순수 통화정책·정보 효과)은
+event_studies.types.us_mp.variants에 비교용으로 싣는다.
 
 창 규칙(사건일 D, 영업일 = 그 결과 시리즈에 관측이 있는 날):
 - next_day(한국 장 마감 뒤 발표): pre = D 이하 마지막 관측, post_k = D 다음 k번째 관측.
@@ -17,10 +20,13 @@ import numpy as np
 from statsmodels.regression.linear_model import OLS
 
 from kedt.ingest import asof
+from kedt.issues import RETIRED
 from kedt.model import DIGITS, rnd
 from kedt.series import LABELS, SERIES
 
-INSTRUMENT = "us_mps_fomc"
+INSTRUMENT = "ev_us_mp"
+KAPPA = "ev_us_mp_kappa"   # {마지막 발표 달: 발표 30분 창 2년물 변화 ~ INSTRUMENT 기울기}
+COMPARE = ("us_mps_fomc", "us_mps_kappa", "ev_us_mp_pure", "ev_us_mp_info")   # variants용. DB에 있을 때만 싣는다
 OUTCOMES = ["kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]
 HORIZONS = [1, 2, 5, 10, 20]  # 사건 후 k번째 한국 영업일
 WINDOW = ("발표일 D(미 동부 날짜)마다 변화 = D 다음 k번째 영업일 종가와 D 이하 마지막 영업일 종가의 차이"
@@ -29,7 +35,8 @@ WINDOW = ("발표일 D(미 동부 날짜)마다 변화 = D 다음 k번째 영업
 LIMITS = [
     "발표일에는 다른 뉴스(경제지표, 해외 시장 움직임)도 함께 나온다. 서프라이즈와 무관하면 치우치지는 않지만 잡음이 되어 구간을 넓힌다.",
     "창이 며칠을 넘으면 다른 사건과 겹친다. k가 클수록(10·20영업일) 잡음이 커지고 구간이 넓어진다.",
-    "D 종가 = 발표 전, 다음 영업일 종가 = 발표 후라는 규칙은 2023년까지의 발표 시각(모두 미 동부 07:00~17:00)으로만 확인했다.",
+    "D 종가 = 발표 전, 다음 영업일 종가 = 발표 후라는 규칙은 발표가 미 동부 02:30 이후일 때 성립한다. "
+    "수집할 때마다 모든 발표 시각을 검사하고, 어긋나는 발표가 있으면 수집이 실패한다.",
     "표준오차는 이분산 강건(HC1)이고 구간은 정규 근사(±1·±1.645 SE)다. 부트스트랩이 아니다.",
 ]
 
@@ -54,9 +61,17 @@ SHOCKS = {
     "trade": (1, "미국 관세 조치 1건(서명일)"),
     "geo": (1, "일별 지정학 위험 혁신 +1 표준편차"),
 }
-US_SOURCE = {"citation": "Bauer and Swanson (2023), 샌프란시스코 연준 통화정책 서프라이즈 자료(MPS_ORTH)",
-             "url": "https://www.frbsf.org/research-and-insights/data-and-indicators/monetary-policy-surprises/",
-             "licence": None}
+VARIANTS = {   # us_mp 비교 변형: id → (사건 계열, 환산 배수의 kappa, 이름, 설명). bs만 월간 모형의 us_mps_kappa를 쓴다
+    "bs": ("us_mps_fomc", "us_mps_kappa", "이전 계열 (Bauer–Swanson 직교화 서프라이즈)",
+           "발표 전 공개 정보로 예측되는 부분을 뺀 계열이다. 2023-12 발표까지만 있고, 환산 배수는 그 파일에서 잰 κ를 쓴다."),
+    "pure": ("ev_us_mp_pure", KAPPA, "순수 통화정책 성분 (MP_median)",
+             "서프라이즈 중 발표 창에서 미국 주가가 금리와 반대로 움직인 부분이다. 미국 주가 반응으로 가려낸 성분이라, "
+             "미국 주가를 따라가는 KOSPI의 반응은 크게 나오기 쉽다. 주 결과와 같은 κ로 환산한다."),
+    "info": ("ev_us_mp_info", KAPPA, "정보 효과 성분 (CBI_median)",
+             "서프라이즈 중 미국 주가가 금리와 같은 방향으로 움직인 부분이다(연준이 경기를 좋게 본다는 신호로 읽힌 경우). "
+             "주 결과와 같은 κ로 환산하므로 값은 '같은 크기의 서프라이즈가 모두 이 성분이었다면'이라는 뜻이고, "
+             "이 성분의 실제 크기는 보통 서프라이즈의 절반쯤이다. 미국 주가 자료가 없어 성분을 나눌 수 없는 발표는 두 성분에서 뺀다."),
+}
 HAC = "k영업일 창이 날마다 겹쳐 표준오차는 HAC(Bartlett, k−1 시차, k = 1은 HC1)이고 구간은 정규 근사(±1·±1.645 SE)다."
 TYPE_LIMITS = {
     "next_day": "D 종가(D가 휴일이면 그 전 영업일 종가)를 사건 전, 다음 영업일 종가를 사건 후로 본다(한국 장 마감 뒤 발표). "
@@ -87,21 +102,37 @@ NOTES = {
                "반응은 위 값의 약 {inv:.2f}배다."],
     "geo": ["반응은 잡음이 많은 일별 뉴스 지수가 1 표준편차 움직일 때의 값이라 작다."],
 }
-US_LIMITS = LIMITS + ["all 표본은 2008-07~2009-06 위기 구간을 넣지만, 원자료 작성자가 쓰지 말라고 한 2020-03~2020-12는 계속 뺀다."]
+US_LIMITS = [
+    "서프라이즈는 발표 전 공개 정보로 예측되는 부분을 빼지 않은 원 계열이다(이전에 쓰던 Bauer–Swanson 직교화 계열과 다른 점). "
+    "이전 계열로 한 결과는 이슈 탭 유형별 과거 반응의 비교 표에 있다.",
+    "공개된 계열의 마지막 발표는 {last}다. 그 뒤 발표는 계열이 갱신된 뒤에 들어간다.",
+    "계열이 갱신되면 과거 값도 조금 바뀐다(주성분과 크기 조정을 전 기간으로 다시 계산한다). 바뀐 값은 새 수집 기준일로 쌓인다.",
+    "2년물 환산 배수 κ는 발표별 회귀 추정치이고 그 오차는 구간에 넣지 않았다.",
+    "사건 목록은 원자료 그대로다. 정례 FOMC 성명 말고도 임시 발표와, 원자료가 사건으로 넣은 언론 보도 1건(2022-06-13)이 들어 있다.",
+    "all 표본은 2008-07~2009-06 위기 구간을 넣는다. 2020-03~2020-12는 월간 모형과 같은 구간을 쓰려고 계속 뺀다.",
+]
 
 
 def load(con, when):
-    """when 시점에 알 수 있던 {시리즈: {기간: 값}}: INSTRUMENT·OUTCOMES(없으면 예외)와 DB에 있는 TYPES 사건 계열."""
-    raw = {s: asof(con, s, when) for s in [INSTRUMENT] + OUTCOMES}
+    """when 시점에 알 수 있던 {시리즈: {기간: 값}}: INSTRUMENT·KAPPA·OUTCOMES(없으면 예외)와 DB에 있는 TYPES 사건 계열,
+    비교 계열(COMPARE)."""
+    raw = {s: asof(con, s, when) for s in [INSTRUMENT, KAPPA] + OUTCOMES}
     for s, o in raw.items():
         if not o:
-            raise ValueError("%s: %s 기준 관측이 없다" % (s, when))
-    for t in TYPES.values():
-        if t[1] not in raw:
-            o = asof(con, t[1], when)
+            how = "python -m kedt.eventdata" if s in (INSTRUMENT, KAPPA) else "python -m kedt.ingest"
+            raise ValueError("%s: %s 기준 관측이 없다(%s를 돌려 수집한다)" % (s, when, how))
+    for s in [t[1] for t in TYPES.values()] + list(COMPARE):
+        if s not in raw:
+            o = asof(con, s, when)
             if o:
-                raw[t[1]] = o
+                raw[s] = o
     return raw
+
+
+def latest(raw, sid=KAPPA):
+    """raw[sid]({달: 기울기})의 가장 최근 달 값 = 환산 배수의 kappa. 없으면 None."""
+    k = raw.get(sid)
+    return k[max(k)] if k else None
 
 
 def first_post(dates, day, rule="next_day"):
@@ -111,8 +142,8 @@ def first_post(dates, day, rule="next_day"):
 
 def window(dates, day, k, rule="next_day"):
     """정렬된 관측일 dates에서 사건일 day의 (pre 위치, post_k 위치). 어느 끝이든 없으면 None."""
-    # ponytail: 발표 시각은 수집하지 않는다. "D 종가 = 발표 전" 규칙은 2000~2023 발표가 모두 미 동부 07:00~17:00
-    # 이라는 수작업 확인에 기댄다. 개선: FOMC 시트의 Time 열도 수집해 한국 종가 전 발표가 없음을 assert.
+    # ponytail: 발표 시각은 여기서 보지 않는다. "D 종가 = 발표 전" 규칙은 eventdata의 파서가 수집 때 모든 발표가
+    # 미 동부 02:30 이후인지 검사해 지킨다(어긋나면 수집 실패). 다른 경로로 들어온 us_mp 계열에는 이 검사가 없다.
     i = first_post(dates, day, rule)
     if i == 0 or i + k > len(dates):
         return None
@@ -158,13 +189,14 @@ NO_REVIEW = {"excluded": [], "added": [], "unmatched": []}
 
 def review(con):
     """event 테이블(kedt.issues가 쓰는 이슈 목록)의 검토 결과 {category: {"approved": {날짜}, "rejected": {날짜}}}.
-    날짜 = published(UTC ISO)의 UTC 날짜. auto는 읽지 않는다. 테이블이 없으면 {}."""
+    날짜 = published(UTC ISO)의 UTC 날짜. auto는 읽지 않는다. 수집을 멈춘 출처(RETIRED)의 행은 읽지 않는다. 테이블이 없으면 {}."""
     # ponytail: 검토 상태는 vintage가 없어 build(con, when)의 과거 시점에도 지금 상태를 쓴다. 필요하면 상태 변경 이력 테이블.
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'event'").fetchone():
         return {}
     out = {}
     for cat, day, status in con.execute("SELECT category, substr(published, 1, 10), status FROM event"
-                                        " WHERE status IN ('approved', 'rejected') ORDER BY 1, 2, 3"):
+                                        " WHERE status IN ('approved', 'rejected') AND source NOT IN (%s) ORDER BY 1, 2, 3"
+                                        % ",".join("?" * len(RETIRED)), sorted(RETIRED)):
         out.setdefault(cat, {"approved": set(), "rejected": set()})[status].add(day)
     return out
 
@@ -232,9 +264,15 @@ def outcomes():
                 "unit": "percent" if SERIES[s][2] == "log" else "percentage points"} for s in OUTCOMES}
 
 
+def us_limits(raw):
+    """us_mp 한계(event_study와 event_studies.types.us_mp가 같은 문장을 쓴다)."""
+    return LIMITS + [x.format(last=max(raw[INSTRUMENT])) for x in US_LIMITS]
+
+
 def block(raw, spec, kappa):
     """아티팩트 event_study 블록. 주 표본은 spec의 instrument_exclude, 비교는 with_crisis_exclude 밖 발표.
-    kappa = 월간 모형과 같은 us_mps_kappa 값. 경고는 블록 안에 따로 모은다(최상위 warnings는 월간 모형 것)."""
+    kappa = ev_us_mp_kappa의 최근 값(latest(raw)). 월간 모형의 us_mps_kappa가 아니다. 경고는 블록 안에 따로 모은다
+    (최상위 warnings는 월간 모형 것)."""
     # ponytail: SE는 HC1 + 정규 근사이고 kappa 추정 오차는 무시한다. 개선: 발표 단위 부트스트랩으로 kappa까지 다시 뽑기.
     c = spec["shock_size"] / kappa
     with warnings.catch_warnings(record=True) as caught:
@@ -250,7 +288,7 @@ def block(raw, spec, kappa):
         "normalization": {"kappa": round(kappa, DIGITS), "shock_size": spec["shock_size"]},
         "sample": sample,                    # 주 표본: 쓴 발표의 처음·끝 날짜, 발표 수, 제외 구간
         "sample_with_crisis": sample_c,
-        "limits": LIMITS,
+        "limits": us_limits(raw),
         "warnings": sorted({"%s: %s" % (w.category.__name__, w.message) for w in caught}),
         "irf": short(irf),                   # {시리즈: {mean, se, n, r2}}, 리스트는 horizons 순서
         "irf_with_crisis": short(irf_c),
@@ -268,10 +306,29 @@ def source(sid):
     return {k: meta[k] for k in ("label", "unit", "citation", "url", "licence") if k in meta} if isinstance(meta, dict) else {}
 
 
+def variants(raw, spec, reviewed):
+    """us_mp 비교 변형 목록(VARIANTS 순서): 이전 Bauer–Swanson 계열과 JK 두 성분을 주 표본 규칙(제외 구간, 시작일, 창)으로
+    추정한 main. 계열(이나 bs의 kappa)이 없거나 주 표본 사건이
+    MIN_EVENTS 미만인 변형은 뺀다. 이슈 검토로 us_mp에서 뺀 날짜는 변형에서도 뺀다."""
+    start, method, rule = TYPES["us_mp"][4], TYPES["us_mp"][2], TYPES["us_mp"][3]
+    gone = set(reviewed["us_mp"]["excluded"]) if reviewed else set()
+    out = []
+    for vid, (sid, ksid, label, note) in VARIANTS.items():
+        k = latest(raw, ksid)
+        ev = {d: x for d, x in (raw.get(sid) or {}).items() if d not in gone}
+        if not k or len(select(ev, start, spec["instrument_exclude"])) < MIN_EVENTS:
+            continue
+        sm, main = study(dict(raw, **{sid: ev}), spec["instrument_exclude"], spec["shock_size"] / k, sid, method, rule, start)
+        out.append({"id": vid, "label": label, "note": note, "sample": {"start": sm["start"], "end": sm["end"]},
+                    "n_events": sm["n"], "main": main})
+    return out
+
+
 def studies(raw, spec, kappa, reviewed=None):
     """아티팩트 event_studies 블록: 유형마다 main(spec의 instrument_exclude 밖)과 all(제외 없음; us_mp만
     with_crisis_exclude 밖, event_study와 같은 숫자). 사건 계열이 없거나 주 표본 사건이 MIN_EVENTS 미만이면
-    available false와 이유(빌드는 계속). raw는 apply를 거친 것, reviewed = apply의 유형별 검토 반영(없으면 빈 목록)."""
+    available false와 이유(빌드는 계속). raw는 apply를 거친 것, reviewed = apply의 유형별 검토 반영(없으면 빈 목록).
+    kappa = us_mp의 환산 배수(block과 같은 값). 사용 가능한 us_mp에는 비교 변형 variants가 붙는다."""
     types = {}
     for t, (cat, sid, method, rule, start, name) in TYPES.items():
         size, unit = SHOCKS[t]
@@ -282,7 +339,7 @@ def studies(raw, spec, kappa, reviewed=None):
             unit += " (원자료 단위: %s)" % meta["unit"]
         e = {"available": True, "label": meta.get("label") or name, "category": cat, "unit": unit,
              "method": method, "rule": rule,
-             "source": {k: meta.get(k) for k in ("citation", "url", "licence")} if meta else US_SOURCE if t == "us_mp" else None,
+             "source": {k: meta.get(k) for k in ("citation", "url", "licence")} if meta else None,
              "review": (reviewed or {}).get(t, NO_REVIEW)}
         ev = events_of(raw.get(sid) or {}, method)
         n = len(select(ev, start, spec["instrument_exclude"]))
@@ -302,7 +359,10 @@ def studies(raw, spec, kappa, reviewed=None):
             notes = [x.format(sd=sd, ratio=c / sd, inv=sd / c, last=max(ev)) for x in NOTES[t]]
         types[t] = dict(e, sample={"start": sm["start"], "end": sm["end"]}, exclude=ex,
                         n_events={"main": sm["n"], "all": sa["n"]}, main=main, all=every,
-                        limits=US_LIMITS if t == "us_mp" else [TYPE_LIMITS[rule]] + TYPE_LIMITS[method] + notes)
+                        limits=us_limits(raw) if t == "us_mp"
+                        else [TYPE_LIMITS[rule]] + TYPE_LIMITS[method] + notes)
+        if t == "us_mp":
+            types[t]["variants"] = variants(raw, spec, reviewed)
     return {"horizons": HORIZONS,
             "outcomes": {s: {"label": x["label"], "unit": x["unit"]} for s, x in outcomes().items()},
             "types": types}
