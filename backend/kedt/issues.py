@@ -5,6 +5,7 @@ DB: 환경변수 KEDT_DB, 없으면 <저장소>/data/kedt.sqlite
 제목과 링크만 저장한다. 기사 본문은 받지도 저장하지도 않는다. RSS description은 메모리에서 분석(kedt.news)에만 쓰고 버린다.
 GDELT는 GKG 파일의 제목·링크·언론사·주제·위치·어조만 쓰고, 언론사·어조·맞은 주제는 분석(event_analysis)에 넣는다.
 분석 결과는 event_analysis(이슈마다 1행)에. 수집할 때마다 분석이 없는 기존 행도 채운다(analyse_missing, 제목만).
+지도 위치: 중앙은행은 늘 출처 소재지, 연방관보(TARGETED)는 제목에 나온 미국 아닌 나라가 정확히 하나일 때 그 나라(없거나 둘 이상이면 미국), GDELT는 collect_gdelt가 정한 위치(제목이 말한 나라 → 한국어 제목이면 KR → 기사 위치; place는 그대로 넘긴다). 수집 때 옛 행도 고친다(fix_places).
 실행할 때마다 출처별 결과를 event_run에 남긴다(collected: 출처별 마지막 성공 수집 시각). API의 POST /api/events/collect와
 API 안의 자동 수집(kedt.refresh)도 같은 일.
 """
@@ -138,7 +139,7 @@ LABELS = {
         "fed": "연준 누리집 자료는 공공 영역이라 허락 없이 복제·배포할 수 있고, 출처를 연준으로 밝힌다.",
         "ecb": "ECB 자료는 출처를 ECB로 밝히면 재사용할 수 있다.",
         "boj": "일본은행 누리집 자료는 출처를 밝히면 복제할 수 있다(상업적 이용·이미지 등은 예외).",
-        "bok": "한국은행 누리집 자료는 한국은행 저작물이며, 이용할 때 출처를 한국은행으로 밝혀야 한다.",
+        "bok": "한국은행 저작물이다. 공공데이터 목록 밖 정보는 링크로만 쓰고, 그 밖의 이용은 사전 승인을 받으며 출처를 밝힌다.",
         "fedreg": "미국 연방정부 공문서다. 연방관보의 이용 조건 페이지는 확인하지 못했다.",
         "gdelt": "GDELT 데이터는 인용·링크를 달면 자유롭게 쓸 수 있다. 제목은 각 언론사의 것이라 언어 모델에는 보내지 않는다.",
     },
@@ -168,8 +169,8 @@ CREATE TABLE IF NOT EXISTS event (
   published TEXT NOT NULL,      -- UTC ISO 8601 (YYYY-MM-DDTHH:MM:SSZ)
   title     TEXT NOT NULL,
   url       TEXT NOT NULL,
-  country   TEXT NOT NULL,      -- 지도 위치 나라(kedt.news.position, 없으면 출처 소재지): KR | US | EU | ...
-  lat       REAL NOT NULL,      -- 그 나라 수도, 출처 나라면 출처 소재지 (지도용)
+  country   TEXT NOT NULL,      -- 지도 위치 나라: 중앙은행은 출처 소재지, fedreg는 제목에 미국 아닌 나라가 정확히 하나일 때만 그 나라(없거나 둘 이상이면 US), gdelt는 collect_gdelt가 정한 위치: KR | US | EU | ...
+  lat       REAL NOT NULL,      -- 지도용: 위 나라의 좌표(소재지 또는 나라 수도), gdelt는 수집 때 정한 위치(나라 수도 또는 기사 위치)
   lon       REAL NOT NULL,
   fetched   TEXT NOT NULL,      -- 처음 본 시각 (UTC)
   status    TEXT NOT NULL DEFAULT 'auto'   -- auto | approved | rejected (set_status, POST /api/events/{id}/status)
@@ -422,14 +423,44 @@ def analysis(source, it, kind):
     return dict(news.analyze(it["title"], it.get("desc", ""), SOURCES[source][0], kind), **it.get("extra", {}))
 
 
-def place(source, a, where=None):
-    """지도 위치 (나라, 위도, 경도): 항목의 위치(where, GDELT)가 있으면 그것. 아니면 kedt.news.position, 없으면 출처
-    소재지. 출처 나라면 출처 소재지 좌표."""
-    if where:
-        return tuple(where)
+# 지도 위치를 제목이 가리키는 상대국(하나일 때만)에 두는 공식 출처. 연방관보는 발표 주체가 늘 미국이라 소재지는 정보가 없다.
+# 나머지 공식 출처(중앙은행)는 늘 출처 소재지.
+TARGETED = {"fedreg"}
+
+
+def place(source, countries, where=None):
+    """지도 위치 (나라, 위도, 경도). 중앙은행은 늘 그 소재지(제목이 다른 나라를 말해도 그 나라는
+    분석의 countries에 남는다). TARGETED(연방관보)는 제목에 나온 소재지 아닌 나라가 정확히 하나일 때만 그 나라의
+    수도 좌표(둘 이상이면 어느 한 나라의 이슈가 아니다). 없거나 둘 이상이면 소재지. 소재지가 없는 출처(gdelt)는 collect_gdelt가 정한 항목의 위치(where)를 그대로."""
     _, home, lat, lon, _ = SOURCES[source]
-    c = news.position(a["countries"]) or home
+    if not home:
+        return tuple(where)
+    others = [c for c in countries if c != home]
+    c = others[0] if source in TARGETED and len(others) == 1 else home
     return (home, lat, lon) if c == home else (c,) + news.GAZETTEER[c][:2]
+
+
+def fix_places(con):
+    """저장된 공식 출처 행의 지도 위치를 지금 규칙(place)의 위치로 맞춘다: 중앙은행은 소재지, TARGETED는 저장된 분석
+    (event_analysis)의 countries로 계산한 나라. 분석이 없거나 읽을 수 없는(깨진 JSON, countries 없음, 사전에 없는 나라) TARGETED 행, gdelt, SOURCES에 없는 출처(RETIRED)의 행은 그대로.
+    여러 번 돌려도 같은 결과, 트랜잭션 하나. → 고친 행 수."""
+    con.execute(ANALYSIS_SCHEMA)
+    rows = con.execute("SELECT e.id, e.source, e.country, e.lat, e.lon, a.data FROM event e"
+                       " LEFT JOIN event_analysis a ON a.id = e.id WHERE e.source IN (%s)"
+                       % ",".join("?" * len(SOURCES)), list(SOURCES)).fetchall()
+    moved = []
+    for id_, source, *now, data in rows:
+        if not SOURCES[source][1] or (source in TARGETED and data is None):
+            continue
+        try:
+            p = place(source, json.loads(data)["countries"] if source in TARGETED else [])
+        except (ValueError, KeyError, TypeError):   # 분석 JSON이 깨졌거나 countries가 없거나 사전에 없는 나라: 그 행만 건너뛴다
+            continue
+        if list(p) != now:
+            moved.append(p + (id_,))
+    with con:
+        con.executemany("UPDATE event SET country = ?, lat = ?, lon = ? WHERE id = ?", moved)
+    return len(moved)
 
 
 def save_analysis(con, rows, analysed):
@@ -453,7 +484,7 @@ def save_analysis(con, rows, analysed):
 
 def store(con, source, items, fetched):
     """새 항목만 넣고 넣은 수를 돌려준다. 이미 있는 id는 그대로 둔다(제목·fetched·status 보존).
-    분석(event_analysis)이 없는 항목은 분석해 넣는다. 뉴스의 category와 모든 항목의 지도 위치는 분석에서 정한다."""
+    분석(event_analysis)이 없는 항목은 분석해 넣는다. 뉴스의 category는 분석에서, 지도 위치는 place가 정한다."""
     con.execute(ANALYSIS_SCHEMA)
     ids = [event_id(source, it["url"]) for it in items]
     have = {r[0] for r in con.execute("SELECT id FROM event_analysis WHERE id IN (%s)" % ",".join("?" * len(ids)), ids)
@@ -465,7 +496,7 @@ def store(con, source, items, fetched):
         kind = classify(source, it)
         a = analysis(source, it, kind)
         rows.append((id_, source, SOURCES[source][0] or a["categories"][0]["id"], kind, it["published"], it["title"],
-                     it["url"]) + place(source, a, it.get("where")) + (fetched,))
+                     it["url"]) + place(source, a["countries"], it.get("where")) + (fetched,))
         notes.append((id_, source, it["published"], it["title"], a))
     with con:
         n = con.executemany(
@@ -476,23 +507,15 @@ def store(con, source, items, fetched):
 
 
 def analyse_missing(con):
-    """분석이 없는 event 행을 게재 순서대로 분석해 넣고(제목만: RSS 설명은 저장하지 않으니) 지도 위치(country·lat·lon)를
-    분석에 맞춘다. 소재지가 없는 출처(gdelt)는 넣을 때의 위치를 그대로 둔다. SOURCES에 없는 출처(RETIRED)의 행은 건너뛴다.
-    → 분석한 행 수. event의 다른 열은 그대로 둔다."""
+    """분석이 없는 event 행을 게재 순서대로 분석해 넣는다(제목만: RSS 설명은 저장하지 않으니). SOURCES에 없는 출처(RETIRED)의
+    행은 건너뛴다. → 분석한 행 수. event 열은 건드리지 않는다(지도 위치는 fix_places)."""
     con.execute(ANALYSIS_SCHEMA)
-    rows = con.execute("SELECT id, source, kind, published, title, country, lat, lon FROM event e WHERE NOT EXISTS"
+    rows = con.execute("SELECT id, source, kind, published, title FROM event e WHERE NOT EXISTS"
                        " (SELECT 1 FROM event_analysis a WHERE a.id = e.id) AND source IN (%s) ORDER BY published, id"
                        % ",".join("?" * len(SOURCES)), list(SOURCES)).fetchall()
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    notes, moved = [], []
-    for id_, source, kind, published, title, *where in rows:
-        a = analysis(source, {"title": title}, kind)
-        notes.append((id_, source, published, title, a))
-        p = place(source, a, where if SOURCES[source][1] is None else None)
-        if list(p) != where:
-            moved.append(p + (id_,))
+    notes = [(id_, source, published, title, analysis(source, {"title": title}, kind)) for id_, source, kind, published, title in rows]
     with con:
-        con.executemany("UPDATE event SET country = ?, lat = ?, lon = ? WHERE id = ?", moved)
         save_analysis(con, notes, now)
     return len(notes)
 
@@ -501,8 +524,8 @@ def has(con, table):
     return con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone() is not None
 
 
-def events(con, category=None, kind=None, since=None, limit=300, status=None, include_retired=False):
-    """event 행을 최신순 dict 목록으로. since(날짜 또는 ISO 시각) 이후 게재분만, 최대 limit개.
+def events(con, category=None, kind=None, since=None, limit=300, status=None, include_retired=False, id=None):
+    """event 행을 최신순 dict 목록으로. since(날짜 또는 ISO 시각) 이후 게재분만, 최대 limit개. id를 주면 그 행만(없으면 빈 목록).
     RETIRED 출처의 행은 include_retired=True일 때만.
     행마다 note: LLM 제안(kedt.annotate의 event_note, NOTE_KEYS) dict, 없거나 event_note 테이블이 없으면 None.
     analysis: kedt.news 분석 dict + cluster(묶음 id)·cluster_size(묶음의 항목 수), 아직 없으면 None."""
@@ -515,7 +538,7 @@ def events(con, category=None, kind=None, since=None, limit=300, status=None, in
     if type(limit) is not int or limit < 1:
         raise ValueError("limit은 1 이상의 정수: %r" % (limit,))
     where, args = [], []
-    for col, val in (("category", category), ("kind", kind), ("status", status)):
+    for col, val in (("category", category), ("kind", kind), ("status", status), ("id", id)):
         if val is not None:
             where.append("e." + col + " = ?")
             args.append(val)
@@ -577,12 +600,13 @@ def collected(con):
 
 
 def collect_once(con, get=fetch):
-    """분석이 없는 기존 행을 채우고(analyse_missing) 모든 출처를 1번씩 받아 저장하고 event_run에 기록.
+    """분석이 없는 기존 행을 채우고(analyse_missing), 공식 출처 행의 지도 위치를 지금 규칙으로 맞추고(fix_places) 모든 출처를 1번씩 받아 저장하고 event_run에 기록.
     → 출처마다 {source, fetched, new, decisions, skipped, latest, error} 목록. 실패한 출처는 수가 0, latest None,
     error는 "예외 이름: 메시지"(주소의 쿼리는 뺀다)."""
     con.execute(SCHEMA)
     con.execute(RUN_SCHEMA)
     analyse_missing(con)   # 분석 전에 넣은 행(제목만). 새 항목은 store가 설명까지 써서 분석한다
+    fix_places(con)        # 지금 규칙과 다른 위치에 있는 공식 출처 행을 고친다
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = []
     for source in SOURCES:

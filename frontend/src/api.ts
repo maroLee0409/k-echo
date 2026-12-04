@@ -18,6 +18,7 @@ export interface Identification {
 export interface SeriesInfo {
   label: string; unit: string; n_obs: number; last_period: string | null; last_value: number | null; vintage: string | null
   prev_period?: string | null; prev_value?: number | null
+  source?: string // 'fred' | 'ecos' | 'frbsf'(예전 API에는 없다)
 }
 
 export interface Meta {
@@ -194,6 +195,7 @@ export class ApiError extends Error {
     super(detail)
   }
 }
+export const asError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, String(e)))
 
 async function get<T>(path: string, params: Record<string, string | number | null>, signal?: AbortSignal): Promise<T> {
   const q = new URLSearchParams()
@@ -224,6 +226,9 @@ export const fetchSimulation = (shock_bp: number, version: string, signal: Abort
   get<Simulation>('simulate', { shock_bp, version }, signal)
 // 필터는 화면에서 건다(범주 칩·상태의 건수를 한 번에 세려고 전부 받는다)
 export const fetchEvents = (limit: number, signal?: AbortSignal) => get<Events>('events', { limit }, signal)
+/** 이슈 한 건. 404 = 모르는 id(한국어 detail) 또는 경로가 아직 없는 예전 API(detail 'Not Found') */
+export const fetchEvent = (id: string, signal?: AbortSignal) =>
+  call<{ event: IssueEvent; labels: Events['labels'] }>(`/api/events/${encodeURIComponent(id)}`, { signal })
 export const fetchEventStudies = (signal: AbortSignal) => get<EventStudies>('event-studies', {}, signal)
 /** 검토: 승인·기각·자동으로 되돌리기. 404 = 모르는 id(또는 경로가 아직 없음), 422 = 잘못된 값 */
 /** 수집기 한 번 실행 결과(출처별). 409 = 이미 실행 중 */
@@ -265,3 +270,13 @@ export const fetchLlmForecasts = () => get<LlmForecasts>('llm/forecasts', {})
 /** 지금 예측 한 번. 503 = 모델 설정 없음, 409 = 이미 실행 중 */
 export const postLlmRun = () =>
   call<{ ok: boolean; run_id: string | null; error: string | null }>('/api/llm/forecast/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+
+// ── 일정(손으로 관리하는 공식 일정) ──
+
+/** date·time은 기관 현지 기준, tz는 IANA 시간대. time이 있을 때만 at(UTC ISO)이 있다. 예상치·실제치는 없다 */
+export interface CalendarEvent {
+  id: string; date: string; time: string | null; tz: string; at: string | null; institution: string; type: string
+  title: string; changed: boolean; note: string | null; source_url: string; checked: string
+}
+export interface Calendar { events: CalendarEvent[]; labels: { institution: Record<string, string>; source_note?: Record<string, string> }; notice: string }
+export const fetchCalendar = (signal: AbortSignal) => get<Calendar>('calendar', {}, signal)

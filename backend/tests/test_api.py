@@ -181,22 +181,22 @@ def test_meta():
     assert list(s) == list(SERIES)
     assert s["us_ffr"] == {"label": "미국 연방기금금리", "unit": "%", "n_obs": 312, "last_period": "2024-12",
                            "last_value": 9.5, "prev_period": "2024-11", "prev_value": RAW["us_ffr"]["2024-11"],
-                           "vintage": "2025-02-01"}                                           # 개정된 최신 값과 그 직전
+                           "vintage": "2025-02-01", "source": "fred"}                                         # 개정된 최신 값과 그 직전
     assert s["kr_fx"] == {"label": "원·달러 환율", "unit": "원", "n_obs": 300, "last_period": "2024-12",
                           "last_value": RAW["kr_fx"]["2024-12"], "prev_period": "2024-11",
-                          "prev_value": RAW["kr_fx"]["2024-11"], "vintage": "2025-01-01"}
+                          "prev_value": RAW["kr_fx"]["2024-11"], "vintage": "2025-01-01", "source": "ecos"}
     assert s["kr_base"] == {"label": "한국은행 기준금리", "unit": "%", "n_obs": 0, "last_period": None,
                             "last_value": None, "prev_period": None, "prev_value": None,
-                            "vintage": None}                                                   # DB에 없는 시리즈
+                            "vintage": None, "source": "ecos"}                                                 # DB에 없는 시리즈
     assert s["us_mps_kappa"]["prev_period"] is None and s["us_mps_kappa"]["prev_value"] is None   # 관측 1개
     assert s["us_mps_kappa"]["n_obs"] == 1 and s["us_mps_kappa"]["last_value"] == 0.08
     fx = RAW["kr_fx_d"]
     prev = sorted(fx)[-2]
     assert s["kr_fx_d"] == {"label": "원·달러 환율 종가", "unit": "원", "n_obs": len(fx), "last_period": max(fx),
                             "last_value": fx[max(fx)], "prev_period": prev, "prev_value": fx[prev],
-                            "vintage": "2025-01-01"}                                         # 일별 시리즈
+                            "vintage": "2025-01-01", "source": SERIES["kr_fx_d"][0]}          # 일별 시리즈
     assert s["us_mps_fomc"]["n_obs"] == len(RAW["us_mps_fomc"]) and len(s["us_mps_fomc"]["last_period"]) == 10
-    assert all(s[x]["label"] == LABELS[x] and s[x]["unit"] == UNITS[x] for x in SERIES)
+    assert all(s[x]["label"] == LABELS[x] and s[x]["unit"] == UNITS[x] and s[x]["source"] == SERIES[x][0] for x in SERIES)
 
 
 def test_series():
@@ -314,6 +314,46 @@ def test_events():
         pointer(old)
 
 
+def test_event_one():
+    _, r = get("/api/events")
+    for e in r["events"]:                                                               # 목록 항목과 같은 dict
+        code, one = get("/api/events/" + e["id"])
+        assert code == 200 and list(one) == ["event", "labels"] and one["event"] == e and one["labels"] == issues.LABELS, one
+    assert get("/api/events/" + FED_ID)[1]["event"]["note"] == FED_NOTE
+    code, r = get("/api/events/" + "0" * 16)                                           # 형식은 맞지만 없는 id
+    assert code == 404 and r["detail"] == "이슈 %s가 없다" % ("0" * 16), (code, r)
+    for bad in ("zz", "A" * 16, "0" * 15, "0" * 17, "status"):
+        assert get("/api/events/" + bad)[0] == 422, bad
+    assert get("/api/events/collect")[0] == 422                                         # id 형식이 아니다. POST /collect는 test_collect가 따로 본다
+    gone = "f" * 16                                                                     # 수집을 멈춘 출처(yna)의 행은 목록처럼 404
+    with closing(sqlite3.connect(DB)) as con:
+        with con:   # 커밋해야 서버의 읽기 전용 연결이 본다
+            con.execute("INSERT INTO event (id, source, category, kind, published, title, url, country, lat, lon, fetched) "
+                        "SELECT ?, 'yna', category, kind, published, title, url, country, lat, lon, fetched FROM event WHERE id = ?",
+                        (gone, FED_ID))
+        try:
+            assert get("/api/events/" + gone)[0] == 404 and gone not in [e["id"] for e in get("/api/events")[1]["events"]]
+            retired, issues.RETIRED = issues.RETIRED, set()                             # 걸러내기를 없애면 행이 보여야 시험이 의미가 있다
+            try:
+                assert get("/api/events/" + gone)[0] == 200
+            finally:
+                issues.RETIRED = retired
+        finally:
+            with con:
+                con.execute("DELETE FROM event WHERE id = ?", (gone,))
+
+
+def test_calendar():
+    code, r = get("/api/calendar")
+    assert code == 200 and list(r) == ["events", "labels", "notice"], (code, r)
+    assert r["labels"]["institution"] == {"fed": "미국 연방준비제도", "ecb": "유럽중앙은행", "boj": "일본은행", "bok": "한국은행"}
+    assert r["labels"]["source_note"] == {k: issues.LABELS["source_note"][k] for k in ("fed", "ecb", "boj", "bok")}   # 이용 조건
+    assert r["events"] and all(list(e) == ["id", "date", "time", "tz", "at", "institution", "type", "title", "changed", "note",
+                                           "source_url", "checked"] for e in r["events"])
+    assert [e["date"] for e in r["events"]] == sorted(e["date"] for e in r["events"]) and "투자 조언이 아니다" in r["notice"]
+    assert get("/api/calendar", version="zz")[0] == 200                                 # 모델 version과 무관
+
+
 def test_events_422():
     for name, bad in (("kind", "decided"), ("kind", ""), ("kind", "Decision"), ("category", "cn_mp"),
                       ("category", "US"), ("category", "us_mp|trade"), ("since", "2026-1-01"), ("since", "20260101"),
@@ -339,6 +379,7 @@ def test_events_no_table():
         assert get("/api/events", kind="decision", since="2026-01-01", limit=3) == (
             200, {"events": [], "collected": NO_RUNS, "labels": issues.LABELS})
         assert get("/api/events", since="2026-02-30")[0] == get("/api/events", limit=0)[0] == 422   # 검사는 그대로
+        assert get("/api/events/" + "0" * 16)[0] == 404                                 # 단건도 테이블 없이 404
     finally:
         os.environ["KEDT_DB"] = DB
     con = sqlite3.connect(path)
@@ -482,7 +523,7 @@ def test_collect_415_422_409():
             assert code == 422 and r["detail"][0]["loc"][0] == "body", (body, code, r)
         with closing(sqlite3.connect(path)) as con:                                      # 아무것도 돌지 않았다
             assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'event_run'").fetchone()
-        assert get("/api/events/collect")[0] == 405
+        assert get("/api/events/collect")[0] == 422   # GET은 /api/events/{id}로 가서 id 형식 검사에 걸린다(POST 경로는 그대로)
         base, _ = stub()
         started, release = threading.Event(), threading.Event()
 

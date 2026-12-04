@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { CustomSeriesRenderItemAPI, CustomSeriesRenderItemReturn } from 'echarts'
 import {
-  ApiError, fetchEvents, fetchLlmForecasts, fetchLlmStatus, fetchSeries, postLlmRun,
+  ApiError, asError, fetchEvents, fetchLlmForecasts, fetchLlmStatus, fetchSeries, postLlmRun,
   type Events, type LlmForecasts, type LlmItem, type LlmStatus, type Series,
 } from './api'
 import { Chart, LineKey, palette, type Option, type Palette } from './Chart'
@@ -9,7 +9,6 @@ import { FEW_SCORED, UVICORN, fmtLevel, fmtNum, fmtScore, fmtSigned, intervalCha
 
 const SPAN_DAYS = 60 // 기준일 60일 전부터 받으면 관측(영업일) 30개쯤
 const HISTORY_ROWS = 100
-const asError = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, String(e)))
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const row = (k: string, v: string) => `<div class="tt-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`
 const when = (iso: string | null | undefined, now: number) => {

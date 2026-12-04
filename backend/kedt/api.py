@@ -6,7 +6,8 @@ KEDT_MARKET_REFRESH_MIN분마다 일별 시리즈, 평일 16:30 KST 이후 실�
 실행: cd backend && .venv/bin/uvicorn kedt.api:app --port 8000   (127.0.0.1에만 열린다)
 CORS 헤더를 보내지 않는다: 다른 웹 페이지의 스크립트는 응답을 읽지 못하고, application/json 본문의 POST는
 사전 요청(preflight)에서 막힌다. 사전 요청 없이 보낼 수 있는 폼 전송 등은 본문 형식 검사(415)로 막는다.
-/api/events 밖의 엔드포인트는 선택 쿼리 version(12자리 소문자 16진수)을 받는다. 없으면 <모델 폴더>/current의 version.
+GET /api/events/{id}는 이슈 한 건(목록 항목과 같은 모양), GET /api/calendar는 손으로 관리하는 앞으로의 정책 일정(kedt/schedule.csv).
+/api/events·/api/calendar 밖의 엔드포인트는 선택 쿼리 version(12자리 소문자 16진수)을 받는다. 없으면 <모델 폴더>/current의 version.
 DB: 환경변수 KEDT_DB, 모델 폴더: KEDT_MODELS (kedt.ingest·kedt.model과 같다)
 """
 import json
@@ -20,7 +21,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict
 
-from kedt import issues, llm, llmforecast, refresh
+from kedt import issues, llm, llmforecast, refresh, schedule
 from kedt.events import TYPES
 from kedt.ingest import ROOT, asof
 from kedt.model import ARTIFACT_SCHEMA, models_dir, simulate
@@ -31,6 +32,21 @@ EVENT_ID = r"^[0-9a-f]{16}$"  # kedt.issues.event_id
 # ponytail: 프로세스 안의 잠금이라 uvicorn 작업자 1개(기본)에서만 겹침을 막는다. 작업자를 늘리면 DB 쪽 잠금으로.
 COLLECTING = threading.Lock()   # POST /api/events/collect와 자동 수집(kedt.refresh)이 함께 쓴다
 TYPE_OF = {(v[0] or t): t for t, v in TYPES.items()}   # 이슈 category → 사건 연구 유형 id (geo 유형은 일별 지수라 category None)
+
+
+def item(r):
+    """issues.events 행 → API 항목: fetched를 빼고 사건 연구 유형 type을 붙인다."""
+    return dict({k: v for k, v in r.items() if k != "fetched"}, type=TYPE_OF.get(r["category"]))
+
+
+def read_events(con, **kw):
+    """issues.events(con, **kw). event 테이블이 아직 없으면(수집 전) 빈 목록."""
+    try:
+        return issues.events(con, **kw)
+    except sqlite3.OperationalError:
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'event'").fetchone():
+            raise
+        return []
 
 
 @asynccontextmanager
@@ -93,7 +109,7 @@ def meta(art: dict = Depends(artifact)):
             vintage = con.execute("SELECT MAX(vintage) FROM observation WHERE series_id = ?", (s,)).fetchone()[0]
             series[s] = {"label": LABELS[s], "unit": UNITS[s], "n_obs": len(obs), "last_period": last,
                          "last_value": obs.get(last), "prev_period": prev, "prev_value": obs.get(prev),
-                         "vintage": vintage}
+                         "vintage": vintage, "source": SERIES[s][0]}
     out["series"] = series
     return out
 
@@ -140,16 +156,30 @@ def events(kind: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.EVE
     collected: 출처별 마지막 성공 수집 시각(kedt.issues.collected)과 auto(자동 수집 상태, kedt.refresh). 필터와 무관."""
     with closing(connect()) as con:
         try:
-            rows = issues.events(con, category, kind, since, limit, status)  # 인자 검사가 조회보다 먼저
+            rows = read_events(con, category=category, kind=kind, since=since, limit=limit, status=status)  # 인자 검사가 조회보다 먼저
         except ValueError as e:  # 형식은 맞지만 없는 날짜(2026-02-30)
             raise HTTPException(422, str(e))
-        except sqlite3.OperationalError:
-            if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'event'").fetchone():
-                raise
-            rows = []
         collected = dict(issues.collected(con), auto=refresh.status())
-    return {"events": [dict({k: v for k, v in r.items() if k != "fetched"}, type=TYPE_OF.get(r["category"]))
-                       for r in rows], "collected": collected, "labels": issues.LABELS}
+    return {"events": [item(r) for r in rows], "collected": collected, "labels": issues.LABELS}
+
+
+@app.get("/api/events/{id}")
+def event(id: str = Path(pattern=EVENT_ID)):
+    """이슈 한 건: {"event": /api/events 항목과 같은 모양, "labels"}. 없거나 수집을 멈춘 출처의 행이면 404.
+    GET /api/events/collect도 이 함수로 와서 id 형식 검사에 걸려 422다(POST /api/events/collect는 그대로)."""
+    with closing(connect()) as con:
+        rows = read_events(con, id=id)
+    if not rows:
+        raise HTTPException(404, "이슈 %s가 없다" % id)
+    return {"event": item(rows[0]), "labels": issues.LABELS}
+
+
+@app.get("/api/calendar")
+def calendar():
+    """앞으로의 통화정책 회의 일정(kedt/schedule.csv, 손 관리) 전부를 날짜순으로. 지난 일정을 거르는 일은 화면이 한다.
+    at: 시각이 있을 때만 UTC ISO. 모델 version과 무관. 파일이 틀렸으면 500(어느 줄이 왜 틀렸는지 로그에)."""
+    return {"events": schedule.load(), "labels": {"institution": {k: v[0] for k, v in schedule.INSTITUTIONS.items()},
+                                  "source_note": {k: issues.LABELS["source_note"][k] for k in schedule.INSTITUTIONS}}, "notice": schedule.NOTICE}
 
 
 class StatusBody(BaseModel):

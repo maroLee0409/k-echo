@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ApiError, fetchMeta, fetchSeries, fetchSimulation, fetchValidation, type Meta, type Series, type Simulation, type Validation } from './api'
 import {
-  GRID, SHOCK_MAX, SHOCK_MIN, SHOCK_STEP, TILES, UVICORN, addMonths, dayAge, fmtChange, fmtLevel, fmtNum, fmtShock, newestDaily, parseState, serializeState,
+  GRID, SHOCK_MAX, SHOCK_MIN, SHOCK_STEP, TILES, UVICORN, addMonths, dayAge, fmtChange, fmtLevel, fmtNum, fmtShock, newestDaily, parseState, serializeState, tileSeries,
   type Tab, type UrlState,
 } from './lib'
 import { IssuesTab, usePoll } from './IssuesTab'
+import { CalendarTab } from './CalendarTab'
+import { TileDetail } from './TileDetail'
 import { LlmTab } from './LlmTab'
 import { ScenarioTab } from './ScenarioTab'
 import { ValidationTab } from './ValidationTab'
 
 const PRESETS = [-50, -25, 25, 50]
-const TABS: [Tab, string][] = [['scenario', '시나리오'], ['validation', '검증·한계'], ['issues', '이슈'], ['llm', 'Qwen 실험']]
+const TABS: [Tab, string][] = [['scenario', '시나리오'], ['validation', '검증·한계'], ['issues', '이슈'], ['calendar', '일정'], ['llm', 'Qwen 실험']]
 const DEBOUNCE_MS = 200
 const META_POLL_MS = 10 * 60e3
 
@@ -25,11 +27,42 @@ export function App() {
   const [error, setError] = useState<ApiError | null>(null)
   const [retry, setRetry] = useState(0)
   const [jump, setJump] = useState<{ id: string } | null>(null)
-  const update = (p: Partial<UrlState>) => setS((o) => ({ ...o, ...p }))
+  const push = useRef(false) // 다음 URL 변화를 기록으로 남긴다(목록 → 상세만)
+  const update = (p: Partial<UrlState>) => {
+    if (p.issue && !s.issue) push.current = true
+    setS((o) => ({ ...o, ...p }))
+  }
   const fail = (e: unknown) => setError(e instanceof ApiError ? e : new ApiError(0, String(e)))
 
-  // 상태 → URL (뒤로 가기 기록은 남기지 않는다)
-  useEffect(() => history.replaceState(null, '', serializeState(s)), [s])
+  // 상태 → URL. 목록에서 상세를 여는 것만 기록(앱이 연 것이라는 표시를 남긴다), 나머지는 같은 기록을 바꾼다
+  useEffect(() => {
+    const url = serializeState(s)
+    const p = push.current
+    push.current = false
+    if (url === location.search) return
+    if (p) history.pushState({ issue: true }, '', url)
+    else history.replaceState(history.state, '', url)
+  }, [s])
+
+  // 뒤로·앞으로 가기: 주소에서 상태를 다시 만든다
+  useEffect(() => {
+    // 이슈 탭의 상세 → 목록이면 상세를 연 동안 바꾼 상태(type·필터)는 두고 issue만 지운다. 탭이 다른 기록은 주소 값 그대로
+    const f = () => {
+      const n = parseState(location.search)
+      if (n.issue && history.state?.issue === false) history.replaceState({ ...history.state, issue: true }, '') // 목록으로가 지운 표시를 앞으로 가기로 돌아온 상세에 되살린다
+      setS((o) => (o.issue && !n.issue && o.tab === 'issues' && n.tab === 'issues' ? { ...o, issue: null } : n))
+    }
+    addEventListener('popstate', f)
+    return () => removeEventListener('popstate', f)
+  }, [])
+
+  // 목록으로: 앱이 연 상세면 한 칸 뒤로, 공유 링크·새로고침으로 바로 들어왔으면 기록은 두고 상세만 닫는다(외부로 나가지 않게)
+  const closeIssue = () => {
+    if (!history.state?.issue) return update({ issue: null })
+    history.replaceState({ ...history.state, issue: false }, '') // 빠른 두 번째 클릭은 위 경로를 탄다(앱 밖으로 두 칸 가지 않게)
+    history.back()
+  }
+  useEffect(() => { history.scrollRestoration = 'manual' }, []) // 목록 위치는 IssuesView가 복원한다(브라우저 자동 복원이 덮지 않게)
 
   // 모델 메타. v가 없으면 현재 모델의 version을 URL에 적는다
   useEffect(() => {
@@ -51,6 +84,10 @@ export function App() {
   usePoll(() => { if (meta) fetchMeta(meta.version).then((m) => setLive(m.series), () => {}) }, META_POLL_MS)
   const ser = live ?? meta?.series
   const newest = newestDaily(ser)
+  const [tile, setTile] = useState<string | null>(null) // 열어 둔 지표 타일(일별 id). 주소에는 넣지 않는다
+  const tt = TILES.find(([, d]) => d === tile)
+  const tid = tt && tileSeries(ser, tt[1], tt[2])
+  const tileInfo = tid && ser ? ([tid, ser[tid]] as const) : null
 
   // 검증 결과와 수준 보기용 관측(시리즈별 최근 36개월)
   useEffect(() => {
@@ -110,6 +147,14 @@ export function App() {
     tabRefs.current[0]?.focus()
   }
 
+  // 일정 탭의 전체 분석 보기 → 이슈 탭의 유형별 과거 반응(열어 둔 상세는 닫는다). 이슈 탭이 자료를 받아 그린 뒤에 이동한다(IssuesView가 신호를 지운다)
+  const [typesJump, setTypesJump] = useState(false)
+  useEffect(() => { if (s.tab !== 'issues') setTypesJump(false) }, [s.tab]) // 이슈 탭을 그리지 못한 채 떠나면 신호를 지운다
+  const toTypes = (type: string) => {
+    update({ tab: 'issues', type, issue: null })
+    setTypesJump(true)
+  }
+
   const toCurrent = () => {
     setError(null)
     setMeta(null)
@@ -133,7 +178,7 @@ export function App() {
   const versionGone = s.v !== null && (error?.status === 404 || error?.status === 422) // shock은 늘 유효값이라 422는 version 탓
   const down = error && !versionGone && (error.status === 0 || error.status >= 500)
   const issues = s.tab === 'issues'
-  const wide = issues || s.tab === 'llm' // 이슈·Qwen 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
+  const wide = issues || s.tab === 'calendar' || s.tab === 'llm' // 이슈·Qwen 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
 
   return (
     <div className="app">
@@ -146,31 +191,37 @@ export function App() {
         </div>
         <ul className="tiles" aria-label="최근 관측">
           {TILES.map(([name, d, m]) => {
-            const x = ser?.[d] ?? (m ? ser?.[m] : undefined) // 일별이 없으면 월간
+            const sid = tileSeries(ser, d, m) // 일별 관측이 없으면 월간
+            const x = sid ? ser?.[sid] : undefined
             const c = x ? fmtChange(x.last_value, x.prev_value, x.unit) : null
             return (
-              <li key={d} className="tile">
-                <span className="tile-label">{name}</span>
-                <span className="tile-value">{x && x.last_value !== null ? fmtLevel(x.last_value, x.unit) : '—'}</span>
-                {c && (
-                  <span className="tile-chg">
-                    <span aria-hidden="true">{c.text}</span>
-                    <span className="sr-only">{x?.prev_period ?? '직전 관측'} 대비 {c.sr}</span>
+              <li key={d}>
+                <button
+                  id={`tile-${d}`} type="button" className="tile" disabled={!sid} aria-expanded={tile === d} aria-controls={tile === d ? 'tile-detail' : undefined}
+                  onClick={() => setTile(tile === d ? null : d)}
+                >
+                  <span className="tile-label">{name}</span>
+                  <span className="tile-value">{x && x.last_value !== null ? fmtLevel(x.last_value, x.unit) : '—'}</span>
+                  {c && (
+                    <span className="tile-chg">
+                      <span aria-hidden="true">{c.text} 직전 관측 대비</span>
+                      <span className="sr-only">{x?.prev_period ?? '직전 관측'} 대비 {c.sr}</span>
+                    </span>
+                  )}
+                  <span className="tile-meta">
+                    <span className="obs-dot" aria-hidden="true" />{x?.last_period?.length === 7 ? '월간' : '관측'} {x?.last_period ?? ''}
                   </span>
-                )}
-                <span className="tile-meta">
-                  <span className="obs-dot" aria-hidden="true" />{x?.last_period?.length === 7 ? '월간' : '관측'} {x?.last_period ?? ''}
-                </span>
+                </button>
               </li>
             )
           })}
         </ul>
         <div className="stamp">
           <dl>
-            <dt>자료 기준일</dt>
+            <dt>모형 자료 기준일</dt>
             <dd>{meta?.data_asof ?? '—'}</dd>
-            {newest && <><dt>일별 최신</dt><dd>{newest} ({dayAge(newest, Date.now())})</dd></>}
-            <dt>모델</dt>
+            {newest && <><dt>시장 관측일(일별 최신)</dt><dd>{newest} ({dayAge(newest, Date.now())})</dd></>}
+            <dt>모형 버전</dt>
             <dd><code>{meta?.version ?? s.v ?? '—'}</code></dd>
           </dl>
           {meta && (meta.warnings.length > 0 || !meta.stable) && (
@@ -190,6 +241,13 @@ export function App() {
           )}
         </div>
       </header>
+
+      {tileInfo && tile && (
+        <TileDetail
+          id={tileInfo[0]} info={tileInfo[1]} version={meta?.version ?? null}
+          onClose={() => { setTile(null); document.getElementById(`tile-${tile}`)?.focus() }}
+        />
+      )}
 
       {error && (
         <div className="banner" role="alert">
@@ -230,7 +288,9 @@ export function App() {
           </div>
           <div role="tabpanel" id={`panel-${s.tab}`} aria-labelledby={`tab-${s.tab}`} className="tabpanel">
             {issues ? (
-              <IssuesTab s={s} update={update} toScenario={toScenario} />
+              <IssuesTab s={s} update={update} toScenario={toScenario} closeIssue={closeIssue} jump={typesJump} onJumped={() => setTypesJump(false)} />
+            ) : s.tab === 'calendar' ? (
+              <CalendarTab s={s} update={update} toTypes={toTypes} />
             ) : s.tab === 'llm' ? (
               <LlmTab />
             ) : !meta ? (

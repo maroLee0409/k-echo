@@ -3,7 +3,7 @@
 analyze(title, desc, prior, kind) → {categories, countries, direction, direction_label, tone, korea, importance, matched}
   categories: 사전 점수(제목에서 맞은 용어 2점, 설명에서만 맞은 용어 1점, 용어마다 한 번) 높은 순. 공식 출처는 출처의
               category에 PRIOR점을 더한다. 아무것도 안 맞으면 [general 0].
-  countries:  GAZETTEER에 맞은 나라(제목 2점·설명 1점 × 맞은 횟수) 많은 순. 지도 위치는 position(countries).
+  countries:  GAZETTEER에 맞은 나라(제목 2점·설명 1점 × 맞은 횟수) 많은 순. 뉴스(GDELT)의 지도 위치는 position(countries).
   direction:  제목이 말하는 방향만(크기는 만들지 않는다). category에 따라 FAMILIES의 사전을 차례로 보고, 먼저 맞은 사전에서
               제목의 가장 뒤에 나온 낱말(한국어 제목은 서술어가 뒤에 온다). 방향의 대상은 그 낱말이 가리키는 양이다:
               금리(인상 up), 관세(부과·인상 up, 유예·철회 down), 산유량(감산 down, 증산 up), 가격(급등 up, 급락 down).
@@ -168,7 +168,10 @@ def countries(title, desc=""):
 
 
 def position(codes):
-    """지도 위치 나라: 한국 밖에서 가장 많이 언급된 나라, 없으면 KR(언급했으면), 없으면 None(출처 위치를 쓴다)."""
+    """뉴스(GDELT) 전용 지도 위치 나라: 한국 밖에서 가장 많이 언급된 나라, 없으면 KR(언급했으면), 없으면 None.
+    None일 때의 순서(한국어 제목이면 KR, 그래도 없으면 GDELT 기사 위치)는
+    kedt.issues.collect_gdelt가 정한다. 공식 출처는 쓰지 않는다: 중앙은행은 늘 소재지, 연방관보는
+    미국 아닌 나라가 하나일 때 그 나라(kedt.issues.place)."""
     return next((c for c in codes if c != "KR"), "KR" if "KR" in codes else None)
 
 

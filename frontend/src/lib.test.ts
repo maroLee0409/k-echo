@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, fetchMeta, type IssueEvent, type LlmItem, type LlmStatus, type TargetScore } from './api'
 import {
-  MARKER_GAP, MARKER_MAX, MINUS, addMonths, autoLine, countBy, countExcl, dayAge, excludesZero, filterOf, fmtBand, fmtChange, fmtLevel, fmtShock, fmtSigned,
-  foldClusters, kst, markers, matches, newIssues, newestDaily, parseState, pollDue, ratios, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
+  MAP_HOURS, MARKER_MAX, byCount, withinHours, MINUS, addMonths, autoLine, countBy, countExcl, dayAge, excludesZero, filterOf, fmtBand, fmtChange, fmtLevel, fmtShock, fmtSigned,
+  clusterFlow, markerEvents, reaction, relatedCountries, sampleText, typeOfIssue, windowText,
+  foldClusters, countryName, kst, markers, matches, newIssues, newestDaily, parseState, pollDue, ratios, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
   DEFAULT_VIEW, ZOOM_MAX, ZOOM_MIN, clampZoom, readView, stepZoom,
+  chronological, displayOrder, fmtMap, neighbors, parseMap, roundView, seriesSummary, tileSeries, tileStart,
   FEW_SCORED, fmtScore, intervalChart, llmConn, losesToRw, sourceName, sourceText,
   snapShock, sortEvents, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
 } from './lib'
 
 const ISSUE_DEFAULTS = {
-  cat: [] as string[], kind: 'all' as const, src: 'all' as const, kr: false, sort: 'new' as const, pick: null, status: 'all' as const, type: null, esCrisis: false,
+  cat: [] as string[], kind: 'all' as const, src: 'all' as const, kr: false, sort: 'new' as const, pick: null, status: 'all' as const, type: null, issue: null, cal: null, esCrisis: false,
 }
 
 describe('단위 변환', () => {
@@ -114,23 +116,24 @@ describe('이슈 탭 URL 상태', () => {
   it('cat·kind·src·kr·sort·pick·status·type·es_cmp 왕복, 기본값(전체·최신·상태 전체)은 URL에 쓰지 않는다', () => {
     const s = {
       ...parseState(''), tab: 'issues' as const, cat: ['us_mp', 'energy'], kind: 'decision' as const, src: 'news' as const, kr: true, sort: 'imp' as const,
-      pick: { category: 'fx', country: 'KR' }, status: 'approved' as const, type: 'energy', esCrisis: true,
+      pick: 'KR', status: 'approved' as const, type: 'energy', issue: '0123456789abcdef', esCrisis: true,
     }
     const q = serializeState(s)
-    expect(q).toBe('?shock_bp=25&view=change&tab=issues&cat=us_mp,energy&kind=decision&src=news&kr=1&sort=imp&pick=fx:KR&status=approved&type=energy&es_cmp=with_crisis')
+    expect(q).toBe('?shock_bp=25&view=change&tab=issues&cat=us_mp,energy&kind=decision&src=news&kr=1&sort=imp&pick=KR&status=approved&type=energy&issue=0123456789abcdef&es_cmp=with_crisis')
     expect(parseState(q)).toEqual(s)
     expect(serializeState(parseState('?tab=issues'))).toBe('?shock_bp=25&view=change&tab=issues')
     expect(parseState('?kind=all').kind).toBe('all') // 예전 링크
   })
   it('id 모양이 아닌 값과 중복은 버리고, 국가 없는 pick·예전 형식 pick은 무시', () => {
-    const s = parseState('?cat=us_mp,<x>,us_mp,,a%20b&kind=other&src=wire&kr=yes&sort=old&pick=energy:&status=done&type=<b>&es_cmp=1')
+    const s = parseState('?cat=us_mp,<x>,us_mp,,a%20b&kind=other&src=wire&kr=yes&sort=old&pick=energy:&status=done&type=<b>&issue=<i>&es_cmp=1')
     expect(s.cat).toEqual(['us_mp'])
     expect([s.kind, s.src, s.kr, s.sort]).toEqual(['all', 'all', false, 'new'])
     expect(s.pick).toBe(null)
-    expect([s.status, s.type, s.esCrisis]).toEqual(['all', null, false])
-    expect(parseState('?pick=%3Cb%3E:US').pick).toBe(null)
+    expect([s.status, s.type, s.issue, s.esCrisis]).toEqual(['all', null, null, false])
+    expect(parseState('?pick=%3Cb%3E').pick).toBe(null)
     expect(parseState('?pick=energy:eia,fedreg').pick).toBe(null)
-    expect(parseState('?pick=us_mp:US').pick).toEqual({ category: 'us_mp', country: 'US' })
+    expect(parseState('?pick=us_mp:US').pick).toBe('US') // 예전 형식: 콜론 뒤의 국가만
+    expect(parseState('?pick=KR').pick).toBe('KR')
   })
 })
 
@@ -209,9 +212,9 @@ describe('이슈 필터', () => {
     expect(ids({ src: 'all', kind: 'all' })).toEqual(['1', '2', '3', '4', '5', '6'])
     expect(ids({ kr: true })).toEqual(['4', '5'])
     expect(ids({ cat: ['energy', 'kr_mp'] })).toEqual(['2', '3', '4'])
-    expect(ids({ pick: { category: 'energy', country: 'US' } })).toEqual(['2', '3'])
-    expect(ids({ pick: { category: 'fx', country: 'KR' } })).toEqual(['5'])
-    expect(ids({ kind: 'decision', cat: ['energy'], pick: { category: 'energy', country: 'US' } })).toEqual(['3'])
+    expect(ids({ pick: 'US' })).toEqual(['1', '2', '3'])
+    expect(ids({ pick: 'KR' })).toEqual(['4', '5'])
+    expect(ids({ kind: 'decision', cat: ['energy'], pick: 'US' })).toEqual(['3'])
     expect(ids({ status: 'all' })).toEqual(['1', '2', '3', '4', '5', '6'])
     expect(evs.filter((e) => matches({ ...e, status: e.id === '2' ? 'approved' : 'auto' }, { status: 'approved' })).map((e) => e.id)).toEqual(['2'])
     expect(countBy(evs, 'category')).toEqual({ us_mp: 1, energy: 2, kr_mp: 1, fx: 2 })
@@ -270,36 +273,69 @@ describe('자동 수집 한 줄', () => {
 })
 
 describe('지도 표식', () => {
+  const imp = (importance: number) => an({ importance })
   const evs = [
-    ...Array.from({ length: 9 }, (_, i) => ev({ id: `f${i}` })), // 워싱턴 us_mp 9
-    ev({ id: 'e1', source: 'eia', category: 'energy' }),
-    ev({ id: 'e2', source: 'fedreg', category: 'energy' }), // 워싱턴 energy 2 (출처 둘)
-    ev({ id: 't1', source: 'fedreg', category: 'trade' }),
-    ev({ id: 'k1', source: 'bok', category: 'kr_mp', country: 'KR', lat: 37.566, lon: 126.978 }),
-    ev({ id: 'n1', source: 'bok', category: 'kr_mp', country: 'KR', lat: NaN }), // 위치 없음 → 지도 밖
+    ev({ id: 'u1', published: '2026-11-01T00:00:00Z', analysis: imp(30) }),
+    ev({ id: 'u2', category: 'energy', published: '2026-11-02T00:00:00Z', analysis: imp(80) }), // US 가장 중요
+    ev({ id: 'u3', category: 'energy', published: '2026-11-03T00:00:00Z', analysis: imp(10) }),
+    ev({ id: 'u4', category: 'trade', analysis: imp(5) }),
+    ev({ id: 'k1', source: 'bok', category: 'kr_mp', country: 'KR', lat: 37.5665, lon: 126.978, analysis: imp(50) }),
+    ev({ id: 'k2', category: 'fx', country: 'KR', lat: 37, lon: 127.5, analysis: imp(50), published: '2026-11-05T00:00:00Z' }), // 동률 → 더 최신
+    ev({ id: 'k3', category: 'fx', country: 'KR', lat: 37, lon: 127.5 }), // 좌표 2곳 → 더 많은 (37, 127.5)
+    ev({ id: 'n1', category: 'kr_mp', country: 'KR', lat: NaN }), // 위치 없음 → 지도 밖
   ]
-  const ms = markers(evs, ['us_mp', 'kr_mp', 'energy', 'trade'])
-  it('(국가, 범주)마다 하나, 출처별 건수', () => {
-    expect(ms.map((m) => [m.category, m.count])).toEqual([['kr_mp', 1], ['us_mp', 9], ['energy', 2], ['trade', 1]])
-    expect(ms.find((m) => m.category === 'energy')!.sources).toEqual([['eia', 1], ['fedreg', 1]])
+  const ms = markers(evs)
+  it('국가마다 하나, 가장 중요한 이슈의 범주(동률은 최신, 그다음 id), 범주별 건수 많은 순', () => {
+    expect(ms.map((m) => m.country)).toEqual(['US', 'KR']) // 큰 표식 먼저
+    const us = ms[0], kr = ms[1]
+    expect([us.category, us.top, us.count]).toEqual(['energy', { id: 'u2', title: 't', importance: 80 }, 4])
+    expect(us.cats).toEqual([['energy', 2], ['trade', 1], ['us_mp', 1]])
+    expect([kr.category, kr.top.id, kr.count]).toEqual(['fx', 'k2', 3])
+    const same = markers([ev({ id: 'b', analysis: imp(1) }), ev({ id: 'a', category: 'fx', analysis: imp(1) })])
+    expect(same[0].top.id).toBe('a') // 중요도·시각이 같으면 id순
   })
-  it('크기는 건수를 따라 커지고, 최대 건수가 최대 크기', () => {
-    const us = ms.find((m) => m.category === 'us_mp')!
-    const en = ms.find((m) => m.category === 'energy')!
-    const tr = ms.find((m) => m.category === 'trade')!
-    expect(us.size).toBeCloseTo(MARKER_MAX, 6) // 원, k = 1
-    expect(en.size / 1.15).toBeGreaterThan(tr.size / 1.05) // 모양 보정을 빼고 비교
+  it('위치 = 가장 많은 좌표, 동률이면 위도·경도가 작은 쪽(순서와 무관)', () => {
+    expect([ms[1].lat, ms[1].lon]).toEqual([37, 127.5])
+    const t = [ev({ id: 'a', country: 'KR', lat: 37.5, lon: 127 }), ev({ id: 'b', country: 'KR', lat: 37, lon: 127.5 })]
+    expect([markers(t)[0].lat, markers([...t].reverse())[0].lat]).toEqual([37, 37])
   })
-  it('같은 국가의 표식은 겹치지 않고 가운데 정렬, 혼자면 제자리', () => {
-    const dc = ms.filter((m) => m.lon === -77.045)
-    expect(dc).toHaveLength(3)
-    for (let i = 1; i < dc.length; i++) {
-      expect(dc[i].offset[0] - dc[i - 1].offset[0]).toBeCloseTo((dc[i].size + dc[i - 1].size) / 2 + MARKER_GAP, 6)
-    }
-    const left = dc[0].offset[0] - dc[0].size / 2
-    const right = dc[2].offset[0] + dc[2].size / 2
-    expect(left + right).toBeCloseTo(0, 6)
-    expect(ms.find((m) => m.category === 'kr_mp')!.offset).toEqual([0, 0])
+  it('크기는 건수를 따라 커지고(최대 건수 = 최대 크기), 큰 것부터 그린다', () => {
+    const us = ms[0]
+    expect(us.size / 1.15).toBeCloseTo(MARKER_MAX, 6) // 물방울 k = 1.15
+    expect(ms[1].size).toBeLessThan(us.size)
+    const sizes = ms.map((m) => m.size)
+    expect(sizes).toEqual([...sizes].sort((a, b) => b - a))
+  })
+  it('빈 입력은 빈 배열, 입력 순서를 뒤집어도 결과 전체가 같다', () => {
+    expect(markers([])).toEqual([])
+    expect(markers([...evs].reverse())).toEqual(ms)
+  })
+  it('크기가 같으면 국가 코드순으로 그리고, 글·낭독 순서는 건수 내림차순(같으면 국가 이름순)', () => {
+    const t = [ev({ id: 'a', country: 'JP', lat: 35, lon: 139 }), ev({ id: 'b', country: 'CN', lat: 39, lon: 116 }), ev({ id: 'c', country: 'KR', lat: 37, lon: 127 }), ev({ id: 'd', country: 'KR', lat: 37, lon: 127 })]
+    expect(markers(t).map((m) => m.country)).toEqual(['KR', 'CN', 'JP'])
+    expect(byCount(markers(t)).map((m) => m.country)).toEqual(['KR', 'JP', 'CN']) // 일본 < 중국
+  })
+  it('옆으로 벌리는 값은 없다', () => {
+    expect('offset' in ms[0]).toBe(false)
+  })
+})
+
+describe('최근 24시간', () => {
+  const now = Date.parse('2026-11-26T12:00:00Z')
+  const at = (id: string, published: string) => ev({ id, published })
+  it('경계(정확히 24시간은 포함)와 읽지 못하는 시각', () => {
+    const evs = [at('in', '2026-11-25T12:00:00Z'), at('out', '2026-11-25T11:59:59Z'), at('new', '2026-11-26T11:59:00Z'), at('bad', 'not a date'), at('empty', '')]
+    expect(MAP_HOURS).toBe(24)
+    expect(withinHours(evs, now, MAP_HOURS).map((e) => e.id)).toEqual(['in', 'new'])
+    const fut = [at('skew', '2026-11-26T12:05:00Z'), at('far', '2026-12-30T00:00:00Z'), at('edge', '2026-11-27T12:00:00Z')]
+    expect(withinHours(fut, now, MAP_HOURS).map((e) => e.id)).toEqual(['skew', 'edge']) // 시계 어긋남은 세고 먼 미래는 뺀다
+  })
+  it('마커 창 항목 순서 = 중요도 높은 순, 같으면 최신', () => {
+    const a = ev({ id: 'a', published: '2026-11-26T01:00:00Z', analysis: an({ importance: 10 }) })
+    const b = ev({ id: 'b', published: '2026-11-26T02:00:00Z', analysis: an({ importance: 10 }) })
+    const c = ev({ id: 'c', published: '2026-11-26T00:00:00Z', analysis: an({ importance: 90 }) })
+    const d = ev({ id: 'd', country: 'KR' })
+    expect(sortEvents(markerEvents([a, b, c, d], 'US'), 'imp').map((e) => e.id)).toEqual(['c', 'b', 'a'])
   })
 })
 
@@ -516,5 +552,128 @@ describe('이슈 지도 확대', () => {
     expect(readView({ center: ['50%', '50%'] })).toEqual(DEFAULT_VIEW)
     expect(readView({ center: [127] })).toEqual(DEFAULT_VIEW)
     expect(readView(undefined)).toEqual(DEFAULT_VIEW)
+  })
+})
+
+describe('이슈 상세', () => {
+  it('issue는 type과 별개로 왕복하고, id 모양이 아니면 버린다', () => {
+    expect(parseState('?tab=issues&type=energy&issue=ab12').issue).toBe('ab12')
+    expect(serializeState(parseState('?tab=issues&issue=ab12'))).toBe('?shock_bp=25&view=change&tab=issues&issue=ab12')
+    expect(parseState('?issue=a/b').issue).toBe(null)
+  })
+  it('이슈의 유형: type 키가 우선(null 포함), 없으면 범주, 연구 목록이 없으면 알 수 없음', () => {
+    const types = { us_fomc: { category: 'us_mp' } }
+    expect(typeOfIssue(ev({ category: 'us_mp' }), types)).toBe('us_fomc')
+    expect(typeOfIssue(ev({ category: 'fx' }), types)).toBe(null)
+    expect(typeOfIssue(ev({ category: 'us_mp', type: null }), types)).toBe(null)
+    expect(typeOfIssue(ev({ category: 'fx', type: 'x' }), undefined)).toBe('x')
+    expect(typeOfIssue(ev({ category: 'us_mp' }), undefined)).toBe(undefined)
+  })
+  it('관련 국가와 표식이 센 이슈, 묶음 전개(오래된 것부터, 혼자면 없음)', () => {
+    expect(relatedCountries(ev({ country: 'KR', analysis: an({ countries: ['US', 'JP'] }) }))).toEqual([countryName('US'), countryName('JP')])
+    expect(relatedCountries(ev({ country: 'KR' }))).toEqual([countryName('KR')])
+    expect(relatedCountries(ev({ country: '' }))).toEqual([])
+    const a = ev({ id: 'a', published: '2026-11-02T00:00:00Z', analysis: an({ cluster: 'c' }) })
+    const b = ev({ id: 'b', published: '2026-11-01T00:00:00Z', analysis: an({ cluster: 'c' }) })
+    const c = ev({ id: 'c', category: 'fx', country: 'KR' })
+    expect(clusterFlow([a, b, c], a).map((e) => e.id)).toEqual(['b', 'a'])
+    expect(clusterFlow([a, c], a)).toEqual([])
+    expect(markerEvents([a, c], 'KR').map((e) => e.id)).toEqual(['c'])
+  })
+  it('과거 반응: 첫 시차의 점추정·90% 구간, 0 포함은 weak(값은 그대로), 없는 지표는 null, n은 범위', () => {
+    const band = (m: number, lo: number, hi: number, n: number) => ({ mean: [m, 9], se: [], lo68: [], hi68: [], lo90: [lo, 9], hi90: [hi, 9], n: [n, n], r2: [] })
+    const t = { available: true, label: 'x', category: null, main: { kr_fx: band(0.424, 0.1, 0.74, 50), kr_kospi: band(-0.1, -0.5, 0.3, 48), kr_rate3: band(0.02, 0.01, 0.03, 50) } }
+    const outs = { kr_fx: { label: '원·달러', unit: 'percent' }, kr_kospi: { label: 'KOSPI', unit: 'percent' }, kr_rate3: { label: '국고채 3년', unit: 'percentage points' }, kr_rate10: { label: '국고채 10년', unit: 'percentage points' } }
+    const r = reaction(t, outs)
+    expect(r.rows.map((x) => [x.id, x.value, x.band, x.weak])).toEqual([
+      ['kr_fx', '+0.42%', '[+0.10, +0.74]', false],
+      ['kr_kospi', `${MINUS}0.10%`, `[${MINUS}0.50, +0.30]`, true],
+      ['kr_rate3', '+0.0200%p', '[+0.0100, +0.0300]', false], // 작은 값은 넷째 자리까지
+      ['kr_rate10', null, null, false],
+    ])
+    expect(r.n).toBe('48~50')
+    expect(reaction({ available: true, label: 'x', category: null }, outs).n).toBe(null)
+  })
+  it('작은 반응은 0으로 보이지 않게 넷째 자리, 부호 유지', () => {
+    const t = { available: true, label: 'x', category: null, main: { a: { mean: [-0.00276], se: [], lo68: [], hi68: [], lo90: [-0.00404], hi90: [-0.00148], n: [9], r2: [] } } }
+    const [x] = reaction(t, { a: { label: 'A', unit: 'percentage points' } }).rows
+    expect([x.value, x.band, x.weak]).toEqual([`${MINUS}0.0028%p`, `[${MINUS}0.0040, ${MINUS}0.0015]`, false])
+  })
+  it('창 규칙과 표본 문구', () => {
+    expect(windowText('next_day', 1)).toBe('다음 영업일 창: 발표일 종가 → 1영업일 뒤 종가')
+    expect(windowText('same_day', 1)).toBe('당일 창: 전 영업일 종가 → 발표일 종가')
+    const t = { available: true, label: 'x', category: null, sample: { start: '2000-01', end: '2020-12' }, n_events: { main: 40, all: 50 } }
+    expect(sampleText(t)).toBe('2000-01 ~ 2020-12, 사건 40건')
+    expect(sampleText({ ...t, method: 'daily' as const })).toBe('2000-01 ~ 2020-12, 40일')
+  })
+})
+
+describe('지도 보기 주소', () => {
+  it('배율/경도/위도 왕복, 소수 둘째 자리, 기본 보기는 생략', () => {
+    const q = serializeState({ ...parseState('?tab=issues'), map: { zoom: 2, center: [127.5, 36.2] } })
+    expect(q).toBe('?shock_bp=25&view=change&tab=issues&map=2/127.5/36.2')
+    expect(parseState(q).map).toEqual({ zoom: 2, center: [127.5, 36.2] })
+    expect(fmtMap({ zoom: 1.2345, center: [127.5555, -36.004] })).toBe('1.23/127.56/-36')
+    expect(roundView({ zoom: 3.456, center: null })).toEqual({ zoom: 3.46, center: null })
+    expect(parseMap('3')).toEqual({ zoom: 3, center: null })
+    expect(serializeState({ ...parseState('?tab=issues'), map: DEFAULT_VIEW })).toBe('?shock_bp=25&view=change&tab=issues')
+    expect('map' in parseState('?tab=issues')).toBe(false)
+  })
+  it('범위 밖·모양이 틀린 값은 기본 보기', () => {
+    for (const x of ['9/0/0', '0.1/0/0', '2/200/0', '2/0/91', '2/0', 'a/1/2', '2/1/2/3', '2/1e1/2', '', '1']) expect(parseMap(x), x).toBe(null)
+    expect('map' in parseState('?map=2/200/0')).toBe(false)
+  })
+})
+
+describe('타일 그래프·이전 다음 이슈', () => {
+  it('시작일: 일별은 90일 전, 월간은 36개월', () => {
+    expect(tileStart('2026-11-24')).toBe('2026-08-26')
+    expect(tileStart('2026-10')).toBe('2023-11')
+  })
+  it('낭독 요약', () => {
+    expect(seriesSummary('환율', [], '원')).toBe('환율: 표시할 관측이 없다.')
+    expect(seriesSummary('금리', [{ period: '2026-11-01', value: 3 }, { period: '2026-11-02', value: 4 }], '%')).toBe(
+      '금리 최근 관측 2개: 2026-11-01 3.00%에서 2026-11-02 4.00%까지, 최저 3.00%, 최고 4.00%.')
+  })
+  it('이전·다음: 양 끝은 null, 목록에 없으면 null', () => {
+    const o = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+    expect(neighbors(o, 'b')).toEqual({ prev: { id: 'a' }, next: { id: 'c' } })
+    expect(neighbors(o, 'a')).toEqual({ prev: null, next: { id: 'b' } })
+    expect(neighbors(o, 'c')?.next).toBe(null)
+    expect(neighbors(o, 'z')).toBe(null)
+  })
+  it('시간순(오래된 것부터)은 원본을 바꾸지 않는다', () => {
+    const e = (id: string, published: string) => ({ id, published }) as IssueEvent
+    const xs = [e('b', '2026-11-02T00:00:00Z'), e('a', '2026-11-01T00:00:00Z')]
+    expect(chronological(xs).map((x) => x.id)).toEqual(['a', 'b'])
+    expect(xs[0].id).toBe('b')
+  })
+})
+
+describe('일정 cal 키·타일 계열·목록 순서', () => {
+  it('cal: calendar 탭에서만 쓰고, 왕복·정규식 거절', () => {
+    const s = parseState('?tab=calendar&cal=fed-2026-12')
+    expect(s.cal).toBe('fed-2026-12')
+    expect(serializeState(s)).toBe('?shock_bp=25&view=change&tab=calendar&cal=fed-2026-12')
+    expect(parseState('?tab=calendar&cal=a/b').cal).toBe(null)
+    expect(parseState('?tab=calendar&cal=<x>').cal).toBe(null)
+    expect(parseState('?tab=issues').cal).toBe(null)
+    expect(serializeState({ ...s, tab: 'issues' })).not.toContain('cal=')
+  })
+  it('타일 계열: 일별 관측이 없으면 월간, 둘 다 없으면 null', () => {
+    const x = (last_period: string | null) => ({ last_period })
+    expect(tileSeries({ a_d: x('2026-11-25'), a: x('2026-10') }, 'a_d', 'a')).toBe('a_d')
+    expect(tileSeries({ a_d: x(null), a: x('2026-10') }, 'a_d', 'a')).toBe('a')
+    expect(tileSeries({ a_d: x(null), a: x(null) }, 'a_d', 'a')).toBe(null)
+    expect(tileSeries({ a_d: x(null) }, 'a_d', null)).toBe(null)
+    expect(tileSeries(undefined, 'a_d', 'a')).toBe(null)
+  })
+  it('이전·다음 순서: 묶음은 오래된 것부터, 혼자인 것은 그대로', () => {
+    const e = (id: string, published: string) => ({ id, published }) as IssueEvent
+    const folds = [
+      { head: e('h', '2026-11-03T00:00:00Z'), rest: [e('r2', '2026-11-02T00:00:00Z'), e('r1', '2026-11-01T00:00:00Z')] },
+      { head: e('solo', '2026-11-00T00:00:00Z'), rest: [] },
+    ]
+    expect(displayOrder(folds).map((x) => x.id)).toEqual(['r1', 'r2', 'h', 'solo'])
   })
 })

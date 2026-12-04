@@ -1,18 +1,18 @@
 // 순수 함수: 단위 변환, 숫자 형식, URL 상태, 구간 판정, 기준모형 비율, 이슈 묶기
-import type { Auto, Bench, CollectResult, IssueEvent, LlmItem, LlmScore, LlmStatus, Status, TargetScore } from './api'
+import type { Auto, Bench, CollectResult, IssueEvent, LlmItem, LlmScore, LlmStatus, Outcome, Status, TargetScore, TypeStudy } from './api'
 
 export const MINUS = '−'
 export const UVICORN = 'cd backend && .venv/bin/uvicorn kedt.api:app --port 8000'
 
 // 화면 상태 중 URL에 담는 것
 export type View = 'change' | 'level'
-export type Tab = 'scenario' | 'validation' | 'issues' | 'llm'
+export type Tab = 'scenario' | 'validation' | 'issues' | 'calendar' | 'llm'
 export type Kind = 'all' | 'decision'
 export type Src = 'all' | 'official' | 'news' // 공식 발표 = kind가 news가 아닌 것
 export type Sort = 'new' | 'imp'
 export const STATUSES = ['auto', 'approved', 'rejected'] as const
-/** 지도 표식으로 좁힌 범위: 범주 하나 + 국가(place) 하나 */
-export interface Pick { category: string; country: string }
+/** 지도 표식으로 좁힌 범위: 국가(place) 하나 */
+export type Pick = string
 export const COMPARISONS = ['recursive', 'with_crisis', 'pre2020'] as const
 export type Cmp = (typeof COMPARISONS)[number]
 export const CMP_LABEL: Record<Cmp, string> = { recursive: '재귀 식별', with_crisis: '위기 구간 포함', pre2020: '2019년까지 표본' }
@@ -42,6 +42,9 @@ export interface UrlState {
   pick: Pick | null
   status: Status | 'all' // 검토 상태 필터
   type: string | null // 이슈 탭 '유형별 과거 반응'에서 고른 유형
+  cal: string | null // 일정 탭에서 고른 일정 id
+  issue: string | null // 이슈 탭 상세로 연 이슈 id(유형과 별개)
+  map?: MapView // 이슈 지도 보기(없으면 기본 보기: 키 자체가 없다)
   esCrisis: boolean // 시나리오 탭 일별 사건 연구에 위기 구간 포함 추정 겹치기
 }
 
@@ -64,21 +67,25 @@ export function parseState(search: string): UrlState {
   const cmp = (q.get('cmp') ?? '').split(',')
   const tab = q.get('tab')
   const src = q.get('src')
-  const [pc, pk = ''] = (q.get('pick') ?? '').split(':')
+  const pk = (q.get('pick') ?? '').split(':').pop()! // 예전 형식 범주:국가는 국가만 받는다
+  const map = parseMap(q.get('map'))
   return {
     shock: raw === null || raw.trim() === '' ? DEFAULT_SHOCK : snapShock(Number(raw)),
     v: v?.trim() || null, // 형식 검사는 API가 한다(틀리면 422를 화면에 보여 준다)
     view: q.get('view') === 'level' ? 'level' : 'change',
-    tab: tab === 'validation' || tab === 'issues' || tab === 'llm' ? tab : 'scenario',
+    tab: tab === 'validation' || tab === 'issues' || tab === 'calendar' || tab === 'llm' ? tab : 'scenario',
     cmp: COMPARISONS.filter((c) => cmp.includes(c)),
     cat: ids(q.get('cat')),
     kind: q.get('kind') === 'decision' ? 'decision' : 'all',
     src: src === 'official' || src === 'news' ? src : 'all',
     kr: q.get('kr') === '1',
     sort: q.get('sort') === 'imp' ? 'imp' : 'new',
-    pick: ID.test(pc) && ID.test(pk) ? { category: pc, country: pk } : null, // 예전 형식(범주:출처,출처)은 쉼표 때문에 버려진다
+    pick: ID.test(pk) ? pk : null, // 예전 형식(범주:출처,출처)은 쉼표 때문에 버려진다
     status: STATUSES.find((x) => x === q.get('status')) ?? 'all',
     type: ID.test(q.get('type') ?? '') ? q.get('type') : null,
+    issue: ID.test(q.get('issue') ?? '') ? q.get('issue') : null,
+    ...(map && { map }),
+    cal: ID.test(q.get('cal') ?? '') ? q.get('cal') : null,
     esCrisis: q.get('es_cmp') === 'with_crisis',
   }
 }
@@ -98,9 +105,12 @@ export function serializeState(s: UrlState): string {
   if (s.src !== 'all') parts.push(`src=${s.src}`)
   if (s.kr) parts.push('kr=1')
   if (s.sort === 'imp') parts.push('sort=imp')
-  if (s.pick) parts.push(`pick=${s.pick.category}:${s.pick.country}`)
+  if (s.pick) parts.push(`pick=${s.pick}`)
   if (s.status !== 'all') parts.push(`status=${s.status}`)
   if (s.type) parts.push(`type=${s.type}`)
+  if (s.issue) parts.push(`issue=${s.issue}`)
+  if (s.map && !isDefaultView(s.map)) parts.push(`map=${fmtMap(s.map)}`)
+  if (s.cal && s.tab === 'calendar') parts.push(`cal=${s.cal}`)
   if (s.esCrisis) parts.push('es_cmp=with_crisis')
   return '?' + parts.join('&')
 }
@@ -225,7 +235,7 @@ export function matches(e: IssueEvent, f: Filter): boolean {
     (!f.kr || korea(e) >= 1) &&
     (!f.status || f.status === 'all' || e.status === f.status) &&
     (!f.cat?.length || f.cat.includes(e.category)) &&
-    (!f.pick || (e.category === f.pick.category && place(e) === f.pick.country))
+    (!f.pick || place(e) === f.pick)
 }
 
 const ts = (e: { published: string }) => Date.parse(e.published) || 0
@@ -310,56 +320,55 @@ export const SHAPES: Record<string, { d: string; k: number }> = {
 export const shapeOf = (cat: string) => SHAPES[cat] ?? { d: CIRCLE, k: 1 }
 
 export interface Marker {
-  key: string
-  category: string
+  key: string // = country
+  category: string // 그 국가에서 가장 중요한 이슈의 범주(모양·색)
   country: string // place(): 국가 코드
   lat: number
   lon: number
   count: number
-  sources: [string, number][] // 출처별 건수, 많은 순
+  top: { id: string; title: string; importance: number } // 가장 중요한 이슈(규칙 기반 importance)
+  cats: [string, number][] // 범주별 건수, 많은 순
   size: number // px (모양 보정 포함)
-  offset: [number, number] // px, 같은 위치 표식끼리 겹치지 않게
 }
 export const MARKER_MIN = 20 // 두 자리 숫자가 마름모 안에 들어가는 크기
 export const MARKER_MAX = 34 // 서울·도쿄 표식(1280px에서 약 33px 떨어짐)이 크게 겹치지 않는 크기
-export const MARKER_GAP = 4
+export const MAP_HOURS = 24
+
+/** 게재 시각이 now와 양쪽으로 hours시간 안인 이슈(시계가 조금 어긋난 건 세고, 먼 미래 날짜와 읽지 못하는 시각은 뺀다) */
+export const withinHours = (evs: IssueEvent[], now: number, hours: number) =>
+  evs.filter((e) => { const t = Date.parse(e.published); return Number.isFinite(t) && Math.abs(now - t) <= hours * 3600e3 })
+
+/** 글 목록·낭독용: 건수 내림차순, 같으면 국가 이름순(그리는 순서와 별개) */
+export const byCount = (ms: Marker[]) => [...ms].sort((a, b) => b.count - a.count || countryName(a.country).localeCompare(countryName(b.country)))
 
 /**
- * (국가, 범주)마다 표식 하나. 위치 = 이슈의 위·경도(API가 언급된 국가에 맞춘다), 국가의 첫 이슈 좌표.
- * 크기 = 최소 + 나머지 × √(건수/최대) → 넓이가 건수를 따라간다. 같은 국가의 표식은 범주 순서대로 가로 한 줄에 가운데 맞춰 놓는다.
- * 위·경도가 없는 건은 지도에 없다(목록에는 있다).
+ * 국가(place)마다 표식 하나. 위치 = 그 국가 이슈 좌표 중 가장 많은 것(동률이면 위도·경도 작은 쪽), 모양·색 = 가장 중요한 이슈의 범주
+ * (importance 큰 것, 같으면 최신, 같으면 id순). 크기 = 최소 + 나머지 × √(건수/최대) → 넓이가 건수를 따라간다.
+ * 큰 표식이 먼저(아래), 작은 표식이 나중(위)에 오게 정렬한다. 위·경도가 없는 건은 지도에 없다(목록에는 있다).
  */
-export function markers(evs: IssueEvent[], order: string[]): Marker[] {
-  const by = new Map<string, Marker & { src: Map<string, number> }>()
+export function markers(evs: IssueEvent[]): Marker[] {
+  const by = new Map<string, IssueEvent[]>()
   for (const e of evs) {
     if (!Number.isFinite(e.lat) || !Number.isFinite(e.lon)) continue
-    const country = place(e)
-    const key = `${country}|${e.category}`
-    let m = by.get(key)
-    if (!m) by.set(key, (m = { key, country, category: e.category, lat: e.lat, lon: e.lon, count: 0, sources: [], size: 0, offset: [0, 0], src: new Map() }))
-    m.count++
-    m.src.set(e.source, (m.src.get(e.source) ?? 0) + 1)
+    by.set(place(e), [...(by.get(place(e)) ?? []), e])
   }
-  const rank = (c: string) => (order.includes(c) ? order.indexOf(c) : order.length)
-  const ms = [...by.values()].sort((a, b) => a.country.localeCompare(b.country) || rank(a.category) - rank(b.category) || a.category.localeCompare(b.category))
-  const max = Math.max(...ms.map((m) => m.count))
-  for (const m of ms) {
-    m.size = (MARKER_MIN + (MARKER_MAX - MARKER_MIN) * Math.sqrt(m.count / max)) * shapeOf(m.category).k
-    m.sources = [...m.src].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-  }
-  // 같은 위치끼리 가로로 나란히(정렬돼 있어 이웃한다)
-  for (let i = 0; i < ms.length; ) {
-    let j = i
-    while (j < ms.length && ms[j].country === ms[i].country) j++
-    const g = ms.slice(i, j)
-    let x = -(g.reduce((w, m) => w + m.size, 0) + MARKER_GAP * (g.length - 1)) / 2
-    for (const m of g) {
-      m.offset = [x + m.size / 2, 0]
-      x += m.size + MARKER_GAP
+  const imp = (e: IssueEvent) => e.analysis?.importance ?? 0
+  const ms = [...by].map(([country, g]) => {
+    const top = g.reduce((a, b) => (imp(b) - imp(a) || ts(b) - ts(a) || (b.id < a.id ? 1 : -1)) > 0 ? b : a)
+    const at = new Map<string, { lat: number; lon: number; n: number }>()
+    for (const e of g) { const k = `${e.lat},${e.lon}`; const p = at.get(k) ?? { lat: e.lat, lon: e.lon, n: 0 }; p.n++; at.set(k, p) }
+    const pos = [...at.values()].sort((a, b) => b.n - a.n || a.lat - b.lat || a.lon - b.lon)[0]
+    const cats = new Map<string, number>()
+    for (const e of g) cats.set(e.category, (cats.get(e.category) ?? 0) + 1)
+    return {
+      key: country, category: top.category, country, lat: pos.lat, lon: pos.lon, count: g.length,
+      top: { id: top.id, title: top.title, importance: imp(top) },
+      cats: [...cats].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), size: 0,
     }
-    i = j
-  }
-  return ms.map(({ src: _s, ...m }) => m)
+  })
+  const max = Math.max(...ms.map((m) => m.count))
+  for (const m of ms) m.size = (MARKER_MIN + (MARKER_MAX - MARKER_MIN) * Math.sqrt(m.count / max)) * shapeOf(m.category).k
+  return ms.sort((a, b) => b.size - a.size || a.country.localeCompare(b.country))
 }
 
 // 이슈 지도 확대: 1 = 기본 보기(북미 서해안 ~ 일본). 0.5면 좁은 지도에서도 남반구까지 세계 전체, 8이면 서울·도쿄 표식이 확실히 떨어진다
@@ -377,12 +386,110 @@ export function readView(geo: { zoom?: number; center?: (number | string)[] } | 
   return { zoom: clampZoom(geo?.zoom ?? 1), center: c?.length === 2 && c.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (c as number[]) : null }
 }
 
+const r2 = (x: number) => Number(x.toFixed(2))
+export const isDefaultView = (v: MapView) => v.zoom === 1 && !v.center
+/** 주소에 쓰는 보기: 소수 둘째 자리까지 */
+export const roundView = (v: MapView): MapView => ({ zoom: r2(v.zoom), center: v.center && [r2(v.center[0]), r2(v.center[1])] })
+export const sameView = (a: MapView, b: MapView) => a.zoom === b.zoom && String(a.center) === String(b.center)
+/** 배율/경도/위도(가운데를 모르면 배율만). 쓸 수 없는 값이 하나라도 있으면 null = 기본 보기 */
+export function parseMap(x: string | null): MapView | null {
+  const p = (x ?? '').split('/')
+  const n = p.map((t) => (/^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN))
+  if ((p.length !== 1 && p.length !== 3) || n.some(Number.isNaN)) return null
+  const [z, lon, lat] = n
+  if (z < ZOOM_MIN || z > ZOOM_MAX || (p.length === 3 && (Math.abs(lon) > 180 || Math.abs(lat) > 90))) return null
+  const v = { zoom: z, center: p.length === 3 ? [lon, lat] : null }
+  return isDefaultView(v) ? null : v
+}
+export const fmtMap = (v: MapView) => { const r = roundView(v); return [r.zoom, ...(r.center ?? [])].join('/') }
+
+/** 상단 타일 그래프의 시작일: 일별은 약 90일 전, 월간은 36개월 전('YYYY-MM') */
+export const tileStart = (period: string) =>
+  period.length === 10 ? new Date(Date.parse(period + 'T00:00:00Z') - 90 * 864e5).toISOString().slice(0, 10) : addMonths(period, -35)
+
+/** 타일이 보일 계열: 일별에 관측이 있으면 일별, 없으면 월간, 그것도 없으면 null */
+export const tileSeries = (ser: Record<string, { last_period: string | null }> | undefined, d: string, m: string | null) =>
+  ser?.[d]?.last_period ? d : m && ser?.[m]?.last_period ? m : null
+
+/** 목록에 보이는 순서(이전·다음 이슈의 순서): 묶음은 펼친 전개 순서(오래된 것부터), 혼자인 것은 타임라인 순서 */
+export const displayOrder = (folds: { head: IssueEvent; rest: IssueEvent[] }[]) =>
+  folds.flatMap((f) => (f.rest.length ? chronological([f.head, ...f.rest]) : [f.head]))
+
+/** 그래프 낭독용 요약: 처음·마지막 관측과 최저·최고 */
+export function seriesSummary(label: string, obs: { period: string; value: number }[], unit: string): string {
+  if (!obs.length) return `${label}: 표시할 관측이 없다.`
+  const vs = obs.map((o) => o.value)
+  const f = (v: number) => fmtLevel(v, unit)
+  return `${label} 최근 관측 ${obs.length}개: ${obs[0].period} ${f(obs[0].value)}에서 ${obs[obs.length - 1].period} ${f(obs[obs.length - 1].value)}까지, 최저 ${f(Math.min(...vs))}, 최고 ${f(Math.max(...vs))}.`
+}
+
+/** 목록 순서(묶음을 편 순서)에서 이 이슈의 이전·다음. 목록에 없으면 null */
+export function neighbors<T extends { id: string }>(order: T[], id: string): { prev: T | null; next: T | null } | null {
+  const i = order.findIndex((e) => e.id === id)
+  return i < 0 ? null : { prev: order[i - 1] ?? null, next: order[i + 1] ?? null }
+}
+
 /** 90% 구간이 0을 벗어난 칸 수(일별·월간 표의 * 표시와 같은 판정) */
 export const countExcl = (bands: { lo90: number[]; hi90: number[] }[], idx?: number[]) =>
   bands.reduce((n, b) => n + (idx ?? b.lo90.map((_, i) => i)).filter((i) => excludesZero(b.lo90[i], b.hi90[i])).length, 0)
 
 // FOMC 서프라이즈의 표준편차(2년물 기준). API가 주지 않아 DESIGN.md §10의 값을 쓴다
 export const TYPICAL_SURPRISE_BP = 4
+
+/** 이 이슈의 유형: type 키가 있으면 그것(null = 연결된 연구 없음), 없는 예전 API는 범주로 찾는다. 연구 목록을 못 받았으면 알 수 없어 undefined */
+export function typeOfIssue(e: IssueEvent, types: Record<string, { category: string | null }> | undefined): string | null | undefined {
+  return e.type !== undefined ? e.type : types ? typeForCategory(types, e.category) : undefined
+}
+
+/** 이슈가 언급한 국가 이름들: analysis.countries, 없으면 country(빈 값이면 없음) */
+export function relatedCountries(e: IssueEvent): string[] {
+  const cs = e.analysis?.countries?.length ? e.analysis.countries : e.country ? [e.country] : []
+  return cs.map(countryName)
+}
+
+/** 표식 하나가 센 이슈들(markers()와 같은 조건: 국가가 같고 위·경도가 있다) */
+export const markerEvents = (evs: IssueEvent[], country: string) =>
+  evs.filter((e) => place(e) === country && Number.isFinite(e.lat) && Number.isFinite(e.lon))
+
+/** 같은 묶음(cluster)의 이슈를 오래된 것부터. 자기 포함. 묶음이 없거나 혼자면 빈 배열 */
+export function clusterFlow(evs: IssueEvent[], e: IssueEvent): IssueEvent[] {
+  const c = e.analysis?.cluster
+  const g = c ? evs.filter((x) => x.analysis?.cluster === c) : []
+  return g.length > 1 ? chronological(g) : []
+}
+/** 오래된 것부터 */
+export const chronological = (evs: IssueEvent[]) => [...evs].sort((a, b) => ts(a) - ts(b))
+
+/** API 오류 한 줄: 'HTTP 404 · 사유', 연결이 안 되면 '연결 실패 · 사유' */
+export const apiLine = (e: { status: number; detail: string }) => `${e.status ? `HTTP ${e.status}` : '연결 실패'} · ${e.detail}`
+
+/** 같은 유형의 과거 반응 한 줄씩: 주 결과의 첫 시차, 90% 구간. 구간이 0을 포함하면 weak(값은 그대로). 결과에 없는 지표는 value가 null */
+export function reaction(t: TypeStudy, outcomes: Record<string, Outcome>) {
+  const rows = Object.keys(outcomes).map((id) => {
+    const b = t.main?.[id]
+    const u = responseUnit(outcomes[id].unit)
+    if (!b || b.mean[0] === undefined) return { id, label: outcomes[id].label, value: null, band: null, weak: false }
+    // 한 줄 안에서 자릿수를 맞춘다. 가장 큰 값이 0.1보다 작으면 둘째 자리 반올림에 0으로 보이므로 넷째 자리까지
+    const d = Math.max(Math.abs(b.mean[0]), Math.abs(b.lo90[0]), Math.abs(b.hi90[0])) < 0.1 ? 4 : 2
+    return {
+      id, label: outcomes[id].label, value: fmtSigned(b.mean[0], d) + u, band: `[${fmtSigned(b.lo90[0], d)}, ${fmtSigned(b.hi90[0], d)}]`,
+      weak: !excludesZero(b.lo90[0], b.hi90[0]),
+    }
+  })
+  const ns = Object.keys(outcomes).flatMap((id) => t.main?.[id]?.n[0] ?? [])
+  const n = ns.length ? (Math.min(...ns) === Math.max(...ns) ? String(ns[0]) : `${Math.min(...ns)}~${Math.max(...ns)}`) : null
+  return { rows, n }
+}
+
+/** 창 규칙 한 줄(h = 첫 시차). 모르는 규칙은 API 글자 그대로 */
+export const windowText = (rule: string | undefined, h: number) =>
+  rule === 'next_day' ? `다음 영업일 창: 발표일 종가 → ${h}영업일 뒤 종가`
+    : rule === 'same_day' ? `당일 창: 전 영업일 종가 → ${h === 1 ? '발표일' : `발표일부터 ${h}번째 영업일`} 종가`
+    : rule ?? '—'
+
+/** 표본 기간과 수: 일별 회귀는 'N일', 그 밖은 '사건 N건' */
+export const sampleText = (t: TypeStudy) =>
+  `${t.sample ? `${t.sample.start} ~ ${t.sample.end}` : '—'}${t.n_events ? `, ${t.method === 'daily' ? `${t.n_events.main}일` : `사건 ${t.n_events.main}건`}` : ''}`
 
 /** 이슈 범주 → 유형별 사건 연구의 유형 id(없으면 null) */
 export function typeForCategory(types: Record<string, { category: string | null }>, cat: string): string | null {

@@ -279,7 +279,7 @@ def test_clusters():
 
 
 def test_analyse_missing():
-    """분석 전에 넣은 행: 제목으로 분석하고 지도 위치만 분석에 맞춘다(다른 열은 그대로). 두 번째 호출은 0."""
+    """분석 전에 넣은 행: 제목으로 분석만 하고 event 열은 그대로 둔다. 두 번째 호출은 0."""
     con = db()
     rows = [("a" * 16, "fedreg", "trade", "other", "2026-11-01T00:00:00Z",
              "Implementing the Lindsey O. Graham Sanctioning Russia and Iran Act of 2026", "https://x.org/1", "US",
@@ -288,12 +288,81 @@ def test_analyse_missing():
              "KR", 37.5665, 126.978, "2026-11-24T00:00:00Z", "auto")]
     con.executemany("INSERT INTO event VALUES (%s)" % ",".join("?" * 12), rows)
     assert issues.analyse_missing(con) == 2 and issues.analyse_missing(con) == 0
-    got = con.execute("SELECT * FROM event ORDER BY id").fetchall()
-    assert got[0] == rows[0][:7] + ("RU", 55.7558, 37.6173) + rows[0][10:], got[0]                 # 러시아가 먼저 나온다
-    assert got[1] == rows[1]                                                                       # 출처 나라: 출처 소재지
+    assert con.execute("SELECT * FROM event ORDER BY id").fetchall() == rows
     e = {x["id"]: x for x in issues.events(con)}
     assert e["a" * 16]["category"] == "trade" and e["a" * 16]["analysis"]["categories"][0]["id"] == "geo"
+    assert e["a" * 16]["analysis"]["countries"][0] == "RU"                                          # 언급 국가는 분석에 남는다
     assert e["b" * 16]["analysis"]["korea"] == 2 and e["b" * 16]["analysis"]["cluster"] == "b" * 16
+
+
+def test_place_target_country():
+    """연방관보: 미국 아닌 나라가 정확히 하나일 때만 그 나라, 아니면 소재지. 중앙은행은 늘 소재지, gdelt는 where."""
+    us, kr = ("US", 38.9072, -77.0369), ("KR",) + tuple(news.GAZETTEER["KR"][:2])
+    for countries, want in ((["US", "KR"], "KR"), (["US", "CA"], "CA"), (["CN"], "CN"), (["US", "MX", "CA"], "US"),
+                            (["RU", "IR"], "US"), (["KR", "CN"], "US"), (["US"], "US"), ([], "US")):
+        assert issues.place("fedreg", countries)[0] == want, countries
+    assert issues.place("fedreg", ["US"]) == us and issues.place("fedreg", ["US", "KR"]) == kr
+    assert issues.place("fed", ["KR", "CN"]) == us and issues.place("bok", ["US"])[0] == "KR"
+    assert issues.place("gdelt", ["US"], ("JP", 35.0, 139.0)) == ("JP", 35.0, 139.0)
+
+
+def test_place_rules_and_fix_places():
+    """중앙은행은 다른 나라를 말해도 소재지, 연방관보는 상대국이 하나면 그 나라(미국이 먼저여도, 한국만이면 KR), 없거나 둘 이상이면 미국,
+    gdelt는 항목의 위치. fix_places는 지금 규칙의 위치로 맞추고(분석 없는 연방관보·gdelt·RETIRED 행은 그대로) 두 번째는 0.
+    수집 실행이 부른다."""
+    con = db()
+    pub = "2026-11-01T00:00:00Z"
+    fr = lambda n, title: issues.store(con, "fedreg", [{"title": title, "url": "https://x.org/%d" % n, "published": pub,
+                                                        "subtype": ""}], "2026-11-24T00:00:00Z")
+    fr(1, "Section 301 Investigation of Vietnam's Acts, Policies, and Practices Related to Digital Trade")
+    fr(2, "Fiscal Year 2027 Tariff-Rate Quota Allocations")                      # 나라 없음
+    fr(3, "Adjusting Imports from the United States and Canada")                 # 미국이 먼저여도 상대국
+    fr(4, "Notice on Korea Steel Imports")                                       # 한국만
+    fr(6, "Implementing the U.S.-Korea Strategic Trade and Investment Deal")      # 한국도 상대국이 된다
+    issues.store(con, "bok", [{"title": "미국 연준 통화정책 관련 통화정책방향(2026.11.26)", "url": "https://x.org/5",
+                               "published": "2026-11-26T01:00:00Z", "subtype": ""}], "2026-11-26T00:00:00Z")
+    issues.store(con, "gdelt", gdelt_items([("일본 증시가 급등했다", 2, "2026-11-24T05:00:00Z")], where=("JP", 35.0, 139.0)),
+                 "2026-11-24T06:00:00Z")
+    pos = lambda: {r[0]: r[1:] for r in con.execute("SELECT title, country, lat, lon FROM event")}
+    got = pos()
+    by = lambda start: next(v for k, v in got.items() if k.startswith(start))
+    assert by("Section 301")[0] == "VN" and by("Section 301")[1:] == tuple(news.GAZETTEER["VN"][:2])
+    assert by("Fiscal")[0] == "US" and by("Adjusting")[0] == "CA" and by("Notice on Korea")[0] == "KR"
+    assert by("Implementing")[0] == "KR"
+    assert by("미국 연준") == ("KR", 37.5665, 126.978)                                       # 중앙은행: 미국을 말해도 소재지
+    assert by("일본 증시")[0] == "JP"
+    assert "VN" in next(x for x in issues.events(con) if x["title"].startswith("Section"))["analysis"]["countries"]
+    vn, us = by("Section 301"), (("US", 38.9072, -77.0369))
+    with con:                                                                   # 옛 규칙·지난 수정으로 어긋난 행, RETIRED 행
+        con.execute("UPDATE event SET country = 'US', lat = 38.9072, lon = -77.0369 WHERE title LIKE 'Section 301%'")   # (a)
+        con.execute("UPDATE event SET country = 'US', lat = 38.9072, lon = -77.0369 WHERE source = 'bok'")               # (b)
+        con.execute("UPDATE event SET lat = 0 WHERE title LIKE 'Fiscal%'")                                             # (c) 나라만 맞다
+        con.execute("INSERT INTO event VALUES ('%s', 'yna', 'markets', 'news', '2026-11-02T00:00:00Z', '옛 행', "
+                    "'https://old.example/1', 'US', 38.9072, -77.0369, '2026-11-24T00:00:00Z', 'auto')" % ("c" * 16))
+        con.execute("INSERT INTO event VALUES ('%s', 'fedreg', 'trade', 'other', '2026-11-02T00:00:00Z', 'China 분석 전', "
+                    "'https://x.org/9', 'CN', 39.9, 116.4, '2026-11-24T00:00:00Z', 'auto')" % ("d" * 16))   # 분석 없음, 소재지가 아닌 곳
+    for n, bad in ((7, "{not json"), (8, '{"x": 1}'), (9, '{"countries": ["ZZ"]}')):   # 읽을 수 없는 분석: 그 행만 건너뛴다
+        with con:
+            con.execute("INSERT INTO event VALUES ('%s', 'fedreg', 'trade', 'other', '2026-11-02T00:00:00Z', 'bad%d', "
+                        "'https://x.org/b%d', 'CN', 39.9, 116.4, '2026-11-24T00:00:00Z', 'auto')" % (str(n) * 16, n, n))
+            con.execute("INSERT INTO event_analysis VALUES (?, ?, ?, '2026-11-24T00:00:00Z')", (str(n) * 16, str(n) * 16, bad))
+    assert issues.fix_places(con) == 3 and issues.fix_places(con) == 0
+    after = pos()
+    assert after["옛 행"] == us and after["China 분석 전"] == ("CN", 39.9, 116.4)            # 분석 없는 행은 그대로
+    assert [after["bad%d" % n] for n in (7, 8, 9)] == [("CN", 39.9, 116.4)] * 3
+    assert {k: v for k, v in after.items() if k not in ("옛 행", "China 분석 전", "bad7", "bad8", "bad9")} == got
+    with con:
+        con.execute("UPDATE event SET country = 'CN', lat = 39.9, lon = 116.4 WHERE title LIKE 'Fiscal%'")
+    called = []
+    real = issues.fix_places
+    issues.fix_places = lambda c: called.append(real(c)) or called[-1]
+    try:
+        issues.collect_once(con, lambda url: (_ for _ in ()).throw(OSError("offline")))   # 받기는 모두 실패해도 부른다
+    finally:
+        issues.fix_places = real
+    fin = pos()                                                                 # 수집 실행이 분석을 채운 뒤 두 행을 고쳤다
+    assert called == [2] and fin["China 분석 전"][0] == "CN" and fin["옛 행"] == us
+    assert fin["Fiscal Year 2027 Tariff-Rate Quota Allocations"] == after["Fiscal Year 2027 Tariff-Rate Quota Allocations"]
 
 
 # ---- 자동 수집(kedt.refresh): 대역으로 1회, 예외, 잠금, 끄기 ----

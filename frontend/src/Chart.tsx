@@ -40,7 +40,7 @@ export function Chart({ option, label, onClick, onRoam }: {
     chart.current = c
     c.on('click', 'series', (p) => click.current?.(p.dataIndex)) // 끌기(4px 넘게 움직임)는 zrender가 클릭으로 치지 않는다
     c.on('georoam', () => roam.current?.(c))
-    const ro = new ResizeObserver(() => c.resize())
+    const ro = new ResizeObserver(() => { c.resize(); c.dispatchAction({ type: 'hideTip' }) }) // 떠 있던 말풍선은 옛 위치에 남는다
     ro.observe(el.current!)
     return () => {
       ro.disconnect()
@@ -50,7 +50,9 @@ export function Chart({ option, label, onClick, onRoam }: {
   }, [])
 
   useEffect(() => {
-    chart.current?.setOption({ ...option, animation: !reducedMotion() }, { notMerge: true })
+    const tip = (t: unknown) => ({ ...(t as object), confine: true }) // 말풍선이 차트 상자 밖(문서 밖)으로 나가지 않게
+    const tooltip = option.tooltip && (Array.isArray(option.tooltip) ? option.tooltip.map(tip) : tip(option.tooltip))
+    chart.current?.setOption({ ...option, ...(tooltip && { tooltip }), animation: !reducedMotion() } as Option, { notMerge: true })
   }, [option])
 
   return <div ref={el} className="chart" role="img" aria-label={label} />

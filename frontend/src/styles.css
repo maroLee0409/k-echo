@@ -101,7 +101,12 @@ li + li { margin-top: 4px; }
 .tile {
   min-width: 0; display: flex; flex-direction: column; gap: 2px;
   padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg);
+  width: 100%; height: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
+.tile:hover:not(:disabled), .tile[aria-expanded="true"] { border-color: var(--ink-3); }
+.tile[aria-expanded="true"] { background: var(--surface-2); }
+.tile-detail { margin-top: 12px; }
+.tile-detail .chart { height: 180px; margin-top: 8px; }
 .tile-label { font-size: 12px; color: var(--ink-2); }
 .tile-value { font-size: 18px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .tile-chg { font: 12px/1.4 var(--font-mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -138,13 +143,16 @@ li + li { margin-top: 4px; }
 /* 본문 + 우측 입력 */
 .body { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 16px; margin-top: 16px; align-items: start; }
 main { min-width: 0; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; } /* 좁으면 탭 줄 안에서만 가로 스크롤(막대는 숨겨 아래 선을 가리지 않는다) */
+.tabs::-webkit-scrollbar { display: none; }
 .tabs button {
   font: inherit; font-size: 14px; color: var(--ink-2); background: none; cursor: pointer;
-  border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; margin-bottom: -1px;
+  border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; margin-bottom: -1px; white-space: nowrap; flex: none;
 }
+@media (max-width: 600px) { .tabs { gap: 0; } .tabs button { padding: 8px 9px; } }
 .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
 .tabs button:hover { color: var(--ink); }
+.tabs button:focus-visible { outline-offset: -4px; } /* 탭 줄이 넘침을 자르므로 윤곽선은 안쪽에 */
 .tabpanel { display: flex; flex-direction: column; gap: 16px; padding-top: 16px; }
 
 .panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 14px 16px; }
@@ -185,7 +193,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .card-title { font-weight: 600; font-size: 13px; }
 .card-unit { font: 11px var(--font-mono); color: var(--ink-3); }
 .card-sum { flex-basis: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
-.chart { height: 180px; width: 100%; }
+.chart { height: 180px; width: 100%; overflow: hidden; } /* 숨은 말풍선이 옛 위치에서 문서 폭을 늘리지 않게(말풍선은 confine으로 늘 상자 안) */
 .chart-empty { display: grid; place-items: center; }
 
 /* 차트 툴팁(ECharts가 이 마크업을 만든다) */
@@ -194,7 +202,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .tt-row b { font-weight: 500; }
 
 /* 표 */
-.scroll { overflow-x: auto; }
+.scroll { overflow-x: auto; position: relative; } /* 안의 .sr-only(absolute)가 스크롤 상자를 빠져나가 문서가 넓어지지 않게 */
 table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
 caption { caption-side: top; text-align: left; color: var(--ink-2); font-size: 12px; padding-bottom: 8px; }
 th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -208,9 +216,9 @@ td.lose { background: var(--lose-bg); font-weight: 700; }
 .select { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
 select { font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; }
 
-.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; font-size: 13px; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0; font-size: 13px; }
 .facts dt { color: var(--ink-3); }
-.facts dd { margin: 0; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
 .assumptions li { color: var(--ink-2); }
 
 /* 우측 입력 패널: 두 탭 모두에서 보인다 */
@@ -241,16 +249,22 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 6px 0 0;
 .cat-chip[aria-pressed="true"] { color: var(--ink); background: var(--surface-2); border-color: var(--ink-2); font-weight: 600; }
 .cat-chip .n { font: 11px var(--font-mono); color: var(--ink-3); }
 .glyph { flex: none; }
-.iss-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); gap: 16px; align-items: start; }
-.iss-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-/* 넓은 화면: 목록만 따로 스크롤(지도·과거 반응은 페이지와 함께) */
-.iss-list { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.iss { display: flex; flex-direction: column; gap: 16px; }
+/* DOM 순서 = 지도 → 목록(또는 상세) → 과거 반응. 좁은 화면은 그대로 한 열 */
+.iss-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.iss-layout > * { min-width: 0; }
 .iss-map .chart { height: 360px; margin-top: 8px; background: var(--bg); border-radius: var(--radius); }
 .map-wrap { position: relative; }
 .map-zoom { position: absolute; top: 16px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
 .map-zoom .btn { width: 30px; height: 30px; padding: 0; font-size: 16px; line-height: 1; background: var(--surface-2); }
 .map-hint { margin: 4px 0 0; }
 .filter-row { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
+.mk-win { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.mk-win h3 { margin-top: 0; color: var(--ink); }
+.mk-win .evs { max-height: 220px; overflow-y: auto; }
+.mk-item { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; }
+.mk-item time { flex: none; font: 12px var(--font-mono); color: var(--ink-3); }
+.mk-item .link { text-align: left; }
 .marker-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 10px 0 0; }
 .marker-list li + li { margin-top: 0; }
 .types { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
@@ -296,11 +310,27 @@ details summary { cursor: pointer; color: var(--ink-2); }
 .fresh { border-color: var(--accent-ink); color: var(--accent-ink); background: var(--surface-2); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
 .related { margin-top: 4px; font-size: 12px; }
 .related summary { color: var(--ink-3); }
-.related .evs { margin-left: 14px; padding-left: 10px; border-left: 1px solid var(--line); }
-.related .ev:last-child { border-bottom: 0; }
+.related .flow { margin-left: 14px; padding-left: 10px; border-left: 1px solid var(--line); }
+.flow .badge { white-space: nowrap; }
 .ev-title { display: block; margin: 2px 0; color: var(--ink); }
-a.ev-title { text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
-a.ev-title:hover { text-decoration-color: var(--ink); }
+button.ev-title {
+  font: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px;
+}
+button.ev-title:hover { text-decoration-color: var(--ink); }
+
+/* 이슈 상세 */
+.iss-detail h2 { margin: 10px 0 6px; font-size: 17px; line-height: 1.4; }
+.iss-detail h3 { margin-top: 20px; }
+.rx { list-style: none; padding: 0; margin: 8px 0; }
+.rx li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 4px 0; border-bottom: 1px solid var(--grid); }
+.rx-name { min-width: 7.5em; color: var(--ink-2); }
+.flow { list-style: none; padding: 0; margin: 8px 0; }
+.flow li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--grid); font-size: 13px; }
+.flow time { font: 12px var(--font-mono); color: var(--ink-3); }
+.flow .link { text-align: left; }
+.flow li > * { min-width: 0; overflow-wrap: anywhere; }
+.flow li > :nth-child(3) { grid-column: 1 / -1; } /* 첫 줄 시각 · 출처, 둘째 줄 제목(전체 폭) */
 
 /* Qwen 실험 탭 */
 .exp-tag {
@@ -319,10 +349,20 @@ a.ev-title:hover { text-decoration-color: var(--ink); }
 .code-block { margin: 6px 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
 .lose-mark { font-weight: 700; color: var(--ink); white-space: nowrap; }
 
+/* 넓은 화면: 왼쪽 = 지도 위·과거 반응 아래, 오른쪽 = 목록(또는 상세)이 두 행을 차지하고 따로 스크롤. 둘째 행이 남는 높이를 가져가서 둘 사이가 벌어지지 않는다 */
+@media (min-width: 1101px) {
+  .iss-layout {
+    grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); grid-template-rows: auto 1fr;
+    grid-template-areas: "map list" "types list";
+  }
+  .iss-map { grid-area: map; }
+  .iss-types { grid-area: types; }
+  .iss-list { grid-area: list; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
 @media (max-width: 1100px) {
   .body { grid-template-columns: minmax(0, 1fr) 260px; }
-  .iss-layout { grid-template-columns: minmax(0, 1fr); }
-  .iss-list { position: static; max-height: none; overflow: visible; }
+  /* 상세가 열려 있으면 독립 화면: 상세 → 과거 반응만 */
+  .iss.has-detail > :not(.iss-layout), .iss.has-detail .iss-map { display: none; }
 }
 /* 좁은 화면(목표 밖): 입력 패널을 위로 올리고 고정을 푼다 */
 @media (max-width: 860px) {
@@ -333,3 +373,16 @@ a.ev-title:hover { text-decoration-color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* 일정 탭 */
+.cal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.cal h3 { margin: 16px 0 6px; font-size: 14px; }
+.cal-ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cal-row { width: 100%; display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 4px 10px; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.cal-row.sel { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
+.cal-marks { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.cal-detail h2 { margin: 0 0 6px; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.cal-wrap { overflow-wrap: anywhere; }
+.cal-detail h3 { margin-top: 20px; }
+@media (min-width: 1101px) { .cal-detail { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; } }
+@media (max-width: 1100px) { .cal { grid-template-columns: minmax(0, 1fr); } }
