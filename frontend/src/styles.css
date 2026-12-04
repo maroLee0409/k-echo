@@ -22,12 +22,8 @@
   --cmp-crisis: #c98500;
   --cmp-pre2020: #d55181;
   --lose-bg: rgba(255, 255, 255, 0.06);
-  /* Qwen 실험(언어모형) 출력: 통계 모형의 파랑과 구별되는 보라. 위험 색 아님 */
-  --llm: #b39cf5;
-  --llm-68: rgba(179, 156, 245, 0.36);
-  --llm-wash: rgba(179, 156, 245, 0.07);
   --focus: #f2f4f5;
-  /* 이슈 범주(지도 표식·칩). 밝은 중간 채도, 빨강·경고 노랑 없음. 표식 안 숫자(--bg)와 대비 8.9 이상 */
+  /* 이슈 범주(범주 칩·카드의 표식 색). 밝은 중간 채도, 빨강·경고 노랑 없음 */
   --cat-us_mp: #86b6ef;
   --cat-eu_mp: #6fcfb0;
   --cat-jp_mp: #b8a6f0;
@@ -41,9 +37,6 @@
   --cat-markets: #eec3a6;
   --cat-general: #aab3bd;
   --cat-other: #aab3bd;
-  --map-land: #1b232c;
-  --map-border: #34404d;
-  --map-kr: #2e3b49;
   --radius: 6px;
   --font-ui: 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif;
   --font-mono: 'SF Mono', 'JetBrains Mono', 'D2Coding', ui-monospace, Menlo, Consolas, monospace;
@@ -250,23 +243,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 6px 0 0;
 .cat-chip .n { font: 11px var(--font-mono); color: var(--ink-3); }
 .glyph { flex: none; }
 .iss { display: flex; flex-direction: column; gap: 16px; }
-/* DOM 순서 = 지도 → 목록(또는 상세) → 과거 반응. 좁은 화면은 그대로 한 열 */
+/* DOM 순서 = 목록(또는 상세) → 과거 반응. 좁은 화면은 그대로 한 열 */
 .iss-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .iss-layout > * { min-width: 0; }
-.iss-map .chart { height: 360px; margin-top: 8px; background: var(--bg); border-radius: var(--radius); }
-.map-wrap { position: relative; }
-.map-zoom { position: absolute; top: 16px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
-.map-zoom .btn { width: 30px; height: 30px; padding: 0; font-size: 16px; line-height: 1; background: var(--surface-2); }
-.map-hint { margin: 4px 0 0; }
 .filter-row { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
-.mk-win { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
-.mk-win h3 { margin-top: 0; color: var(--ink); }
-.mk-win .evs { max-height: 220px; overflow-y: auto; }
-.mk-item { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; }
-.mk-item time { flex: none; font: 12px var(--font-mono); color: var(--ink-3); }
-.mk-item .link { text-align: left; }
-.marker-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 10px 0 0; }
-.marker-list li + li { margin-top: 0; }
 .types { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
 .types legend { float: left; margin-right: 4px; }
 .types label { position: relative; }
@@ -282,8 +262,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); margin: 6px 0 0;
 .st-approved .status { color: var(--accent-ink); border: 1px solid var(--accent-ink); }
 .st-rejected .status { color: var(--ink-2); border-style: solid; }
 .st-rejected .ev-title { color: var(--ink-3); }
-.llm { margin: 2px 0; font-size: 13px; color: var(--ink-2); }
-.llm-tag { font: 11px var(--font-mono); color: var(--ink-3); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; margin-right: 4px; }
 .ev-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
 .btn-sm { font-size: 12px; padding: 1px 8px; }
 .btn:disabled { opacity: 0.55; cursor: default; }
@@ -293,7 +271,6 @@ details summary { cursor: pointer; color: var(--ink-2); }
 .review-sum { margin: 4px 0 8px; }
 .contents { display: contents; }
 .review-err { margin: 4px 0 0; padding: 4px 8px; font-size: 12px; border-left: 3px solid var(--ink-2); background: var(--surface-2); }
-.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
 .evs { list-style: none; padding: 0; margin: 0; }
 .evs li + li { margin-top: 0; }
 .ev { padding: 8px 0; border-bottom: 1px solid var(--grid); }
@@ -332,37 +309,17 @@ button.ev-title:hover { text-decoration-color: var(--ink); }
 .flow li > * { min-width: 0; overflow-wrap: anywhere; }
 .flow li > :nth-child(3) { grid-column: 1 / -1; } /* 첫 줄 시각 · 출처, 둘째 줄 제목(전체 폭) */
 
-/* Qwen 실험 탭 */
-.exp-tag {
-  display: inline-block; font: 600 11px/1.5 var(--font-mono); color: var(--llm); letter-spacing: 0.04em;
-  border: 1px dashed var(--llm); border-radius: 3px; padding: 0 5px; vertical-align: middle;
-}
-.exp-intro { border-left: 4px solid var(--llm); }
-.exp-intro .lede { color: var(--ink); }
-.llm-est { color: var(--llm); }
-.llm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr)); gap: 10px; margin-top: 12px; }
-.llm-card .chart { height: 200px; }
-.llm-card figcaption { align-items: center; }
-.llm-card table { font-size: 12px; }
-.conn { font-size: 13px; font-weight: 500; margin-left: 8px; color: var(--ink-2); }
-.conn-ok { color: var(--ink); }
-.code-block { margin: 6px 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
-.lose-mark { font-weight: 700; color: var(--ink); white-space: nowrap; }
 
-/* 넓은 화면: 왼쪽 = 지도 위·과거 반응 아래, 오른쪽 = 목록(또는 상세)이 두 행을 차지하고 따로 스크롤. 둘째 행이 남는 높이를 가져가서 둘 사이가 벌어지지 않는다 */
+/* 넓은 화면: 왼쪽 = 과거 반응, 오른쪽 = 목록(또는 상세)이 따로 스크롤 */
 @media (min-width: 1101px) {
-  .iss-layout {
-    grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); grid-template-rows: auto 1fr;
-    grid-template-areas: "map list" "types list";
-  }
-  .iss-map { grid-area: map; }
+  .iss-layout { grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); grid-template-areas: "types list"; }
   .iss-types { grid-area: types; }
   .iss-list { grid-area: list; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
 }
 @media (max-width: 1100px) {
   .body { grid-template-columns: minmax(0, 1fr) 260px; }
   /* 상세가 열려 있으면 독립 화면: 상세 → 과거 반응만 */
-  .iss.has-detail > :not(.iss-layout), .iss.has-detail .iss-map { display: none; }
+  .iss.has-detail > :not(.iss-layout) { display: none; }
 }
 /* 좁은 화면(목표 밖): 입력 패널을 위로 올리고 고정을 푼다 */
 @media (max-width: 860px) {

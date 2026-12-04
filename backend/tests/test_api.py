@@ -26,16 +26,13 @@ import pandas as pd
 import uvicorn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import issues, llmforecast, model, refresh  # noqa: E402
-from kedt.annotate import NOTE_SCHEMA  # noqa: E402
+from kedt import issues, model, refresh  # noqa: E402
 from kedt.api import COLLECTING, app  # noqa: E402
 from kedt.ingest import SCHEMA, asof, store  # noqa: E402
 from kedt.model import SPEC, build, dumps, save, simulate  # noqa: E402
 from kedt.series import LABELS, SERIES, UNITS  # noqa: E402
 from test_events import synth_daily  # noqa: E402
 from test_issues import stub  # noqa: E402
-from test_llm import Standin, completion  # noqa: E402  (KEDT_LLM_*를 지운다: 시험마다 llm_env로 켠다)
-from test_llm import env as llm_env  # noqa: E402
 
 
 def no_network(url):
@@ -65,11 +62,9 @@ BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("ecb", "", "Monetary policy decisions", "2026-01-01T00:00:00Z"),                               # decision, since 경계
     ("fedreg", "", "Fiscal Year 2027 Tariff-Rate Quota Allocations", "2025-12-31T23:59:59Z"),     # other
 ]
-EVENT_KEYS = ["id", "source", "category", "kind", "published", "title", "url", "country", "lat", "lon", "status", "note",
+EVENT_KEYS = ["id", "source", "category", "kind", "published", "title", "url", "country", "lat", "lon", "status",
               "analysis", "type"]
 FED_ID = issues.event_id("fed", "https://x.org/%d" % EVENTS.index(FED))
-FED_NOTE = {"model": "claude-opus-5-5", "title_ko": "연준, FOMC 성명 발표", "category": "us_mp", "kind": "decision",
-            "relevance": 2, "reason": "미국 기준금리 결정은 환율과 금리에 바로 닿는다."}
 
 
 def months(start, n):
@@ -105,9 +100,6 @@ def synth():
     for i, (src, sub, title, pub) in enumerate(EVENTS):
         issues.store(con, src, [{"title": title, "url": "https://x.org/%d" % i, "published": pub, "subtype": sub}],
                      "2026-11-24T00:00:00Z")
-    con.execute(NOTE_SCHEMA)
-    con.execute("INSERT INTO event_note VALUES (?, ?, ?, ?, ?, ?, ?, '2026-11-24T00:00:00Z')",
-                [FED_ID] + list(FED_NOTE.values()))
     con.commit()
     art = build(con, spec=dict(SPEC, boot_reps=20))
     con.close()
@@ -283,7 +275,7 @@ def test_events():
     robot = r["events"][2]
     assert dict(robot, analysis=None) == {
         "id": rid, "source": "fedreg", "category": "trade", "kind": "decision", "published": ROBOT[3], "title": ROBOT[2],
-        "url": url, "country": "US", "lat": 38.9072, "lon": -77.0369, "status": "auto", "note": None, "analysis": None,
+        "url": url, "country": "US", "lat": 38.9072, "lon": -77.0369, "status": "auto", "analysis": None,
         "type": "trade"}
     assert robot["analysis"] == {"categories": [{"id": "trade", "score": 5}], "countries": ["US"], "direction": None,
                                  "direction_label": None, "tone": None, "korea": 0, "importance": 45,
@@ -292,8 +284,8 @@ def test_events():
     assert [e["analysis"]["categories"][0]["id"] for e in r["events"]] == ["kr_mp", "us_mp", "trade", "eu_mp", "trade"]
     assert r["events"][0]["analysis"]["korea"] == 2 and r["events"][0]["country"] == "KR"   # 한국은행 출처
     assert titles(kind="news") == [] and titles(category="geo") == [] and titles(category="general") == []
-    assert r["events"][1]["id"] == FED_ID and r["events"][1]["note"] == FED_NOTE              # LLM 제안(미검토)
-    assert r["events"][1]["kind"] == "decision" and [e["note"] for e in r["events"]].count(None) == 4
+    assert r["events"][1]["id"] == FED_ID and r["events"][1]["kind"] == "decision"
+    assert all("note" not in e for e in r["events"])                                          # LLM 제안은 없다
     assert r["labels"]["status"] == {"auto": "자동 분류", "approved": "승인", "rejected": "기각"}
     assert titles(status="auto") == [x[2] for x in EVENTS] and titles(status="approved") == titles(status="rejected") == []
     assert titles(kind="decision") == [FED[2], ROBOT[2], ECB[2]]
@@ -319,7 +311,7 @@ def test_event_one():
     for e in r["events"]:                                                               # 목록 항목과 같은 dict
         code, one = get("/api/events/" + e["id"])
         assert code == 200 and list(one) == ["event", "labels"] and one["event"] == e and one["labels"] == issues.LABELS, one
-    assert get("/api/events/" + FED_ID)[1]["event"]["note"] == FED_NOTE
+    assert "note" not in get("/api/events/" + FED_ID)[1]["event"]
     code, r = get("/api/events/" + "0" * 16)                                           # 형식은 맞지만 없는 id
     assert code == 404 and r["detail"] == "이슈 %s가 없다" % ("0" * 16), (code, r)
     for bad in ("zz", "A" * 16, "0" * 15, "0" * 17, "status"):
@@ -384,25 +376,6 @@ def test_events_no_table():
         os.environ["KEDT_DB"] = DB
     con = sqlite3.connect(path)
     assert con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall() == [("observation",)]
-    con.close()
-
-
-def test_events_no_note_table():
-    """event_note 테이블이 없으면(kedt.annotate를 돌리기 전) note는 모두 null. 테이블을 만들지 않는다."""
-    path = os.path.join(TMP, "no_note.sqlite")
-    con = sqlite3.connect(path)
-    con.execute(issues.SCHEMA)
-    issues.store(con, "fed", [{"title": FED[2], "url": "https://x.org/1", "published": FED[3], "subtype": ""}], "2026-11-24")
-    con.close()
-    os.environ["KEDT_DB"] = path
-    try:
-        code, r = get("/api/events", status="auto")
-        assert code == 200 and [(e["id"], e["note"]) for e in r["events"]] == [(FED_ID, None)], (code, r)
-    finally:
-        os.environ["KEDT_DB"] = DB
-    con = sqlite3.connect(path)
-    assert con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall() == [("event",),
-                                                                                                  ("event_analysis",)]
     con.close()
 
 
@@ -685,110 +658,6 @@ def test_db_read_only():
         logging.disable(logging.NOTSET)
         os.environ["KEDT_DB"] = DB
     assert not os.path.exists(missing)
-
-
-LLM_STATUS_KEYS = ["configured", "host", "model", "reachable", "models", "checked", "error", "no_ai_sources"]
-FORECAST_KEYS = ["targets", "horizons", "latest", "history", "score", "runs", "limits"]
-ITEM_KEYS = ["target", "k", "target_date", "point", "lo68", "hi68", "lo90", "hi90", "p_up", "rw", "reason"]
-RUN = "/api/llm/forecast/run"
-
-
-def test_llm_status():
-    with llm_env(None):
-        assert get("/api/llm/status") == (200, {"configured": False, "host": None, "model": None, "reachable": None,
-                                                "models": [], "checked": None, "error": None,
-                                                "no_ai_sources": ["gdelt", "yna"]})
-    s = Standin(models=("test-model", "other"))
-    try:
-        with llm_env(s.base, "test-model", "sk-api-SECRET"):
-            code, r = get("/api/llm/status")
-            assert code == 200 and list(r) == LLM_STATUS_KEYS, r
-            assert (r["configured"], r["host"], r["model"], r["reachable"], r["models"], r["error"]) == (
-                True, "127.0.0.1:%d" % s.port, "test-model", True, ["other", "test-model"], None), r
-            assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", r["checked"]) and "SECRET" not in json.dumps(r)
-            assert get("/api/llm/status")[1] == r and len(s.requests) == 1                     # 1분 캐시
-    finally:
-        s.close()
-
-
-def test_llm_forecasts_empty():
-    code, r = get("/api/llm/forecasts")                                    # 실행 전: llm 테이블이 없다
-    assert code == 200 and list(r) == FORECAST_KEYS, r
-    assert r["targets"] == {t: {"label": LABELS[t], "unit": UNITS[t]} for t in llmforecast.TARGETS}
-    assert r["horizons"] == [1, 5] and r["latest"] is None and r["history"] == [] and r["runs"] == []
-    assert r["score"] == {t: {k: {"n": 0, "rmse": None, "rmse_rw": None, "ratio": None, "cover68": None, "cover90": None,
-                                  "hit": None} for k in ("1", "5")} for t in llmforecast.TARGETS}
-    assert r["limits"] and all(isinstance(x, str) for x in r["limits"])
-
-
-def llm_db(name):
-    """합성 DB 사본에 대상 4개의 오늘(KST) 관측을 더한다: 기준일 = 오늘, 1영업일 목표일은 아직 오지 않았다."""
-    path = copy_db(name)
-    today = datetime.datetime.now(llmforecast.KST).date().isoformat()
-    with closing(sqlite3.connect(path)) as con:
-        for t in llmforecast.TARGETS:
-            obs = asof(con, t)
-            store(con, t, {today: obs[max(obs)]}, today)
-    return path, today
-
-
-def test_llm_run():
-    path, today = llm_db("llm.sqlite")
-    s = Standin()
-    try:
-        with llm_env(None):
-            assert post(RUN, {}, "text/plain")[0] == 415
-            code, r = post(RUN, {})
-            assert code == 503 and "KEDT_LLM_BASE_URL" in r["detail"], (code, r)
-        with llm_env(s.base, "test-model"):
-            for ctype, body in (("text/plain", {}), ("application/x-www-form-urlencoded", b""), (None, {}), ("", {})):
-                code, r = post(RUN, body, ctype)
-                assert code == 415 and "application/json" in r["detail"], (ctype, code, r)
-            for body in ({"x": 1}, [], "go", None, b"", b"{"):
-                code, r = post(RUN, body)
-                assert code == 422 and r["detail"][0]["loc"][0] == "body", (body, code, r)
-            assert s.requests == [] and get(RUN)[0] == 405
-            with closing(sqlite3.connect(path)) as con:
-                assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'llm_run'").fetchone()
-            code, r = post(RUN, {})
-            assert code == 200 and list(r) == ["ok", "run_id", "error"] and r["ok"] is True and r["error"] is None, r
-            (_, path_, _, body), = s.requests
-            assert path_ == "/v1/chat/completions" and body["model"] == "test-model"
-            assert body["response_format"]["json_schema"]["schema"] == llmforecast.ANSWER
-            assert json.loads(body["messages"][1]["content"].split("\n", 1)[1])["origin"] == today
-            assert post(RUN, {}) == (200, {"ok": True, "run_id": r["run_id"], "error": None}) and len(s.requests) == 1
-            code, f = get("/api/llm/forecasts")
-            assert code == 200 and list(f) == FORECAST_KEYS
-            assert list(f["latest"]) == ["run_id", "made_at", "model", "origin", "items"]
-            assert (f["latest"]["run_id"], f["latest"]["model"], f["latest"]["origin"]) == (r["run_id"], "test-model", today)
-            assert [list(x) for x in f["latest"]["items"]] == [ITEM_KEYS] * 8
-            assert [(x["target"], x["k"]) for x in f["latest"]["items"]] == [(t, k) for t in llmforecast.TARGETS for k in (1, 5)]
-            assert all(x["point"] == x["rw"] and x["target_date"] > today for x in f["latest"]["items"])
-            assert len(f["history"]) == 8 and all(x["actual"] is None and x["error"] is None and x["run_id"] == r["run_id"]
-                                                  and x["origin"] == today for x in f["history"])
-            assert [(x["run_id"], x["ok"], x["error"]) for x in f["runs"]] == [(r["run_id"], True, None)]
-            assert f["score"]["kr_fx_d"]["1"]["n"] == 0
-            assert llmforecast.RUNNING.acquire(blocking=False)
-            try:
-                code, x = post(RUN, {})
-                assert code == 409 and "진행 중" in x["detail"], (code, x)
-            finally:
-                llmforecast.RUNNING.release()
-        s.reply = lambda m, p, b: (200, completion({"kr_fx_d": {}}))
-        with llm_env(s.base, "model-b"):
-            code, x = post(RUN, {})                                                          # 검증 실패: 200, ok false
-            assert code == 200 and x["ok"] is False and x["run_id"] and "대상이" in x["error"], x
-        s.reply = lambda m, p, b: (500, b"internal BODY")
-        with llm_env(s.base, "model-b", "sk-SECRET"):
-            code, x = post(RUN, {})                                                          # 서버 오류: 200, ok false
-            assert code == 200 and x["ok"] is False and x["error"] == "127.0.0.1:%d: HTTP 500 Internal Server Error" % s.port
-        runs = get("/api/llm/forecasts")[1]["runs"]
-        assert [y["ok"] for y in runs] == [False, False, True] and runs[0]["error"].endswith("Internal Server Error")
-        assert get("/api/llm/forecasts")[1]["latest"]["run_id"] == r["run_id"]               # 실패는 latest가 아니다
-        assert not llmforecast.RUNNING.locked()
-    finally:
-        s.close()
-        os.environ["KEDT_DB"] = DB
 
 
 def serve():

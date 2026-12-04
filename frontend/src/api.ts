@@ -142,10 +142,7 @@ export interface Validation {
 }
 
 export type Status = 'auto' | 'approved' | 'rejected'
-/** LLM 제안(미검토). 수치는 없다 */
-export interface Note { model: string; title_ko: string; category: string; kind: string; relevance: number; reason: string }
-
-/** 규칙 기반 분석(LLM 아님). 예전 이슈·API에는 없다 */
+/** 규칙 기반 분석. 예전 이슈·API에는 없다 */
 export interface Analysis {
   categories: { id: string; score: number }[]
   countries: string[] // ISO 코드
@@ -175,7 +172,6 @@ export interface IssueEvent {
   lat: number // 언급된 국가 위치
   lon: number
   status: Status
-  note?: Note | null
   analysis?: Analysis | null
   type?: string | null // 유형별 사건 연구의 유형 id. 키가 없으면(예전 API) 범주로 찾는다
 }
@@ -240,36 +236,6 @@ export const postStatus = (id: string, status: Status) =>
   call<{ id: string; status: Status }>(`/api/events/${encodeURIComponent(id)}/status`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }),
   })
-
-// ── Qwen 실험(언어모형 예측). 시나리오 탭의 통계 모형과 별개 ──
-
-export interface LlmStatus {
-  configured: boolean; host: string | null; model: string | null; reachable: boolean | null; models: string[]
-  checked: string | null; error: string | null; no_ai_sources: string[] // 모델에 보내지 않는 출처 id
-}
-/** 예측 한 건: target(시리즈 id)의 k영업일 뒤 값. rw = 무변화 예측(기준일 관측). p_up = 상승 확률(0~1) */
-export interface LlmItem {
-  target: string; k: number; target_date: string; point: number; lo68: number; hi68: number; lo90: number; hi90: number
-  p_up: number | null; rw: number; reason: string
-}
-export interface LlmPast extends LlmItem { run_id: string; origin: string; actual: number | null; error: number | null } // actual은 그날 관측이 나와야 채워진다
-/** 채점: 무변화(rw)와 같은 대상·시차끼리. 건수가 없으면 수치는 null */
-export interface LlmScore { n: number; rmse: number | null; rmse_rw: number | null; ratio: number | null; cover68: number | null; cover90: number | null; hit: number | null }
-export interface LlmRun { run_id: string; made_at: string; model: string; ok: boolean; error: string | null }
-export interface LlmForecasts {
-  targets: Record<string, { label: string; unit: string }>
-  horizons: number[]
-  latest: { run_id: string; made_at: string; model: string; origin: string; items: LlmItem[] } | null
-  history: LlmPast[]
-  score: Record<string, Record<string, LlmScore>> // target → k → 점수
-  runs: LlmRun[]
-  limits: string[]
-}
-export const fetchLlmStatus = () => get<LlmStatus>('llm/status', {})
-export const fetchLlmForecasts = () => get<LlmForecasts>('llm/forecasts', {})
-/** 지금 예측 한 번. 503 = 모델 설정 없음, 409 = 이미 실행 중 */
-export const postLlmRun = () =>
-  call<{ ok: boolean; run_id: string | null; error: string | null }>('/api/llm/forecast/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
 
 // ── 일정(손으로 관리하는 공식 일정) ──
 

@@ -12,7 +12,6 @@ export function palette() {
     accent: g('--accent'), accentInk: g('--accent-ink'), band68: g('--band-68'), band90: g('--band-90'),
     wash: g('--forecast-wash'), obs: g('--obs'), axis: g('--axis'), grid: g('--grid'), ink: g('--ink'),
     ink3: g('--ink-3'), surface2: g('--surface-2'), line: g('--line'), font: g('--font-ui'),
-    llm: g('--llm'), llm68: g('--llm-68'), llmWash: g('--llm-wash'),
     cmp: { recursive: g('--cmp-recursive'), with_crisis: g('--cmp-crisis'), pre2020: g('--cmp-pre2020') },
   }
 }
@@ -25,21 +24,14 @@ export const DASH = {
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** ECharts 캔버스 하나. label = 화면 낭독기용 요약(차트는 role=img). onClick = 계열 항목을 누르면 dataIndex. onRoam = 지도 확대·이동 뒤(차트에서 보기를 읽는다) */
-export function Chart({ option, label, onClick, onRoam }: {
-  option: Option; label: string; onClick?: (dataIndex: number) => void; onRoam?: (c: echarts.ECharts) => void
-}) {
+/** ECharts 캔버스 하나. label = 화면 낭독기용 요약(차트는 role=img) */
+export function Chart({ option, label }: { option: Option; label: string }) {
   const el = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
-  const click = useRef(onClick)
-  const roam = useRef(onRoam)
-  useEffect(() => { click.current = onClick; roam.current = onRoam })
 
   useEffect(() => {
     const c = echarts.init(el.current!)
     chart.current = c
-    c.on('click', 'series', (p) => click.current?.(p.dataIndex)) // 끌기(4px 넘게 움직임)는 zrender가 클릭으로 치지 않는다
-    c.on('georoam', () => roam.current?.(c))
     const ro = new ResizeObserver(() => { c.resize(); c.dispatchAction({ type: 'hideTip' }) }) // 떠 있던 말풍선은 옛 위치에 남는다
     ro.observe(el.current!)
     return () => {

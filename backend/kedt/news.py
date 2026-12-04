@@ -1,4 +1,4 @@
-"""이슈 제목(+ 뉴스 RSS 설명) → 규칙 기반 분석. LLM 없음, 같은 입력이면 같은 결과. 사전은 이 파일 맨 위 한 곳에 둔다.
+"""이슈 제목(+ 뉴스 RSS 설명) → 규칙 기반 분석. 같은 입력이면 같은 결과. 사전은 이 파일 맨 위 한 곳에 둔다.
 
 analyze(title, desc, prior, kind) → {categories, countries, direction, direction_label, tone, korea, importance, matched}
   categories: 사전 점수(제목에서 맞은 용어 2점, 설명에서만 맞은 용어 1점, 용어마다 한 번) 높은 순. 공식 출처는 출처의

@@ -66,9 +66,6 @@ SOURCES = {
     "gdelt": (None, None, None, None, GDELT_STREAMS),
 }
 RETIRED = {"yna"}         # 더 받지 않는 출처. DB에 남은 행은 events()가 기본으로 뺀다(include_retired=True면 넣는다)
-# LLM 입력에서 빼는 출처(kedt.llm). yna: 이용 조건이 AI 이용을 금지. gdelt: 데이터 자체는 재사용 가능하나 제목은 각 언론사의
-# 것이고 언론사별 AI 이용 조건을 확인하지 않았다. 모델에는 공식 발표와 시장 자료만 보낸다.
-NO_AI_SOURCES = {"yna", "gdelt"}
 
 # ---- GDELT (검토는 여기만) -----------------------------------------------------------------------------------------
 # 이용 조건(https://www.gdeltproject.org/about.html, 2026-11-25 확인): "unlimited and unrestricted use for any academic,
@@ -147,10 +144,8 @@ LABELS = {
     "status": {"auto": "자동 분류", "approved": "승인", "rejected": "기각"},
 }
 CATEGORIES = tuple(LABELS["category"])
-KINDS = ("decision", "other")          # 공식 출처의 종류(kedt.annotate가 제안하는 값)
 EVENT_KINDS = tuple(LABELS["kind"])   # event.kind 전부: 공식 둘 + news
 STATUSES = tuple(LABELS["status"])
-NOTE_KEYS = ("model", "title_ko", "category", "kind", "relevance", "reason")  # event_note(kedt.annotate)에서 돌려줄 열
 UA = "Mozilla/5.0 (compatible; feed-reader/1.0)"
 TIMEOUT = 30
 PAUSE = 1.0   # 같은 사이트에 보내는 요청 사이 최소 간격(초)
@@ -527,7 +522,6 @@ def has(con, table):
 def events(con, category=None, kind=None, since=None, limit=300, status=None, include_retired=False, id=None):
     """event 행을 최신순 dict 목록으로. since(날짜 또는 ISO 시각) 이후 게재분만, 최대 limit개. id를 주면 그 행만(없으면 빈 목록).
     RETIRED 출처의 행은 include_retired=True일 때만.
-    행마다 note: LLM 제안(kedt.annotate의 event_note, NOTE_KEYS) dict, 없거나 event_note 테이블이 없으면 None.
     analysis: kedt.news 분석 dict + cluster(묶음 id)·cluster_size(묶음의 항목 수), 아직 없으면 None."""
     if category is not None and category not in CATEGORIES:
         raise ValueError("알 수 없는 category: %r" % (category,))
@@ -551,18 +545,16 @@ def events(con, category=None, kind=None, since=None, limit=300, status=None, in
     if not include_retired:
         where.append("e.source NOT IN (%s)" % ",".join("?" * len(RETIRED)))
         args += sorted(RETIRED)
-    noted, analysed = has(con, "event_note"), has(con, "event_analysis")
-    extra = [("n." + k) if noted else "NULL" for k in NOTE_KEYS] + (
-        ["a.data", "a.cluster", "(SELECT COUNT(*) FROM event_analysis b WHERE b.cluster = a.cluster)"] if analysed
-        else ["NULL"] * 3)
+    analysed = has(con, "event_analysis")
+    extra = (["a.data", "a.cluster", "(SELECT COUNT(*) FROM event_analysis b WHERE b.cluster = a.cluster)"] if analysed
+             else ["NULL"] * 3)
     cur = con.execute("SELECT e.*, " + ", ".join(extra) + " FROM event e"
-                      + (" LEFT JOIN event_note n ON n.id = e.id" if noted else "")
                       + (" LEFT JOIN event_analysis a ON a.id = e.id" if analysed else "")
                       + (" WHERE " + " AND ".join(where) if where else "")
                       + " ORDER BY e.published DESC, e.id LIMIT ?", args + [limit])
     k = len(cur.description) - len(extra)
     cols = [c[0] for c in cur.description][:k]
-    return [dict(zip(cols, r[:k]), note=dict(zip(NOTE_KEYS, r[k:-3])) if r[k] is not None else None,
+    return [dict(zip(cols, r[:k]),
                  analysis=dict(json.loads(r[-3]), cluster=r[-2], cluster_size=r[-1]) if r[-3] is not None else None)
             for r in cur]
 

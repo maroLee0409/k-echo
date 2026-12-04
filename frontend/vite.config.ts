@@ -9,7 +9,7 @@ export default defineConfig({
     strictPort: true,
     proxy: { '/api': 'http://127.0.0.1:8000' },
   },
-  // ponytail: echarts 전체 + 국가 경계(world-atlas 1:110m)를 묶어 청크가 약 1.5MB다(로컬 도구라 허용). 줄이려면 echarts/core 모듈 import
+  // ponytail: echarts 전체를 묶어 청크가 크다(로컬 도구라 허용). 줄이려면 echarts/core 모듈 import
   build: { chunkSizeWarningLimit: 2000 },
   test: { environment: 'node' },
 })

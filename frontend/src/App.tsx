@@ -7,12 +7,11 @@ import {
 import { IssuesTab, usePoll } from './IssuesTab'
 import { CalendarTab } from './CalendarTab'
 import { TileDetail } from './TileDetail'
-import { LlmTab } from './LlmTab'
 import { ScenarioTab } from './ScenarioTab'
 import { ValidationTab } from './ValidationTab'
 
 const PRESETS = [-50, -25, 25, 50]
-const TABS: [Tab, string][] = [['scenario', '시나리오'], ['validation', '검증·한계'], ['issues', '이슈'], ['calendar', '일정'], ['llm', 'Qwen 실험']]
+const TABS: [Tab, string][] = [['scenario', '시나리오'], ['validation', '검증·한계'], ['issues', '이슈'], ['calendar', '일정']]
 const DEBOUNCE_MS = 200
 const META_POLL_MS = 10 * 60e3
 
@@ -178,7 +177,7 @@ export function App() {
   const versionGone = s.v !== null && (error?.status === 404 || error?.status === 422) // shock은 늘 유효값이라 422는 version 탓
   const down = error && !versionGone && (error.status === 0 || error.status >= 500)
   const issues = s.tab === 'issues'
-  const wide = issues || s.tab === 'calendar' || s.tab === 'llm' // 이슈·Qwen 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
+  const wide = issues || s.tab === 'calendar' // 이슈 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
 
   return (
     <div className="app">
@@ -291,8 +290,6 @@ export function App() {
               <IssuesTab s={s} update={update} toScenario={toScenario} closeIssue={closeIssue} jump={typesJump} onJumped={() => setTypesJump(false)} />
             ) : s.tab === 'calendar' ? (
               <CalendarTab s={s} update={update} toTypes={toTypes} />
-            ) : s.tab === 'llm' ? (
-              <LlmTab />
             ) : !meta ? (
               <p className="dim">{error ? '모델 정보를 불러오지 못했다.' : '모델 정보를 불러오는 중…'}</p>
             ) : s.tab === 'scenario' ? (

@@ -17,7 +17,6 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kedt import issues, news  # noqa: E402
-from kedt.annotate import NOTE_SCHEMA  # noqa: E402
 from kedt.issues import (MAX_BYTES, SCHEMA, classify, collect, collect_once, collected, event_id, events,  # noqa: E402
                          item, parse_feed, parse_fedreg, run, set_status, store, utc)
 
@@ -234,7 +233,7 @@ def test_classify():
 def test_labels():
     """eia는 출처에서 빠졌다(설명 기사뿐). energy는 출처 없이도 유효한 category(시장 기반 유가 사건이 나중에 쓴다).
     뉴스 출처(category None)의 category는 kedt.news가 정한다: LABELS의 category = kedt.news.CATEGORIES.
-    연합뉴스(yna)는 받지 않는다: 출처·이름표에 없고 RETIRED·NO_AI_SOURCES에만 남는다. 출처마다 이용 조건 한 문장."""
+    연합뉴스(yna)는 받지 않는다: 출처·이름표에 없고 RETIRED에만 남는다. 출처마다 이용 조건 한 문장."""
     assert OFFICIAL == list(issues.DECISION) == ["fed", "ecb", "boj", "bok", "fedreg"]
     assert list(issues.SOURCES) == OFFICIAL + ["gdelt"]
     labels = dict(issues.LABELS)
@@ -252,11 +251,11 @@ def test_labels():
     assert all(0 < len(n) <= 80 and n.endswith(".") for n in notes.values()), notes
     assert "GDELT" in notes["gdelt"] and "인용" in notes["gdelt"]                 # 이용 조건: GDELT 인용·링크
     assert issues.RETIRED == {"yna"} and not set(issues.SOURCES) & issues.RETIRED
-    assert issues.NO_AI_SOURCES == {"yna", "gdelt"} and "언어 모델" in notes["gdelt"]    # 언론사 제목은 모델에 보내지 않는다
+    assert "언어 모델" in notes["gdelt"]                                         # 언론사 제목은 모델에 보내지 않는다
     assert issues.STATUSES == ("auto", "approved", "rejected")
     assert issues.CATEGORIES == news.CATEGORIES
     assert {s[0] for s in issues.SOURCES.values()} == {"us_mp", "eu_mp", "jp_mp", "kr_mp", "trade", None}
-    assert issues.KINDS == ("decision", "other") and issues.EVENT_KINDS == ("decision", "other", "news")
+    assert issues.EVENT_KINDS == ("decision", "other", "news")
     assert set(issues.FIPS.values()) < set(news.GAZETTEER) and issues.FIPS["KS"] == "KR" and issues.FIPS["CH"] == "CN"
     assert not any("yna" in str(v[4]) for v in issues.SOURCES.values())          # 연합뉴스 주소는 어디에도 없다
     assert set(issues.GDELT_POLICY) < set(issues.GDELT_ECON)
@@ -350,8 +349,7 @@ def test_events():
     assert events(con, category="energy") == []   # 출처 없는 category도 유효
     e = events(con)[0]
     assert set(e) == {"id", "source", "category", "kind", "published", "title", "url", "country", "lat", "lon",
-                      "fetched", "status", "note", "analysis"}
-    assert all(x["note"] is None for x in events(con))   # event_note 테이블이 없어도 된다
+                      "fetched", "status", "analysis"}   # LLM 제안 note는 없다
     assert [e["title"] for e in events(con, category="us_mp")] == ["fed 1", "fed 0"]
     assert [e["title"] for e in events(con, kind="decision")] == ["fed 0"]
     assert [e["title"] for e in events(con, category="us_mp", kind="other")] == ["fed 1"]
@@ -367,23 +365,13 @@ def test_events():
         raises(events, con, **kw)
 
 
-def test_notes_and_status():
-    """note: event_note(kedt.annotate)의 제안, 없으면 None. status 필터와 set_status."""
+def test_status():
+    """status 필터와 set_status."""
     con = db()
     for i, src in enumerate(["fed", "bok", "boj"]):
         store(con, src, [{"title": "%s %d" % (src, i), "url": "https://x.org/%d" % i,
                           "published": "2026-11-0%dT00:00:00Z" % (3 - i), "subtype": ""}], "2026-11-24T00:00:00Z")
     fed, bok, boj = [e["id"] for e in events(con)]
-    con.execute(NOTE_SCHEMA)
-    assert [e["note"] for e in events(con)] == [None, None, None]   # 빈 테이블
-    with con:
-        con.execute("INSERT INTO event_note VALUES (?, 'claude-opus-5-5', '연준 0', 'us_mp', 'decision', 2, '이유.', "
-                    "'2026-11-24T00:00:00Z')", (fed,))
-    got = events(con)
-    assert got[0]["note"] == {"model": "claude-opus-5-5", "title_ko": "연준 0", "category": "us_mp", "kind": "decision",
-                              "relevance": 2, "reason": "이유."}, got[0]
-    assert got[0]["kind"] == "other" and got[0]["category"] == "us_mp" and got[0]["title"] == "fed 0"   # event 값은 그대로
-    assert [e["note"] for e in got[1:]] == [None, None]
     assert [e["id"] for e in events(con, status="auto")] == [fed, bok, boj] and events(con, status="approved") == []
     set_status(con, bok, "approved")
     set_status(con, boj, "rejected")

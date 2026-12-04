@@ -1,21 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError, asError, fetchEvent, fetchEventStudies, fetchEvents, postCollect, postStatus, type EventStudies, type Events, type IssueEvent, type Status } from './api'
-import { Flow, IssueDetail, LlmNote, titleLang } from './IssueDetail'
-import { Glyph, IssueMap } from './IssueMap'
+import { Flow, Glyph, IssueDetail, titleLang } from './IssueDetail'
 import {
-  DEFAULT_VIEW, STALE_DAYS, STATUSES, TONE, autoLine, chronological, clusterFlow, countBy, countryName, displayOrder, filterOf, foldClusters, isStale, kst, MAP_HOURS, byCount, markerEvents, markers, matches, neighbors, newIssues, pollDue,
-  apiLine, relTime, relatedCountries, since, sortEvents, sourceList, sourceName, sourceText, statusName, summarizeCollect, typeForCategory, typeOfIssue, withStatus, withinHours, type Marker, type UrlState,
+  STALE_DAYS, STATUSES, TONE, autoLine, chronological, clusterFlow, countBy, displayOrder, filterOf, foldClusters, isStale, kst, matches, neighbors, newIssues, pollDue,
+  apiLine, relTime, relatedCountries, since, sortEvents, sourceList, sourceName, sourceText, statusName, summarizeCollect, typeForCategory, typeOfIssue, withStatus, type UrlState,
 } from './lib'
 import { TypeStudies } from './TypeStudies'
 
 const LIMIT = 300 // 최근 300건(계약)
 const EVENTS_POLL_MS = 60e3
-const PHONE = '(max-width: 600px)' // 지도를 기본으로 접는 폭. 한 열 배치 경계(1100px)와는 다르다
-const watchPhone = (cb: () => void) => { const m = matchMedia(PHONE); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb) }
-const usePhone = () => useSyncExternalStore(watchPhone, () => matchMedia(PHONE).matches)
 // 404 = 엔드포인트가 아직 없음, 0·5xx = API 꺼짐(개발 서버 프록시는 500)
 const isOff = (e: ApiError) => e.status === 404 || e.status === 0 || e.status >= 500
-// 내용이 같으면 이전 객체를 그대로 쓴다(매분 갱신에 지도·목록이 다시 그려지지 않게)
+// 내용이 같으면 이전 객체를 그대로 쓴다(매분 갱신에 목록이 다시 그려지지 않게)
 const same = <T,>(a: T | undefined, b: T): T => (a !== undefined && JSON.stringify(a) === JSON.stringify(b) ? a : b)
 // GDELT 이용 조건: 자료를 쓰는 곳에 GDELT Project 인용과 누리집 링크를 반드시 단다
 const GdeltCredit = () => (
@@ -150,7 +146,6 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
   }
 
   const off = error && isOff(error)
-  const noNotes = data && !data.events.some((e) => e.note)
   return (
     <div className={s.issue && data && !error ? 'iss has-detail' : 'iss'}>
       <p className="note">
@@ -168,11 +163,6 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
         </details>
       )}
       {hasGdelt(data) && <GdeltCredit />}
-      {noNotes && (
-        <p className="dim small">
-          LLM 단계(한국어 제목, 범주·종류 제안)는 아직 실행하지 않았다. 호출마다 비용이 들어 화면이 아니라 명령줄에서 실행한다: <code>python -m kedt.annotate</code>
-        </p>
-      )}
       {error ? (
         <section className="panel" role="status" aria-labelledby="iss-off-h">
           <h2 id="iss-off-h">{off ? '이슈 피드가 아직 연결되지 않았다' : 'API가 이슈 요청을 거절했다'}</h2>
@@ -284,48 +274,17 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
 }) {
   const L = data.labels
   const evs = data.events
-  const { cats, chipN, statusN, onMap, shown } = useMemo(() => {
+  const { cats, chipN, statusN, shown } = useMemo(() => {
     // 범주 순서 = API labels 순서, 거기 없는 범주는 뒤에
     const cats = [...new Set([...Object.keys(L.category), ...evs.map((e) => e.category)])]
     // 건수: 검토 상태 = 종류·출처·한국, 범주 칩 = + 검토 상태
     const base = evs.filter((e) => matches(e, { kind: s.kind, src: s.src, kr: s.kr }))
     const byStatus = base.filter((e) => matches(e, { status: s.status }))
-    const onMap = byStatus.filter((e) => matches(e, { cat: s.cat }))
-    const shown = onMap.filter((e) => matches(e, { pick: s.pick }))
-    return { cats, chipN: countBy(byStatus, 'category'), statusN: countBy(base, 'status'), onMap, shown }
-  }, [evs, L, s.kind, s.src, s.kr, s.status, s.cat, s.pick])
-  // 지도는 최근 24시간만 센다. now가 매분 바뀌어도 표식 내용이 같으면 이전 배열을 그대로 써서 지도를 다시 그리지 않는다
-  const win = useMemo(() => withinHours(onMap, now, MAP_HOURS), [onMap, now])
-  const msRef = useRef<Marker[]>([])
-  msRef.current = same(msRef.current, useMemo(() => markers(win), [win]))
-  const ms = msRef.current
+    const shown = byStatus.filter((e) => matches(e, { cat: s.cat }))
+    return { cats, chipN: countBy(byStatus, 'category'), statusN: countBy(base, 'status'), shown }
+  }, [evs, L, s.kind, s.src, s.kr, s.status, s.cat])
   const folds = useMemo(() => foldClusters(sortEvents(shown, s.sort)), [shown, s.sort])
   const order = useMemo(() => displayOrder(folds), [folds]) // 이전·다음 이슈의 순서(화면에 보이는 순서)
-
-  // 좁은 화면: 지도는 접어 두고 버튼으로 연다(접혀 있으면 차트를 그리지 않는다)
-  const narrow = usePhone()
-  const [mapOpen, setMapOpen] = useState(false)
-  const showMap = !narrow || mapOpen
-
-  // 표식 → 이슈 목록 창(필터를 걸지 않는다). 열면 창 제목으로, 닫으면 그 표식의 글 버튼으로 초점
-  const [mk, setMk] = useState<string | null>(null)
-  const mkHead = useRef<HTMLHeadingElement>(null)
-  const m = ms.find((x) => x.key === mk)
-  useEffect(() => { if (mk) mkHead.current?.focus() }, [mk])
-  const closeMk = () => {
-    setMk(null)
-    document.getElementById(`mk-btn-${mk}`)?.focus()
-  }
-  // 열린 창의 국가가 표식에서 빠지면(24시간 밖) mk를 지운다. 초점이 창 안에 있었으면 지도 제목으로(DOM이 바뀌기 전 렌더에서 확인)
-  const gone = !!mk && !m
-  const hadFocus = useRef(false)
-  if (gone) hadFocus.current = !!document.getElementById('mk-win')?.contains(document.activeElement)
-  useLayoutEffect(() => {
-    if (!gone) return
-    setMk(null)
-    if (hadFocus.current) document.getElementById('map-h')?.focus()
-  }, [gone])
-  const toggleMk = (x: Marker) => (mk === x.key ? closeMk() : setMk(x.key))
 
   // 새 이슈 보이기: 목록을 맨 위로, 초점은 목록 제목(버튼은 사라진다)
   const listRef = useRef<HTMLElement>(null)
@@ -381,9 +340,7 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
   const typeOf = (c: string) => (studies ? typeForCategory(studies.types, c) : null)
   const withType = (c: string) => { const t = typeOf(c); return t ? { type: t } : {} }
   const hasStudy = (e: IssueEvent) => { const t = typeOfIssue(e, studies?.types); return !!t && !!studies?.types[t]?.available }
-  const filtered = s.cat.length > 0 || s.kind !== 'all' || s.src !== 'all' || s.kr || s.status !== 'all' || s.pick !== null
-  const samePick = (x: Marker) => s.pick === x.country
-  const pickOnly = (x: Marker) => update({ pick: samePick(x) ? null : x.country })
+  const filtered = s.cat.length > 0 || s.kind !== 'all' || s.src !== 'all' || s.kr || s.status !== 'all'
 
   return (
     <>
@@ -420,66 +377,6 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
       </section>
 
       <div className="iss-layout">
-        <section className="panel iss-map" aria-labelledby="map-h">
-          <div className="panel-head">
-            <h2 id="map-h" tabIndex={-1}>관련 국가 · 최근 24시간</h2>
-            {narrow && (
-              <button
-                type="button" className="btn" aria-expanded={mapOpen} aria-controls={mapOpen ? 'map-body' : undefined}
-                onClick={() => { setMapOpen(!mapOpen); setMk(null) }}
-              >
-                {mapOpen ? '지도 접기' : '지도 보기'}
-              </button>
-            )}
-          </div>
-          {showMap && (
-            <div id="map-body">
-              <p className="dim small">
-                표식 = 최근 24시간 이슈의 국가다. 중앙은행은 그 은행이 있는 국가, 연방관보는 제목이 가리키는 상대국(하나일 때만, 아니면 미국), 뉴스는 제목이 언급한 국가다(사건이 일어난 곳이나 영향권이 아니다). 모양·색 = 그 국가에서 규칙 기반 중요도가 가장 높은 이슈의 범주다(키워드 규칙의 점수이지 시장 영향의 크기가 아니다). 숫자와 크기 = 건수.
-                모양·색은 위 범주 칩과 같고, 칩으로 범주를 고르면 지도도 그 범주만 센다. 표식이나 아래 버튼을 누르면 그 이슈 목록이 지도 아래에 열린다. 타임라인은 <b>이 국가만 보기</b>를 눌러야 좁혀진다.
-              </p>
-              <IssueMap ms={ms} labels={L} pick={s.pick} onPick={toggleMk} view={s.map ?? DEFAULT_VIEW} onView={(map) => update({ map })} />
-              <p className="dim small" role="status">{ms.length === 0 ? '최근 24시간 안에 지금 조건에 맞는 이슈가 없어 지도가 비어 있다.' : ''}</p>
-              {m && (
-                <section id="mk-win" className="mk-win" aria-labelledby="mk-h">
-                  <h3 id="mk-h" ref={mkHead} tabIndex={-1}>{countryName(m.country)} · 최근 24시간 {m.count}건</h3>
-                  <p className="dim small">지도는 최근 24시간만 센다. 타임라인은 불러온 전부를 보인다.</p>
-                  <ul className="evs">
-                    {sortEvents(markerEvents(win, m.country), 'imp').map((e) => (
-                      <li key={e.id} className="mk-item">
-                        <Glyph cat={e.category} />
-                        <time dateTime={e.published}>{relTime(e.published, now)}</time>
-                        <button
-                          id={`mk-open-${e.id}`} type="button" className="link" lang={titleLang(e.title)}
-                          onClick={() => open(e.id, [`mk-open-${e.id}`, `mk-btn-${m.key}`])}
-                        >
-                          {e.title}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="ev-actions">
-                    <button type="button" className="btn btn-sm" onClick={() => pickOnly(m)}>{samePick(m) ? '필터 해제' : '이 국가만 보기'}</button>
-                    <button type="button" className="btn btn-sm" onClick={closeMk}>닫기</button>
-                  </div>
-                </section>
-              )}
-              {ms.length > 0 && <ul className="marker-list" aria-label="지도 표식">
-                {byCount(ms).map((x) => (
-                  <li key={x.key}>
-                    <button
-                      id={`mk-btn-${x.key}`} type="button" className="cat-chip" aria-expanded={mk === x.key} aria-controls={mk === x.key ? 'mk-win' : undefined}
-                      onClick={() => toggleMk(x)}
-                    >
-                      <Glyph cat={x.category} /> {countryName(x.country)} <span className="n">{x.count}<span className="sr-only">건</span></span>
-                    </button>
-                  </li>
-                ))}
-              </ul>}
-            </div>
-          )}
-        </section>
-
         {s.issue && (
           <IssueDetail
             id={s.issue} e={cur} miss={got?.err ?? null} L={cur && !evs.includes(cur) && got?.labels ? got.labels : L} now={now}
@@ -503,18 +400,12 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
           </p>
           {hasGdelt(data) && <GdeltCredit />}
           <p className="dim small">승인·기각은 제목을 눌러 연 상세에서 한다. 바로 저장되고, 유형별 추정에는 모형을 다시 만들 때(<code>python -m kedt.model</code>) 반영된다.</p>
-          {s.pick && (
-            <p className="pick">
-              지도에서 고름: {countryName(s.pick)}{' '}
-              <button type="button" className="btn" onClick={() => update({ pick: null })}>필터 해제</button>
-            </p>
-          )}
           {total === 0 ? (
             <p className="dim">아직 수집된 이슈가 없다.</p>
           ) : shown.length === 0 ? (
             <p className="dim">
               조건에 맞는 이슈가 없다.{' '}
-              {filtered && <button type="button" className="link" onClick={() => update({ cat: [], kind: 'all', src: 'all', kr: false, status: 'all', pick: null })}>모든 필터 해제</button>}
+              {filtered && <button type="button" className="link" onClick={() => update({ cat: [], kind: 'all', src: 'all', kr: false, status: 'all' })}>모든 필터 해제</button>}
             </p>
           ) : (
             <ol className="evs">
@@ -564,7 +455,6 @@ function Item({ e, L, now, study, onOpen, children }: {
       <button id={`ev-open-${e.id}`} type="button" className="ev-title" onClick={onOpen}>
         <span lang={titleLang(e.title)}>{e.title}</span>
       </button>
-      <LlmNote e={e} L={L} />
       {children}
     </li>
   )

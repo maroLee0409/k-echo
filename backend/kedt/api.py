@@ -1,7 +1,6 @@
-"""HTTP API: 저장된 아티팩트와 DB를 읽는다. 쓰기는 넷뿐이다: POST /api/events/{id}/status(검토 결과),
-POST /api/events/collect(이슈 수집 1회, kedt.issues와 같은 일), POST /api/llm/forecast/run(언어 모델 실험 전망 1회,
-kedt.llmforecast와 같은 일), 앱이 떠 있는 동안의 자동 수집(kedt.refresh: KEDT_REFRESH_MIN분마다 이슈·뉴스,
-KEDT_MARKET_REFRESH_MIN분마다 일별 시리즈, 평일 16:30 KST 이후 실험 전망. 0이면 끔).
+"""HTTP API: 저장된 아티팩트와 DB를 읽는다. 쓰기는 셋뿐이다: POST /api/events/{id}/status(검토 결과),
+POST /api/events/collect(이슈 수집 1회, kedt.issues와 같은 일), 앱이 떠 있는 동안의 자동 수집(kedt.refresh:
+KEDT_REFRESH_MIN분마다 이슈·뉴스, KEDT_MARKET_REFRESH_MIN분마다 일별 시리즈. 0이면 끔).
 
 실행: cd backend && .venv/bin/uvicorn kedt.api:app --port 8000   (127.0.0.1에만 열린다)
 CORS 헤더를 보내지 않는다: 다른 웹 페이지의 스크립트는 응답을 읽지 못하고, application/json 본문의 POST는
@@ -21,7 +20,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict
 
-from kedt import issues, llm, llmforecast, refresh, schedule
+from kedt import issues, refresh, schedule
 from kedt.events import TYPES
 from kedt.ingest import ROOT, asof
 from kedt.model import ARTIFACT_SCHEMA, models_dir, simulate
@@ -151,7 +150,7 @@ def events(kind: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.EVE
            limit: int = Query(300, ge=1, le=1000),
            status: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.STATUSES))):
     """수집한 이슈·뉴스(kedt.issues) 최신순, since(그날 00:00 UTC) 이후 게재분만. 모델 version과 무관.
-    이슈마다 note: LLM 제안(kedt.annotate, 미검토) 또는 null, analysis: 규칙 기반 분석(kedt.news) 또는 null(분석 전),
+    이슈마다 analysis: 규칙 기반 분석(kedt.news) 또는 null(분석 전),
     type: category에 맞는 사건 연구 유형 id 또는 null. event 테이블이 아직 없으면(수집 전) 빈 목록.
     collected: 출처별 마지막 성공 수집 시각(kedt.issues.collected)과 auto(자동 수집 상태, kedt.refresh). 필터와 무관."""
     with closing(connect()) as con:
@@ -220,34 +219,3 @@ def collect(body: CollectBody):
     finally:
         COLLECTING.release()
     return {"ok": all(r["error"] is None for r in sources), "sources": sources}
-
-
-@app.get("/api/llm/status")
-def llm_status():
-    """OpenAI 호환 서버 설정·연결 상태(kedt.llm.status, 1분 캐시)와 모델에 보내지 않는 출처. 키는 돌려주지 않는다."""
-    return dict(llm.status(), no_ai_sources=sorted(llm.NO_AI_SOURCES))
-
-
-@app.get("/api/llm/forecasts")
-def llm_forecasts():
-    """언어 모델 실험 전망(kedt.llmforecast.report): 최신 실행, 지난 전망과 실제 값, 무변화 대비 점수, 최근 실행 20개, 한계."""
-    with closing(connect()) as con:
-        return llmforecast.report(con)
-
-
-@app.post("/api/llm/forecast/run", dependencies=[Depends(json_body)])
-def llm_forecast_run(body: CollectBody):
-    """실험 전망 1회(python -m kedt.llmforecast와 같다). 이 기준일에 성공한 실행이 있으면 다시 부르지 않고 그 run_id.
-    모델 오류·검증 실패는 200에 ok false와 error(llm_run에 기록). 설정이 없으면 503, 진행 중이면 409."""
-    if not llm.configured():
-        raise HTTPException(503, "언어 모델 서버가 설정되지 않았다: KEDT_LLM_BASE_URL과 KEDT_LLM_MODEL을 설정하고 API를 다시 시작하라")
-    if not llmforecast.RUNNING.acquire(blocking=False):
-        raise HTTPException(409, "실험 전망이 이미 진행 중이다. 끝난 뒤 다시 요청하라")
-    try:
-        with closing(connect(write=True)) as con:
-            r = llmforecast.run(con)
-    except ValueError as e:   # 네 대상이 모두 관측된 날이 없다
-        r = {"ok": False, "run_id": None, "error": str(e)}
-    finally:
-        llmforecast.RUNNING.release()
-    return {k: r[k] for k in ("ok", "run_id", "error")}

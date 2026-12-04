@@ -1,25 +1,20 @@
 import { useEffect, useRef } from 'react'
 import type { ApiError, EventStudies, Events, IssueEvent } from './api'
-import { Glyph } from './IssueMap'
 import type { Review } from './IssuesTab'
-import { TONE, apiLine, kst, relatedCountries, reaction, safeUrl, sampleText, since, sourceName, sourceText, statusActions, statusName, windowText } from './lib'
+import { TONE, apiLine, kst, relatedCountries, reaction, safeUrl, sampleText, shapeOf, since, sourceName, sourceText, statusActions, statusName, windowText } from './lib'
+
+/** 범주 표식 견본(칩·타임라인 카드·상세). 모양과 색은 범주마다 정해져 있다 */
+export function Glyph({ cat, size = 12 }: { cat: string; size?: number }) {
+  return (
+    <svg className="glyph" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      <path d={shapeOf(cat).d} style={{ fill: `var(--cat-${cat}, var(--cat-other))` }} />
+    </svg>
+  )
+}
 
 const HANGUL = /[가-힣]/
 /** 한글이 없는 제목은 영어로 읽히게 */
 export const titleLang = (s: string) => (HANGUL.test(s) ? undefined : 'en')
-
-/** LLM 제안 한 줄(타임라인 카드와 상세가 같이 쓴다) */
-export function LlmNote({ e, L }: { e: IssueEvent; L: Events['labels'] }) {
-  const n = e.note
-  if (!n) return null
-  return (
-    <p className="llm">
-      <span className="llm-tag">LLM 제안 · 미검토 · {n.model}</span> {n.title_ko}
-      {n.category !== e.category && <> · 제안 범주: {L.category[n.category] ?? n.category}</>}
-      {n.kind !== e.kind && <> · 제안 종류: {L.kind[n.kind] ?? n.kind}</>}
-    </p>
-  )
-}
 
 /**
  * 같은 유형의 과거 한국 시장 반응(주 결과의 첫 시차, 90% 구간). 이슈가 아니라 유형 id와 연구 자료만 받아서 일정 화면도 쓸 수 있다.
@@ -164,7 +159,6 @@ export function IssueDetail({ id, e, miss, L, now, flow, nav, type, studies, stu
               <span className="dim small">원문 링크를 열 수 없다. 주소: {e.url}</span>
             )}
           </p>
-          <LlmNote e={e} L={L} />
 
           <ReactionSummary type={type} data={studies} error={studiesErr} onRetry={onRetry} />
           <div className="ev-actions">

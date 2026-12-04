@@ -1,18 +1,16 @@
 // 순수 함수: 단위 변환, 숫자 형식, URL 상태, 구간 판정, 기준모형 비율, 이슈 묶기
-import type { Auto, Bench, CollectResult, IssueEvent, LlmItem, LlmScore, LlmStatus, Outcome, Status, TargetScore, TypeStudy } from './api'
+import type { Auto, Bench, CollectResult, IssueEvent, Outcome, Status, TargetScore, TypeStudy } from './api'
 
 export const MINUS = '−'
 export const UVICORN = 'cd backend && .venv/bin/uvicorn kedt.api:app --port 8000'
 
 // 화면 상태 중 URL에 담는 것
 export type View = 'change' | 'level'
-export type Tab = 'scenario' | 'validation' | 'issues' | 'calendar' | 'llm'
+export type Tab = 'scenario' | 'validation' | 'issues' | 'calendar'
 export type Kind = 'all' | 'decision'
 export type Src = 'all' | 'official' | 'news' // 공식 발표 = kind가 news가 아닌 것
 export type Sort = 'new' | 'imp'
 export const STATUSES = ['auto', 'approved', 'rejected'] as const
-/** 지도 표식으로 좁힌 범위: 국가(place) 하나 */
-export type Pick = string
 export const COMPARISONS = ['recursive', 'with_crisis', 'pre2020'] as const
 export type Cmp = (typeof COMPARISONS)[number]
 export const CMP_LABEL: Record<Cmp, string> = { recursive: '재귀 식별', with_crisis: '위기 구간 포함', pre2020: '2019년까지 표본' }
@@ -39,12 +37,10 @@ export interface UrlState {
   src: Src // 기본 = 전체
   kr: boolean // 한국 관련(korea ≥ 1)만
   sort: Sort // 기본 = 최신
-  pick: Pick | null
   status: Status | 'all' // 검토 상태 필터
   type: string | null // 이슈 탭 '유형별 과거 반응'에서 고른 유형
   cal: string | null // 일정 탭에서 고른 일정 id
   issue: string | null // 이슈 탭 상세로 연 이슈 id(유형과 별개)
-  map?: MapView // 이슈 지도 보기(없으면 기본 보기: 키 자체가 없다)
   esCrisis: boolean // 시나리오 탭 일별 사건 연구에 위기 구간 포함 추정 겹치기
 }
 
@@ -67,24 +63,20 @@ export function parseState(search: string): UrlState {
   const cmp = (q.get('cmp') ?? '').split(',')
   const tab = q.get('tab')
   const src = q.get('src')
-  const pk = (q.get('pick') ?? '').split(':').pop()! // 예전 형식 범주:국가는 국가만 받는다
-  const map = parseMap(q.get('map'))
   return {
     shock: raw === null || raw.trim() === '' ? DEFAULT_SHOCK : snapShock(Number(raw)),
     v: v?.trim() || null, // 형식 검사는 API가 한다(틀리면 422를 화면에 보여 준다)
     view: q.get('view') === 'level' ? 'level' : 'change',
-    tab: tab === 'validation' || tab === 'issues' || tab === 'calendar' || tab === 'llm' ? tab : 'scenario',
+    tab: tab === 'validation' || tab === 'issues' || tab === 'calendar' ? tab : 'scenario',
     cmp: COMPARISONS.filter((c) => cmp.includes(c)),
     cat: ids(q.get('cat')),
     kind: q.get('kind') === 'decision' ? 'decision' : 'all',
     src: src === 'official' || src === 'news' ? src : 'all',
     kr: q.get('kr') === '1',
     sort: q.get('sort') === 'imp' ? 'imp' : 'new',
-    pick: ID.test(pk) ? pk : null, // 예전 형식(범주:출처,출처)은 쉼표 때문에 버려진다
     status: STATUSES.find((x) => x === q.get('status')) ?? 'all',
     type: ID.test(q.get('type') ?? '') ? q.get('type') : null,
     issue: ID.test(q.get('issue') ?? '') ? q.get('issue') : null,
-    ...(map && { map }),
     cal: ID.test(q.get('cal') ?? '') ? q.get('cal') : null,
     esCrisis: q.get('es_cmp') === 'with_crisis',
   }
@@ -105,11 +97,9 @@ export function serializeState(s: UrlState): string {
   if (s.src !== 'all') parts.push(`src=${s.src}`)
   if (s.kr) parts.push('kr=1')
   if (s.sort === 'imp') parts.push('sort=imp')
-  if (s.pick) parts.push(`pick=${s.pick}`)
   if (s.status !== 'all') parts.push(`status=${s.status}`)
   if (s.type) parts.push(`type=${s.type}`)
   if (s.issue) parts.push(`issue=${s.issue}`)
-  if (s.map && !isDefaultView(s.map)) parts.push(`map=${fmtMap(s.map)}`)
   if (s.cal && s.tab === 'calendar') parts.push(`cal=${s.cal}`)
   if (s.esCrisis) parts.push('es_cmp=with_crisis')
   return '?' + parts.join('&')
@@ -220,22 +210,19 @@ export function relTime(iso: string, now: number): string {
   return a.days < 1 ? a.text : `${k.date} ${k.time}`
 }
 
-/** 지도 위치 = 국가 코드(없으면 위·경도 소수 둘째 자리) */
-export const place = (e: IssueEvent) => e.country || `${e.lat.toFixed(2)},${e.lon.toFixed(2)}`
 /** 한국 관련도 0~2. 분석이 없는 예전 이슈는 한국 출처면 2로 본다 */
 export const korea = (e: IssueEvent) => e.analysis?.korea ?? (e.country === 'KR' ? 2 : 0)
 
-export interface Filter { kind?: Kind; src?: Src; kr?: boolean; status?: Status | 'all'; cat?: string[]; pick?: Pick | null }
-export const filterOf = (s: UrlState): Filter => ({ kind: s.kind, src: s.src, kr: s.kr, status: s.status, cat: s.cat, pick: s.pick })
+export interface Filter { kind?: Kind; src?: Src; kr?: boolean; status?: Status | 'all'; cat?: string[] }
+export const filterOf = (s: UrlState): Filter => ({ kind: s.kind, src: s.src, kr: s.kr, status: s.status, cat: s.cat })
 
-/** 필터: 준 조건만 본다(검토 건수 = 종류·출처·한국, 범주 칩 = + 검토, 지도 = + 범주, 목록 = 전부) */
+/** 필터: 준 조건만 본다(검토 건수 = 종류·출처·한국, 범주 칩 = + 검토, 목록 = 전부) */
 export function matches(e: IssueEvent, f: Filter): boolean {
   return (f.kind !== 'decision' || e.kind === 'decision') &&
     (!f.src || f.src === 'all' || (e.kind === 'news') === (f.src === 'news')) &&
     (!f.kr || korea(e) >= 1) &&
     (!f.status || f.status === 'all' || e.status === f.status) &&
-    (!f.cat?.length || f.cat.includes(e.category)) &&
-    (!f.pick || place(e) === f.pick)
+    (!f.cat?.length || f.cat.includes(e.category))
 }
 
 const ts = (e: { published: string }) => Date.parse(e.published) || 0
@@ -299,109 +286,24 @@ export function countBy(evs: IssueEvent[], key: 'category' | 'source' | 'status'
   return m
 }
 
-// 범주 표식 모양(색과 함께 쓰는 두 번째 구분). 0~100 상자의 SVG 경로를 지도(ECharts path://)와 칩·목록이 같이 쓴다.
-// k = 모양마다 상자 안 넓이가 달라서, 같은 건수면 원과 비슷한 넓이로 보이게 곱하는 값
+// 범주 표식 모양(색과 함께 쓰는 두 번째 구분). 0~100 상자의 SVG 경로를 범주 칩·타임라인 카드·상세가 쓴다.
 const CIRCLE = 'M50 0C77.6 0 100 22.4 100 50C100 77.6 77.6 100 50 100C22.4 100 0 77.6 0 50C0 22.4 22.4 0 50 0Z'
-export const SHAPES: Record<string, { d: string; k: number }> = {
-  us_mp: { d: CIRCLE, k: 1 }, // 원
-  eu_mp: { d: 'M50 0L100 50L50 100L0 50Z', k: 1.25 }, // 마름모
-  jp_mp: { d: 'M4 4H96V96H4Z', k: 0.92 }, // 사각형
-  kr_mp: { d: 'M50 0L93.3 25V75L50 100L6.7 75V25Z', k: 1.1 }, // 육각형
-  energy: { d: 'M50 0C66 22 92 38 92 60C92 83 73 100 50 100C27 100 8 83 8 60C8 38 34 22 50 0Z', k: 1.15 }, // 물방울
-  trade: { d: 'M6 2H94V52C94 76 74 92 50 100C26 92 6 76 6 52Z', k: 1.05 }, // 방패
-  fx: { d: 'M30 18H70C87.7 18 100 32.3 100 50C100 67.7 87.7 82 70 82H30C12.3 82 0 67.7 0 50C0 32.3 12.3 18 30 18Z', k: 1.17 }, // 알약
-  china: { d: 'M50 0L100 38L81 100H19L0 38Z', k: 1.07 }, // 오각형
-  geo: { d: 'M25 10H100L75 90H0Z', k: 1.14 }, // 평행사변형
-  kr_econ: { d: 'M22 12H78L100 88H0Z', k: 1.15 }, // 사다리꼴
-  markets: { d: 'M22 0H78V22H100V78H78V100H22V78H0V22H22Z', k: 0.99 }, // 굵은 십자
-  general: { d: 'M0 100V50C0 22.4 22.4 0 50 0C77.6 0 100 22.4 100 50V100Z', k: 0.94 }, // 아치
+export const SHAPES: Record<string, { d: string }> = {
+  us_mp: { d: CIRCLE }, // 원
+  eu_mp: { d: 'M50 0L100 50L50 100L0 50Z' }, // 마름모
+  jp_mp: { d: 'M4 4H96V96H4Z' }, // 사각형
+  kr_mp: { d: 'M50 0L93.3 25V75L50 100L6.7 75V25Z' }, // 육각형
+  energy: { d: 'M50 0C66 22 92 38 92 60C92 83 73 100 50 100C27 100 8 83 8 60C8 38 34 22 50 0Z' }, // 물방울
+  trade: { d: 'M6 2H94V52C94 76 74 92 50 100C26 92 6 76 6 52Z' }, // 방패
+  fx: { d: 'M30 18H70C87.7 18 100 32.3 100 50C100 67.7 87.7 82 70 82H30C12.3 82 0 67.7 0 50C0 32.3 12.3 18 30 18Z' }, // 알약
+  china: { d: 'M50 0L100 38L81 100H19L0 38Z' }, // 오각형
+  geo: { d: 'M25 10H100L75 90H0Z' }, // 평행사변형
+  kr_econ: { d: 'M22 12H78L100 88H0Z' }, // 사다리꼴
+  markets: { d: 'M22 0H78V22H100V78H78V100H22V78H0V22H22Z' }, // 굵은 십자
+  general: { d: 'M0 100V50C0 22.4 22.4 0 50 0C77.6 0 100 22.4 100 50V100Z' }, // 아치
 }
 // ponytail: 모르는 범주는 회색 원 하나로 묶는다. 범주가 늘면 SHAPES와 styles.css --cat-*에 추가
-export const shapeOf = (cat: string) => SHAPES[cat] ?? { d: CIRCLE, k: 1 }
-
-export interface Marker {
-  key: string // = country
-  category: string // 그 국가에서 가장 중요한 이슈의 범주(모양·색)
-  country: string // place(): 국가 코드
-  lat: number
-  lon: number
-  count: number
-  top: { id: string; title: string; importance: number } // 가장 중요한 이슈(규칙 기반 importance)
-  cats: [string, number][] // 범주별 건수, 많은 순
-  size: number // px (모양 보정 포함)
-}
-export const MARKER_MIN = 20 // 두 자리 숫자가 마름모 안에 들어가는 크기
-export const MARKER_MAX = 34 // 서울·도쿄 표식(1280px에서 약 33px 떨어짐)이 크게 겹치지 않는 크기
-export const MAP_HOURS = 24
-
-/** 게재 시각이 now와 양쪽으로 hours시간 안인 이슈(시계가 조금 어긋난 건 세고, 먼 미래 날짜와 읽지 못하는 시각은 뺀다) */
-export const withinHours = (evs: IssueEvent[], now: number, hours: number) =>
-  evs.filter((e) => { const t = Date.parse(e.published); return Number.isFinite(t) && Math.abs(now - t) <= hours * 3600e3 })
-
-/** 글 목록·낭독용: 건수 내림차순, 같으면 국가 이름순(그리는 순서와 별개) */
-export const byCount = (ms: Marker[]) => [...ms].sort((a, b) => b.count - a.count || countryName(a.country).localeCompare(countryName(b.country)))
-
-/**
- * 국가(place)마다 표식 하나. 위치 = 그 국가 이슈 좌표 중 가장 많은 것(동률이면 위도·경도 작은 쪽), 모양·색 = 가장 중요한 이슈의 범주
- * (importance 큰 것, 같으면 최신, 같으면 id순). 크기 = 최소 + 나머지 × √(건수/최대) → 넓이가 건수를 따라간다.
- * 큰 표식이 먼저(아래), 작은 표식이 나중(위)에 오게 정렬한다. 위·경도가 없는 건은 지도에 없다(목록에는 있다).
- */
-export function markers(evs: IssueEvent[]): Marker[] {
-  const by = new Map<string, IssueEvent[]>()
-  for (const e of evs) {
-    if (!Number.isFinite(e.lat) || !Number.isFinite(e.lon)) continue
-    by.set(place(e), [...(by.get(place(e)) ?? []), e])
-  }
-  const imp = (e: IssueEvent) => e.analysis?.importance ?? 0
-  const ms = [...by].map(([country, g]) => {
-    const top = g.reduce((a, b) => (imp(b) - imp(a) || ts(b) - ts(a) || (b.id < a.id ? 1 : -1)) > 0 ? b : a)
-    const at = new Map<string, { lat: number; lon: number; n: number }>()
-    for (const e of g) { const k = `${e.lat},${e.lon}`; const p = at.get(k) ?? { lat: e.lat, lon: e.lon, n: 0 }; p.n++; at.set(k, p) }
-    const pos = [...at.values()].sort((a, b) => b.n - a.n || a.lat - b.lat || a.lon - b.lon)[0]
-    const cats = new Map<string, number>()
-    for (const e of g) cats.set(e.category, (cats.get(e.category) ?? 0) + 1)
-    return {
-      key: country, category: top.category, country, lat: pos.lat, lon: pos.lon, count: g.length,
-      top: { id: top.id, title: top.title, importance: imp(top) },
-      cats: [...cats].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), size: 0,
-    }
-  })
-  const max = Math.max(...ms.map((m) => m.count))
-  for (const m of ms) m.size = (MARKER_MIN + (MARKER_MAX - MARKER_MIN) * Math.sqrt(m.count / max)) * shapeOf(m.category).k
-  return ms.sort((a, b) => b.size - a.size || a.country.localeCompare(b.country))
-}
-
-// 이슈 지도 확대: 1 = 기본 보기(북미 서해안 ~ 일본). 0.5면 좁은 지도에서도 남반구까지 세계 전체, 8이면 서울·도쿄 표식이 확실히 떨어진다
-export const ZOOM_MIN = 0.5
-export const ZOOM_MAX = 8
-export const ZOOM_STEP = 2 // 버튼 한 번. 1에서 시작하면 0.5·2·4·8에 정확히 닿는다
-export interface MapView { zoom: number; center: number[] | null } // center = 경도·위도, null = 기본 보기의 가운데
-export const DEFAULT_VIEW: MapView = { zoom: 1, center: null }
-export const clampZoom = (z: number) => (Number.isFinite(z) ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) : 1)
-/** 확대(+1)·축소(−1) 버튼 한 번 */
-export const stepZoom = (z: number, dir: 1 | -1) => clampZoom(z * ZOOM_STEP ** dir)
-/** 확대·이동 뒤 차트 옵션(geo)에서 읽은 보기. 이상한 값은 기본값으로 */
-export function readView(geo: { zoom?: number; center?: (number | string)[] } | undefined): MapView {
-  const c = geo?.center
-  return { zoom: clampZoom(geo?.zoom ?? 1), center: c?.length === 2 && c.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (c as number[]) : null }
-}
-
-const r2 = (x: number) => Number(x.toFixed(2))
-export const isDefaultView = (v: MapView) => v.zoom === 1 && !v.center
-/** 주소에 쓰는 보기: 소수 둘째 자리까지 */
-export const roundView = (v: MapView): MapView => ({ zoom: r2(v.zoom), center: v.center && [r2(v.center[0]), r2(v.center[1])] })
-export const sameView = (a: MapView, b: MapView) => a.zoom === b.zoom && String(a.center) === String(b.center)
-/** 배율/경도/위도(가운데를 모르면 배율만). 쓸 수 없는 값이 하나라도 있으면 null = 기본 보기 */
-export function parseMap(x: string | null): MapView | null {
-  const p = (x ?? '').split('/')
-  const n = p.map((t) => (/^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN))
-  if ((p.length !== 1 && p.length !== 3) || n.some(Number.isNaN)) return null
-  const [z, lon, lat] = n
-  if (z < ZOOM_MIN || z > ZOOM_MAX || (p.length === 3 && (Math.abs(lon) > 180 || Math.abs(lat) > 90))) return null
-  const v = { zoom: z, center: p.length === 3 ? [lon, lat] : null }
-  return isDefaultView(v) ? null : v
-}
-export const fmtMap = (v: MapView) => { const r = roundView(v); return [r.zoom, ...(r.center ?? [])].join('/') }
+export const shapeOf = (cat: string) => SHAPES[cat] ?? { d: CIRCLE }
 
 /** 상단 타일 그래프의 시작일: 일별은 약 90일 전, 월간은 36개월 전('YYYY-MM') */
 export const tileStart = (period: string) =>
@@ -446,10 +348,6 @@ export function relatedCountries(e: IssueEvent): string[] {
   const cs = e.analysis?.countries?.length ? e.analysis.countries : e.country ? [e.country] : []
   return cs.map(countryName)
 }
-
-/** 표식 하나가 센 이슈들(markers()와 같은 조건: 국가가 같고 위·경도가 있다) */
-export const markerEvents = (evs: IssueEvent[], country: string) =>
-  evs.filter((e) => place(e) === country && Number.isFinite(e.lat) && Number.isFinite(e.lon))
 
 /** 같은 묶음(cluster)의 이슈를 오래된 것부터. 자기 포함. 묶음이 없거나 혼자면 빈 배열 */
 export function clusterFlow(evs: IssueEvent[], e: IssueEvent): IssueEvent[] {
@@ -554,60 +452,4 @@ export const sourceName = (labels: Record<string, string> | null | undefined, id
 export function sourceText(label: string, publisher?: string | null): string {
   const p = publisher?.trim().replace(/^www\./i, '')
   return p ? `${label.replace(/\s*\(.*\)$/, '')} · ${p}` : label
-}
-
-// ── Qwen 실험 ──
-
-/** 연결 카드 상태. errStatus = /api/llm/status 요청 실패(0 = 연결 실패, 404 = 엔드포인트 없음) */
-export type LlmConn = 'loading' | 'missing' | 'unconfigured' | 'unreachable' | 'unchecked' | 'ok'
-export function llmConn(st: LlmStatus | null, errStatus: number | null): { kind: LlmConn; title: string } {
-  if (errStatus !== null) {
-    return { kind: 'missing', title: errStatus === 404 ? 'API에 아직 Qwen 연결 정보가 없다' : errStatus === 0 ? 'API 서버에 연결할 수 없다' : 'API가 Qwen 연결 정보를 주지 못했다' }
-  }
-  if (!st) return { kind: 'loading', title: '연결 상태를 확인하는 중…' }
-  if (!st.configured) return { kind: 'unconfigured', title: '설정 안 됨: 연결할 모델 서버가 정해지지 않았다' }
-  if (st.reachable === false) return { kind: 'unreachable', title: '연결 안 됨: 모델 서버가 응답하지 않는다' }
-  if (st.reachable === null) return { kind: 'unchecked', title: '설정됨, 아직 연결을 확인하지 않았다' }
-  return { kind: 'ok', title: '연결됨' }
-}
-
-/** 이보다 적은 채점 건수는 우연의 영향이 커서 거의 의미가 없다 */
-export const FEW_SCORED = 30
-/** Qwen RMSE ÷ 무변화 RMSE. API 값이 없으면 두 RMSE로 계산, 그것도 안 되면 null */
-const ratioOf = (sc: LlmScore | undefined) => sc?.ratio ?? (sc?.rmse != null && sc.rmse_rw ? sc.rmse / sc.rmse_rw : null)
-/** Qwen이 무변화보다 부정확한가(비율 > 1). 계산할 수 없으면 false */
-export const losesToRw = (sc: LlmScore | undefined) => (ratioOf(sc) ?? 0) > 1
-/** 채점 표 한 줄의 글자. 값이 없으면 '—' */
-export function fmtScore(sc: LlmScore | undefined) {
-  const v = (x: number | null | undefined, d = 2) => (x == null || !Number.isFinite(x) ? '—' : fmtNum(x, d))
-  const pct = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? '—' : `${fmtNum(x * 100, 0)}%`)
-  return {
-    n: sc?.n ?? 0, few: (sc?.n ?? 0) < FEW_SCORED, lose: losesToRw(sc),
-    rmse: v(sc?.rmse), rmse_rw: v(sc?.rmse_rw), ratio: v(ratioOf(sc)),
-    cover68: pct(sc?.cover68), cover90: pct(sc?.cover90), hit: pct(sc?.hit),
-  }
-}
-
-export interface IntervalPoint { i: number; k: number; point: number; lo68: number; hi68: number; lo90: number; hi90: number }
-/**
- * 예측 차트 자료: 기준일(origin)까지의 관측 n개 + 그 뒤 1..K번째 영업일 칸.
- * 뒤 칸의 이름 = 그 k의 예측 대상일, 없으면 기준일 뒤 관측일, 그것도 없으면 '+k영업일'. 관측은 칸의 날짜에 있을 때만.
- * rw = 무변화 수준(기준일부터 끝까지 이어 그린다). 기준일 이전 관측이 없으면 기준일 칸 없이 예측만.
- */
-export function intervalChart(obs: { period: string; value: number }[], origin: string, items: LlmItem[], n = 30) {
-  const day = origin.slice(0, 10)
-  const before = obs.filter((o) => o.period <= day).slice(-n)
-  const after = obs.filter((o) => o.period > day)
-  const byDate = new Map(obs.map((o) => [o.period, o.value]))
-  const K = Math.max(0, ...items.map((x) => x.k))
-  const slots = Array.from({ length: K }, (_, j) => items.find((x) => x.k === j + 1)?.target_date ?? after[j]?.period ?? null)
-  const cats = [...before.map((o) => o.period), ...slots.map((d, j) => d ?? `+${j + 1}영업일`)]
-  const observed = [...before.map((o) => o.value), ...slots.map((d) => (d ? byDate.get(d) ?? null : null))]
-  const rw = items[0]?.rw ?? before[before.length - 1]?.value ?? null
-  const at = before.length - 1 // 기준일 칸(없으면 −1)
-  const rwLine = cats.map((_, i) => (rw !== null && i >= Math.max(at, 0) ? rw : null))
-  const points: IntervalPoint[] = items.filter((x) => x.k >= 1).map((x) => ({
-    i: before.length + x.k - 1, k: x.k, point: x.point, lo68: x.lo68, hi68: x.hi68, lo90: x.lo90, hi90: x.hi90,
-  }))
-  return { cats, observed, rw, rwLine, points, originIdx: at }
 }
