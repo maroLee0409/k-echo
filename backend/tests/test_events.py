@@ -3,6 +3,7 @@
 실행: cd backend && .venv/bin/python tests/test_events.py
 test_model·test_validate·test_api가 synth_daily를 가져다 쓴다(모듈을 읽을 때 무거운 계산 없음).
 """
+import math
 import os
 import sqlite3
 import sys
@@ -324,7 +325,11 @@ RULES = ("next_day", "same_day")
 METHODS = ("size", "dummy", "daily")
 ENTRY = ["available", "label", "category", "unit", "method", "rule", "source", "review", "sample", "exclude", "n_events",
          "main", "all", "limits"]
+ENTRY_SIZE = ENTRY + ["oos", "stability"]   # size 방법이고 available인 유형
 CELL = ["mean", "se", "lo68", "hi68", "lo90", "hi90", "n", "r2"]
+SPEC2 = dict(SPEC, split="2014-12")   # model.SPEC에 split이 있든 없든 같게
+OOS_KEYS = ["n", "ratio", "cw", "sign", "cover68", "cover90"]
+STAB_KEYS = ["n_before", "n_after", "before", "after", "diff", "se"]
 
 
 def synth_type(method, rule, noise=0.0, seed=0):
@@ -526,7 +531,7 @@ def test_unavailable():
         b = eventdata(None, studies, dict(raw, ev_jp_mp=ev), SPEC, 0.08)["types"]
         assert b["jp_mp"]["available"] is ok and b["us_mp"] == a["us_mp"] and b["geo"] == a["geo"], n
         assert ok or "29개" in b["jp_mp"]["reason"]
-        assert not ok or (b["jp_mp"]["n_events"] == {"main": 30, "all": 30 + len(out)} and list(b["jp_mp"]) == ENTRY)
+        assert not ok or (b["jp_mp"]["n_events"] == {"main": 30, "all": 30 + len(out)} and list(b["jp_mp"]) == ENTRY_SIZE)
     bad = eventdata(None, studies, dict(raw, ev_geo={d[:7]: 1.0 for d in ANN}), SPEC, 0.08)["types"]["geo"]
     assert bad["available"] is False and "YYYY-MM-DD" in bad["reason"]
 
@@ -755,6 +760,219 @@ def test_daily_kappa_not_monthly():
     a, b = block(raw, SPEC, KAPPA_D), block(dict(raw, us_mps_kappa={"2022-12": 0.5}), SPEC, KAPPA_D)
     assert a == b and a["normalization"] == {"kappa": KAPPA_D, "shock_size": 0.25}
     assert a["irf"]["kr_fx_d"]["mean"] == study(raw, SPEC["instrument_exclude"], 0.25 / KAPPA_D)[1]["kr_fx_d"]["mean"]
+
+
+def oos_arrays(n, span=5, seed=0):
+    """사건 n개의 (y, z, P, Q): 사건 i의 창 = 날짜 10·i ~ 10·i + span(문자열 비교용으로 0을 채운 수)."""
+    rng = np.random.default_rng(seed)
+    z = rng.normal(0, 1, n)
+    return (0.5 * z + rng.normal(0, 1, n), z, ["%06d" % (10 * i) for i in range(n)], ["%06d" % (10 * i + span) for i in range(n)])
+
+
+def test_oos_no_future():
+    """사건 i의 예측은 앞선 사건의 값만 쓴다: 50번째 사건부터 y·z를 바꿔도 앞 50개의 예측과 sd는 그대로,
+    학습이 30개 모이는 30번째 사건부터 예측이 있고, 예측은 앞선 사건 전체의 직선 적합과 같다."""
+    y, z, P, Q = oos_arrays(80)
+    yh, sd = events.oos_predict(y, z, P, Q, "next_day")
+    assert np.isnan(yh[:30]).all() and not np.isnan(yh[30:]).any() and (sd[30:] > 0).all()
+    y2, z2 = y.copy(), z.copy()
+    y2[50:], z2[50:] = np.random.default_rng(1).normal(5, 3, 30), np.random.default_rng(2).normal(2, 3, 30)
+    yh2, sd2 = events.oos_predict(y2, z2, P, Q, "next_day")
+    assert np.array_equal(yh[:50], yh2[:50], equal_nan=True) and np.array_equal(sd[:50], sd2[:50], equal_nan=True)
+    assert not np.allclose(yh[50:], yh2[50:])
+    b, a = np.polyfit(z[:40], y[:40], 1)
+    assert np.isclose(yh[40], a + b * z[40])
+
+
+def test_oos_window_rule():
+    """학습은 창이 사건 i의 pre 전에 끝난 사건뿐이다. 창 끝 = 10·j + 20일 때 next_day는 Q_j ≤ P_i (j ≤ i−2),
+    same_day는 Q_j < P_i (j ≤ i−3)이라 첫 평가 사건이 31번째와 32번째. y가 없는 사건은 학습에서 빠진다."""
+    y, z, P, Q = oos_arrays(60, span=20)
+    first = lambda yy, rule: int(np.flatnonzero(~np.isnan(events.oos_predict(yy, z, P, Q, rule)[0]))[0])  # noqa: E731
+    assert first(y, "next_day") == 31 and first(y, "same_day") == 32
+    yh = events.oos_predict(y, z, P, Q, "next_day")[0]
+    b, a = np.polyfit(z[:30], y[:30], 1)                      # i = 31: j = 0..29 (j = 29는 Q = P_31, 포함)
+    assert np.isclose(yh[31], a + b * z[31])
+    b, a = np.polyfit(z[:30], y[:30], 1)
+    assert np.isclose(events.oos_predict(y, z, P, Q, "same_day")[0][32], a + b * z[32])   # i = 32: j = 0..29
+    hole = y.copy()
+    hole[0] = np.nan
+    assert first(hole, "next_day") == 32 and first(hole, "same_day") == 33
+
+
+def test_oos_min_events():
+    """학습 30개 미만이면 평가하지 않고, 평가 사건이 30개 미만이면 칸이 None이다. 학습 z가 모두 같으면 평가하지 않는다."""
+    assert events.oos_cell(*oos_arrays(30), "next_day") is None    # 평가 0개
+    assert events.oos_cell(*oos_arrays(59), "next_day") is None    # 평가 29개
+    got = events.oos_cell(*oos_arrays(60), "next_day")
+    assert got["n"] == 30 and set(got) == set(OOS_KEYS)
+    y, z, P, Q = oos_arrays(80)
+    assert events.oos_cell(y, np.ones(80), P, Q, "next_day") is None
+
+
+def test_oos_sign_zero():
+    """sign은 실제 변화 y가 정확히 0인 평가 사건을 뺀다(0을 틀림이나 맞음으로 세지 않는다). 평가 사건 30개 중 10개를
+    y = 0으로 만들고, 사건마다 polyfit 예측을 for 반복문으로 구해 손으로 센 값과 비교한다."""
+    y, z, P, Q = oos_arrays(60)
+    y[30:40] = 0.0
+    hits, used = 0, 0
+    for i in range(30, 60):
+        b, a = np.polyfit(z[:i], y[:i], 1)              # span = 5라 앞선 사건 전부가 학습
+        h = a + b * z[i]
+        if y[i] != 0 and h != 0:
+            used += 1
+            hits += (y[i] > 0) == (h > 0)
+    assert used == 20 and 0 < hits < used                  # 0인 10개는 빠지고, 나머지에 맞음과 틀림이 섞여 있다
+    got = events.oos_cell(y, z, P, Q, "next_day")["sign"]
+    assert abs(got - round(hits / used, 6)) < 1e-9, (got, hits, used)
+
+
+def ref_oos(obs, s, days, z, k, rule):
+    """for 반복문과 np.polyfit으로 따로 계산한 표본 밖 검증 한 칸(없으면 None). events의 새 함수를 쓰지 않는다."""
+    dates = sorted(obs)
+    y = changes(obs, events.kind(s), days, k, rule)
+    pre, post = [], []
+    for d in days:
+        w = window(dates, d, k, rule)
+        pre.append(dates[w[0]] if w else None)
+        post.append(dates[w[1]] if w else None)
+    rows = []
+    for i in range(len(days)):
+        if np.isnan(y[i]):
+            continue
+        tr = [j for j in range(i) if not np.isnan(y[j]) and (post[j] <= pre[i] if rule == "next_day" else post[j] < pre[i])]
+        if len(tr) < 30:
+            continue
+        b, a = np.polyfit(z[tr], y[tr], 1)
+        res = y[tr] - a - b * z[tr]
+        zb = z[tr].mean()
+        sd = math.sqrt((res ** 2).sum() / (len(tr) - 2) * (1 + 1 / len(tr) + (z[i] - zb) ** 2 / ((z[tr] - zb) ** 2).sum()))
+        rows.append((y[i], a + b * z[i], sd))
+    if len(rows) < 30:
+        return None
+    n = len(rows)
+    f = np.array([y * y - ((y - h) ** 2 - h * h) for y, h, _ in rows])
+    both = [(y > 0) == (h > 0) for y, h, _ in rows if y != 0 and h != 0]
+    return {"n": n, "ratio": math.sqrt(sum((y - h) ** 2 for y, h, _ in rows) / sum(y * y for y, _, _ in rows)),
+            "cw": f.mean() / (f.std(ddof=1) / math.sqrt(n)), "sign": sum(both) / len(both) if both else None,
+            "cover68": sum(abs(y - h) <= sd for y, h, sd in rows) / n,
+            "cover90": sum(abs(y - h) <= 1.645 * sd for y, h, sd in rows) / n}
+
+
+def test_oos_reference():
+    """checks의 표본 밖 검증 칸 = 독립 참조(for 반복문 + polyfit): 두 창 규칙 × 결과 변수 12개 × 지평 5개, 모든 지표."""
+    for rule in RULES:
+        raw = synth_type("size", rule, noise=0.3, seed=21)
+        ev = events.select(raw["ev"], "2000-01-01", [])
+        days, z = list(ev), np.array(list(ev.values()))
+        oos = events.checks(raw, ev, rule, 1.0, "2014-12")[0]
+        assert list(oos) == OUTCOMES
+        for s in OUTCOMES:
+            assert list(oos[s]) == OOS_KEYS and all(len(v) == len(HORIZONS) for v in oos[s].values())
+            for ki, k in enumerate(HORIZONS):
+                want = ref_oos(raw[s], s, days, z, k, rule)
+                assert want is not None, (rule, s, k)
+                for m in OOS_KEYS:
+                    got = oos[s][m][ki]
+                    assert (got == want[m]) if m == "n" else (got is None) == (want[m] is None) and (
+                        got is None or abs(got - want[m]) < 2e-6), (rule, s, k, m, got, want[m])
+        r = oos["kr_fx_d"]                                      # 심은 반응(2.0 × 크기)이 있으면 예측이 무변화보다 낫다
+        assert r["ratio"][0] < 0.5 and r["cw"][0] > 1.645 and r["sign"][0] > 0.8 and 0.55 < r["cover68"][0] < 0.8, r
+
+
+def synth_stab(before, after, noise, seed, split="2014-12"):
+    """합성 {"ev": 크기 ~ N(0, 1), OUTCOMES}: next_day post_1의 변화 = 기울기 × 크기(split 달 전 before, 이후 after) + noise·N(0, 1)."""
+    rng = np.random.default_rng(seed)
+    cal = np.array([d for d in pd.bdate_range("2000-01-03", "2024-12-31").strftime("%Y-%m-%d") if rng.random() > 0.03])
+    z = rng.normal(0, 1, len(ANN))
+    slope = np.where([d[:7] >= split for d in ANN], after, before)
+    dx = noise * rng.standard_normal(len(cal) + 1)
+    np.add.at(dx, np.searchsorted(cal, ANN, side="right"), slope * z)
+    return dict({"ev": dict(zip(ANN, z.tolist()))}, **{s: dict(zip(cal.tolist(), series(s, dx[:-1]).tolist())) for s in OUTCOMES})
+
+
+def test_stability():
+    """앞·뒤 기간의 기울기를 다르게 심으면 before·after가 기울기 × c, diff = after − before, 사건 수는 기간별로 센다.
+    잡음이 있으면 SE는 손으로 계산한 상호작용 회귀의 HC1, before·after는 기간별 따로 회귀한 기울기 × c."""
+    split, c = "2014-12", 0.5
+    raw = synth_stab(2.0, -1.0, 0.0, 30)
+    ev = events.select(raw["ev"], "2000-01-01", [])
+    days = list(ev)
+    late = np.array([d[:7] >= split for d in days])
+    st = events.checks(raw, ev, "next_day", c, split)[1]
+    for s in OUTCOMES:
+        assert list(st[s]) == STAB_KEYS
+        for ki, k in enumerate(HORIZONS):
+            ok = ~np.isnan(changes(raw[s], events.kind(s), days, k))
+            assert st[s]["n_before"][ki] == (ok & ~late).sum() and st[s]["n_after"][ki] == (ok & late).sum(), (s, k)
+            assert abs(st[s]["before"][ki] - 1.0) < 1e-5 and abs(st[s]["after"][ki] + 0.5) < 1e-5, (s, k, st[s])
+            assert abs(st[s]["diff"][ki] - (st[s]["after"][ki] - st[s]["before"][ki])) < 2e-6 and st[s]["se"][ki] < 1e-5
+    assert (late.sum(), (~late).sum()) == (sum(d[:7] >= split for d in ANN), sum(d[:7] < split for d in ANN)) and late.sum() > 50
+    c = -0.7                                                    # 음수 c: se는 |c| 배, 부호는 기울기 쪽
+    raw = synth_stab(2.0, -1.0, 0.5, 31)
+    ev = events.select(raw["ev"], "2000-01-01", [])
+    z = np.array(list(ev.values()))
+    st = events.checks(raw, ev, "next_day", c, split)[1]
+    for s in ("kr_fx_d", "kr_rate10_d", "kr_fflow_d"):
+        for ki, k in enumerate(HORIZONS):
+            y = changes(raw[s], events.kind(s), days, k)
+            ok = ~np.isnan(y)
+            d = late[ok].astype(float)
+            X = np.column_stack([np.ones(ok.sum()), z[ok], d, z[ok] * d])
+            XtXi = np.linalg.inv(X.T @ X)
+            beta = XtXi @ X.T @ y[ok]
+            g = X * (y[ok] - X @ beta)[:, None]
+            se = math.sqrt((XtXi @ (g.T @ g) @ XtXi)[3, 3] * ok.sum() / (ok.sum() - 4)) * abs(c)
+            got = {m: st[s][m][ki] for m in STAB_KEYS}
+            assert abs(got["se"] - se) < 2e-6 and abs(got["diff"] - beta[3] * c) < 2e-6, (s, k, got, se)
+            assert abs(got["before"] - regress(y[~late], z[~late])[0] * c) < 2e-6, (s, k)
+            assert abs(got["after"] - regress(y[late], z[late])[0] * c) < 2e-6, (s, k)
+            assert got["se"] > 0.01 and abs(got["before"] - 2.0 * c) < 4 * got["se"] + 0.5, (s, k, got)
+
+
+def test_stability_min_arm():
+    """앞·뒤 기간 사건이 각각 15개 이상일 때만 계산한다: 한쪽이 14개면 그 칸의 모든 값이 None, 15개면 값이 있다."""
+    split = "2014-12"
+    raw = synth_stab(2.0, -1.0, 0.3, 32)
+    ev = events.select(raw["ev"], "2000-01-01", [])
+    early, late = [d for d in ev if d[:7] < split], [d for d in ev if d[:7] >= split]
+    for keep_early, keep_late, ok in ((len(early), 14, False), (len(early), 15, True), (14, len(late), False), (15, len(late), True)):
+        sub = {d: ev[d] for d in early[:keep_early] + late[:keep_late]}
+        st = events.checks(raw, sub, "next_day", 1.0, split)[1]["kr_fx_d"]
+        assert (st["before"][0] is not None) == ok and (st["n_before"][0] is not None) == ok, (keep_early, keep_late, st)
+        assert ok or all(st[m][0] is None for m in STAB_KEYS)
+        assert not ok or (st["n_before"][0], st["n_after"][0]) == (keep_early, keep_late)
+
+
+def test_studies_checks():
+    """size이고 available인 유형(us_mp, eu_mp, jp_mp)에만 oos·stability가 있다. 같은 날 유형(jp_mp)에만 note.
+    kr_mp·energy(사건 계열 없음)·trade(dummy)·geo(daily)에는 없다. 칸은 주 표본·유형의 창 규칙·충격 단위로 계산된다."""
+    rng = np.random.default_rng(40)
+    rand = lambda: dict(zip(ANN, rng.normal(0, 3, len(ANN)).tolist()))  # noqa: E731
+    raw = dict(synth_daily(noise=0.3), ev_eu_mp=rand(), ev_jp_mp=rand(), ev_trade={d: 1.0 for d in ANN},
+               ev_geo=synth_type("daily", "same_day", seed=3)["ev"])
+    a = eventdata(None, studies, raw, SPEC2, KAPPA_D)["types"]
+    ex = SPEC2["instrument_exclude"]
+    for t, sid, c, rule in (("us_mp", INSTRUMENT, 0.25 / KAPPA_D, "next_day"), ("eu_mp", "ev_eu_mp", 0.10, "next_day"),
+                            ("jp_mp", "ev_jp_mp", 0.10, "same_day")):
+        o, st = a[t]["oos"], a[t]["stability"]
+        assert list(o) == ["min_train", "note", "cells"] and o["min_train"] == events.MIN_EVENTS == 30
+        assert o["note"] == (events.SAME_DAY_NOTE if rule == "same_day" else None), t
+        assert list(o["cells"]) == OUTCOMES and list(st) == ["cut", "cells"] and st["cut"] == "2014-12" and list(st["cells"]) == OUTCOMES
+        assert all(list(o["cells"][s]) == OOS_KEYS and list(st["cells"][s]) == STAB_KEYS for s in OUTCOMES)
+        assert all(len(v) == 5 for s in OUTCOMES for v in list(o["cells"][s].values()) + list(st["cells"][s].values()))
+        ev = events.select(raw[sid], "2000-01-01", ex)
+        assert (o["cells"], st["cells"]) == events.checks(raw, ev, rule, c, "2014-12"), t
+        days, z = list(ev), np.array(list(ev.values()))
+        late = np.array([d[:7] >= "2014-12" for d in days])
+        y = changes(raw["kr_fx_d"], "log", days, 1, rule)
+        assert abs(st["cells"]["kr_fx_d"]["before"][0] - regress(y[~late], z[~late])[0] * c) < 2e-6, t   # c = 충격 1단위
+    assert a["jp_mp"]["oos"]["note"].startswith("충격 크기를 결과와 같은 날에")
+    for t in ("kr_mp", "energy"):
+        assert a[t]["available"] is False and "oos" not in a[t] and "stability" not in a[t], t
+    for t in ("trade", "geo"):
+        assert a[t]["available"] and "oos" not in a[t] and "stability" not in a[t], t
+    assert list(a["us_mp"])[-3:] == ["oos", "stability", "variants"]
 
 
 if __name__ == "__main__":

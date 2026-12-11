@@ -388,6 +388,86 @@ def variants(raw, spec, reviewed):
     return out
 
 
+SAME_DAY_NOTE = ("충격 크기를 결과와 같은 날에 잰다. 그래서 이 표는 미리 한 예측의 정확도가 아니라, "
+                 "같은 날 함께 움직인 정도가 새 사건에서도 유지됐는지를 보여 준다.")
+MIN_ARM = 15   # 기간별 안정성: 앞·뒤 기간 사건이 각각 이보다 적으면 그 칸은 None
+
+
+def oos_predict(y, z, P, Q, rule):
+    """사건 i의 예측 (ŷ, sd) (각 (N,), 평가하지 않는 사건은 NaN). 사건 순서 = 날짜순. P·Q = 사건 창의 pre·post_k 날짜.
+    학습 = 앞선 사건 가운데 y가 있고 창이 i의 pre 전에 끝난 것(next_day Q_j ≤ P_i, same_day Q_j < P_i), MIN_EVENTS개 이상."""
+    # ponytail: 사건마다 닫힌 식 OLS를 다시 푼다(O(N²)). 사건이 수천 개로 늘면 누적합으로 바꾼다.
+    yh, sd = np.full(len(y), np.nan), np.full(len(y), np.nan)
+    has, P, Q = ~np.isnan(y), np.asarray(P), np.asarray(Q)
+    for i in np.flatnonzero(has):
+        tr = np.flatnonzero(has[:i] & ((Q[:i] <= P[i]) if rule == "next_day" else (Q[:i] < P[i])))
+        m = len(tr)
+        zt, yt = z[tr], y[tr]
+        if m < MIN_EVENTS or np.ptp(zt) == 0:
+            continue
+        sxx = ((zt - zt.mean()) ** 2).sum()
+        b = ((zt - zt.mean()) * (yt - yt.mean())).sum() / sxx
+        a = yt.mean() - b * zt.mean()
+        s2 = ((yt - a - b * zt) ** 2).sum() / (m - 2)
+        yh[i] = a + b * z[i]
+        sd[i] = math.sqrt(s2 * (1 + 1 / m + (z[i] - zt.mean()) ** 2 / sxx))
+    return yh, sd
+
+
+def oos_cell(y, z, P, Q, rule):
+    """표본 밖 검증 한 칸 {n, ratio, cw, sign, cover68, cover90}(반올림). 평가 사건이 MIN_EVENTS 미만이면 None.
+    ratio = 무변화 예측 대비 RMSE 비율, cw = Clark–West t(단측), sign = 부호 적중 비율."""
+    # ponytail: CW에 HAC를 쓰지 않는다(사건 창이 서로 거의 겹치지 않는다). 창이 겹치는 자료면 HAC로 바꾼다.
+    yh, sd = oos_predict(y, z, P, Q, rule)
+    ev = ~np.isnan(yh)
+    n = int(ev.sum())
+    if n < MIN_EVENTS:
+        return None
+    y, yh, sd = y[ev], yh[ev], sd[ev]
+    f = 2 * y * yh   # = y² − ((y − ŷ)² − ŷ²)
+    both = (y != 0) & (yh != 0)
+    err = np.abs(y - yh)
+    return {"n": n,
+            "ratio": math.sqrt(((y - yh) ** 2).mean() / (y ** 2).mean()) if (y ** 2).sum() else None,
+            "cw": f.mean() / (f.std(ddof=1) / math.sqrt(n)) if f.std(ddof=1) else None,
+            "sign": (np.sign(y[both]) == np.sign(yh[both])).mean() if both.any() else None,
+            "cover68": (err <= sd).mean(), "cover90": (err <= 1.645 * sd).mean()}
+
+
+def stab_cell(y, z, late, c):
+    """기간별 안정성 한 칸 {n_before, n_after, before, after, diff, se}(반올림). y = a + b·z + a2·D + b2·z·D의 HC1.
+    앞·뒤 기간 사건이 MIN_ARM개 미만이면 None. c = 충격 1단위."""
+    ok = ~np.isnan(y)
+    n1, n0 = int((ok & late).sum()), int((ok & ~late).sum())
+    if min(n0, n1) < MIN_ARM:
+        return None
+    d = late[ok].astype(float)
+    r = OLS(y[ok], np.column_stack([np.ones(ok.sum()), z[ok], d, z[ok] * d])).fit(cov_type="HC1")
+    b, b2 = r.params[1], r.params[3]
+    return {"n_before": n0, "n_after": n1, "before": b * c, "after": (b + b2) * c, "diff": b2 * c, "se": r.bse[3] * abs(c)}
+
+
+def checks(raw, ev, rule, c, split):
+    """사건 {날짜: 크기} ev(주 표본, 날짜순)의 표본 밖 검증 칸(oos의 cells)과 기간별 안정성 칸(stability의 cells).
+    칸 = {결과 변수: {지표: HORIZONS 순서 리스트(계산할 수 없으면 None)}}, 값은 DIGITS로 반올림."""
+    days, z = list(ev), np.array(list(ev.values()))
+    late = np.array([d[:7] >= split for d in days])
+    oos, stab = {}, {}
+    for s in OUTCOMES:
+        dates, a, b = sorted(raw[s]), [], []
+        for k in HORIZONS:
+            y = changes(raw[s], kind(s), days, k, rule)
+            w = [window(dates, d, k, rule) for d in days]
+            P, Q = [dates[x[0]] if x else "" for x in w], [dates[x[1]] if x else "" for x in w]
+            a.append(oos_cell(y, z, P, Q, rule))
+            b.append(stab_cell(y, z, late, c))
+        oos[s], stab[s] = ({m: [None if x is None or x[m] is None else
+                                (x[m] if m.startswith("n") else round(float(x[m]), DIGITS)) for x in cells]
+                            for m in keys} for cells, keys in ((a, ("n", "ratio", "cw", "sign", "cover68", "cover90")),
+                                                               (b, ("n_before", "n_after", "before", "after", "diff", "se"))))
+    return oos, stab
+
+
 def studies(raw, spec, kappa, reviewed=None):
     """아티팩트 event_studies 블록: 유형마다 main(spec의 instrument_exclude 밖)과 all(제외 없음; us_mp만
     with_crisis_exclude 밖, event_study와 같은 숫자). 사건 계열이 없거나 주 표본 사건이 MIN_EVENTS 미만이면
@@ -425,6 +505,10 @@ def studies(raw, spec, kappa, reviewed=None):
                         n_events={"main": sm["n"], "all": sa["n"]}, main=main, all=every,
                         limits=us_limits(raw) if t == "us_mp"
                         else [TYPE_LIMITS[rule]] + TYPE_LIMITS[method] + OUTCOME_LIMITS + notes)
+        if method == "size":   # 주 표본 사건으로 표본 밖 검증과 기간별 안정성
+            oos, stab = checks(raw, select(ev, start, ex), rule, c, spec["split"])
+            types[t]["oos"] = {"min_train": MIN_EVENTS, "note": SAME_DAY_NOTE if rule == "same_day" else None, "cells": oos}
+            types[t]["stability"] = {"cut": spec["split"], "cells": stab}
         if t == "us_mp":
             types[t]["variants"] = variants(raw, spec, reviewed)
     return {"horizons": HORIZONS,

@@ -1,4 +1,4 @@
-"""VAR 적합 → 외부 도구(proxy-SVAR) 식별 정규화 IRF·기준 전망(+ 일별 사건 연구, events.py)
+"""VAR 적합 → 외부 도구(proxy-SVAR) 식별 정규화 IRF, 기준 전망은 BVAR(bvar.py)(+ 일별 사건 연구, events.py)
 → 아티팩트 data/models/{version}.json과 포인터 data/models/current(그 version 문자열만).
 
 실행: cd backend && .venv/bin/python -m kedt.model
@@ -43,9 +43,11 @@ SPEC = {
     "boot_block": 20,            # 이동 블록 길이(개월)
     "boot_reps": 1000,
     "boot_seed": 0,
+    "bvar": {"lags": 6, "lambda": 0.2, "tau": 1.0},   # 기준 전망 BVAR: 시차, Minnesota 전체 조임, 계수 합 사전분포 조임
+    "split": "2014-12",          # 기간별 안정성: 이 달부터를 뒤 기간으로 본다(기준 전망 검증의 첫 원점과 같은 달)
 }
 DIGITS = 6
-ARTIFACT_SCHEMA = 5  # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과 변수 12개와 주체 묶음, 5 = 월간 국지투영 블록 monthly_lp). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
+ARTIFACT_SCHEMA = 6  # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과 변수 12개와 주체 묶음, 5 = 월간 국지투영 블록 monthly_lp, 6 = 기준 전망 BVAR, 검증의 DM, 사건 연구의 표본 밖 검증·기간별 안정성). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
 ASSUMPTIONS = [  # 화면에 명시할 가정(아티팩트 assumptions)
     "선형·대칭: +25bp와 −25bp는 부호만 반대이고 50bp는 25bp의 2배다. 큰 충격이나 위기 국면의 비선형성은 잡지 못한다.",
     "입력은 예상 밖 성분이다: FOMC 발표 직후 30분간 2년물 금리가 움직인 폭(bp). 시장이 이미 반영한 인상은 충격 0이다.",
@@ -168,7 +170,8 @@ def identify(res, df, z, spec, kappa):
 
 
 def baseline(res, df, spec):
-    """무조건부 전망 h=0..horizons(h=0 = 표본 다음 달). (기간 라벨, 평균, 68% 하·상, 90% 하·상)."""
+    """축소하지 않은 VAR의 무조건부 전망 h=0..horizons(h=0 = 표본 다음 달). 기준 전망은 bvar.forecast이고, 이것은 검증의 비교 모형 var.
+    (기간 라벨, 평균, 68% 하·상, 90% 하·상)."""
     steps = spec["horizons"] + 1
     fut = pd.period_range(df.index[-1] + 1, periods=steps, freq="M")
     ex = dummies(fut) if spec["seasonal_dummies"] else None
@@ -196,7 +199,7 @@ def instrument(zd, idx, ranges):
 
 def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
     """sha256(스펙 + 패널 값 + 블록별로 쓴 도구 값(제외 후) + (kappa 달, kappa) + 사건 연구 원자료 daily(일별 결과
-    시리즈와 모든 사건 계열) + panel.py·model.py·validate.py·events.py·lp.py 소스 + 월간 국지투영이 읽은 월간 원자료 monthly(있으면) + meta(있으면: 사건 계열의 표시 이름·출처와
+    시리즈와 모든 사건 계열) + panel.py·model.py·validate.py·events.py·lp.py·bvar.py 소스 + 월간 국지투영이 읽은 월간 원자료 monthly(있으면) + meta(있으면: 사건 계열의 표시 이름·출처와
     이슈 검토 반영)) 앞 12자리."""
     h = hashlib.sha256(json.dumps(spec, sort_keys=True).encode())
     h.update(df.to_csv().encode())
@@ -207,7 +210,7 @@ def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
         h.update(repr(monthly).encode())
     here = os.path.dirname(__file__)
     for f in (panel_py.__file__, __file__, os.path.join(here, "validate.py"), os.path.join(here, "events.py"),
-              os.path.join(here, "lp.py")):
+              os.path.join(here, "lp.py"), os.path.join(here, "bvar.py")):
         with open(f, "rb") as fh:
             h.update(fh.read())
     if meta is not None:
@@ -217,7 +220,7 @@ def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
 
 def build(con, when=None, spec=SPEC):
     """패널·도구 → 적합 → 아티팩트 dict. when=None이면 DB의 최신 vintage. 같은 DB·코드면 같은 결과."""
-    from kedt import events, lp  # validate·events가 이 모듈을 가져다 쓴다: 순환 import를 피해 여기서
+    from kedt import bvar, events, lp  # bvar·validate·events가 이 모듈을 가져다 쓴다: 순환 import를 피해 여기서
     from kedt.validate import evaluate
     if when is None:
         when = con.execute("SELECT MAX(vintage) FROM observation").fetchone()[0]
@@ -238,7 +241,7 @@ def build(con, when=None, spec=SPEC):
         mean, se = irf(res, spec)
         pmean, pband, ident = identify(res, df, z, spec, kd[kp])
         pmean_c, pband_c, ident_c = identify(res, df, zc, dict(spec, instrument_exclude=spec["with_crisis_exclude"]), kd[kp])
-        periods, bm, lo68, hi68, lo90, hi90 = baseline(res, df, spec)
+        periods, bm, lo68, hi68, lo90, hi90 = bvar.forecast(*bvar.fit(df, spec), df, spec)  # 기준 전망 = BVAR(반응은 위 VAR에서)
         pre = df.loc[:spec["robustness_end"]]
         res_pre = fit(pre, spec)
         mean_pre, se_pre = irf(res_pre, spec)
@@ -362,6 +365,8 @@ def main():
     print("data_asof %s" % art["data_asof"])
     print("sample    %s ~ %s  n_obs %d  lag %d  stable %s" % (
         art["sample"]["start"], art["sample"]["end"], art["n_obs"], art["lag_order"], art["stable"]))
+    bv = art["spec"]["bvar"]
+    print("기준 전망 BVAR  시차 %d  lambda %g  tau %g (충격 반응은 위 VAR)" % (bv["lags"], bv["lambda"], bv["tau"]))
     print("pre2020   %s ~ %s  n_obs %d  lag %d  stable %s" % (
         pre["sample"]["start"], pre["sample"]["end"], pre["n_obs"], pre["lag_order"], pre["stable"]))
     crisis = art["with_crisis"]

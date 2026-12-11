@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { Identification, Meta, Validation } from './api'
-import { BENCHES, CMP_LABEL, fmtNum, horizonLabel, ratios, type BenchChoice } from './lib'
+import { BENCHES, CMP_LABEL, benchCells, benchCounts, fmtNum, horizonLabel, tSig, type BenchChoice } from './lib'
 
 const BENCH_LABEL: Record<BenchChoice, string> = {
-  best: '가장 좋은 단순 모형', rw: '무변화 (rw)', rw_drift: '추세 포함 무변화 (rw_drift)', ar1: 'AR(1) (ar1)',
+  best: '가장 좋은 단순 모형', rw: '무변화 (rw)', rw_drift: '추세 포함 무변화 (rw_drift)', ar1: 'AR(1) (ar1)', var: '축소하지 않은 VAR (var)',
 }
 const ranges = (r: [string, string][]) => (r.length ? r.map((x) => x.join(' ~ ')).join(', ') : '없음')
 
@@ -15,8 +15,8 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
 
   const scores = val ? (exCovid ? val.ex_covid : val.all) : null
   const ks = val?.horizons ?? []
-  const lost = scores ? Object.values(scores).flatMap((sc) => ratios(sc, bench)).filter((x) => x > 1).length : 0
-  const total = scores ? Object.keys(scores).length * ks.length : 0
+  const rows = scores ? Object.entries(scores).map(([id, sc]) => [id, benchCells(sc, bench)] as const) : []
+  const cnt = benchCounts(rows.flatMap(([, cs]) => cs))
   const scope = val ? (exCovid ? `${val.exclude_targets.join(' ~ ')} 대상 제외` : '전체 대상') : ''
 
   const blocks: [string, Identification, { start: string; end: string }, number, number, boolean][] = [
@@ -44,8 +44,9 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
       <section className="panel" aria-labelledby="what-h">
         <h2 id="what-h">이 탭이 검증하는 것</h2>
         <p>
-          아래 표는 <strong>기준 전망</strong>(충격이 없을 때의 VAR 전망)의 표본 외 예측력이다. 충격 반응이 인과적으로 맞는지는 이 오차로 검증되지 않는다.
-          반응은 비교 블록(재귀 식별, 위기 구간 포함, 2019년까지 표본)과의 비교로만 뒷받침된다.
+          아래 표는 <strong>기준 전망</strong>(충격이 없을 때의 전망, 축소 추정 VAR인 BVAR)의 표본 외 예측력이다. 충격 반응은 축소하지 않은 VAR에서 나오고,
+          그 반응이 인과적으로 맞는지는 이 오차로 검증되지 않는다. 반응은 비교 블록(재귀 식별, 위기 구간 포함, 2019년까지 표본)과의 비교로만 뒷받침된다.
+          사건 반응의 표본 밖 검증은 이슈 탭의 유형별 과거 반응에 있다.
         </p>
         {meta.warnings.length > 0 && (
           <>
@@ -61,8 +62,7 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
           <>
             <h3 id="unstable-h" tabIndex={-1}>VAR 불안정</h3>
             <p>
-              주 표본 VAR({meta.sample.start} ~ {meta.sample.end}, 시차 {meta.lag_order})의 최대 근이 1 이상이다. 기준 전망은 멀리 갈수록 추세를 그대로 늘이는
-              경향이 있어 단순 모형보다 부정확해진다{val ? `(표본 외 평가에서도 ${val.origins.n}개 원점 중 ${val.unstable}개가 불안정)` : ''}. 반응은 12개월까지만
+              충격 반응을 내는 주 표본 VAR({meta.sample.start} ~ {meta.sample.end}, 시차 {meta.lag_order})의 최대 근이 1 이상이다{val && val.unstable > 0 ? `(표본 외 평가의 비교용 VAR도 ${val.origins.n}개 원점 중 ${val.unstable}개가 불안정)` : ''}. 반응은 12개월까지만
               보여준다. 2019년까지 표본 VAR은 {meta.pre2020.stable ? '안정' : '불안정'}이다.
             </p>
           </>
@@ -74,7 +74,7 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
       ) : (
         <>
           <section className="panel" aria-labelledby="rmse-h">
-            <h2 id="rmse-h" tabIndex={-1}>기준 전망 RMSE 비율 (VAR ÷ 기준 모형)</h2>
+            <h2 id="rmse-h" tabIndex={-1}>기준 전망 RMSE 비율 (BVAR ÷ 비교 모형)</h2>
             <div className="controls-row">
               <fieldset className="seg">
                 <legend>평가 대상</legend>
@@ -88,15 +88,16 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
               <label className="select">
                 <span>비교 기준</span>
                 <select value={bench} onChange={(e) => setBench(e.target.value as BenchChoice)}>
-                  {(['best', ...BENCHES] as BenchChoice[]).map((b) => <option key={b} value={b}>{BENCH_LABEL[b]}</option>)}
+                  {(['best', ...BENCHES, 'var'] as BenchChoice[]).map((b) => <option key={b} value={b}>{BENCH_LABEL[b]}</option>)}
                 </select>
               </label>
             </div>
             <div className="scroll" tabIndex={0} role="region" aria-labelledby="rmse-h">
               <table>
                 <caption>
-                  1보다 크면 VAR이 진다(<span aria-hidden="true">▲</span> 표시와 굵은 글씨). 지금 {lost}칸 / {total}칸. {scope}.
-                  {bench === 'best' && ' 가장 좋은 단순 모형 = 칸마다 세 기준 중 RMSE가 가장 작은 것(비율이 가장 큰 것).'}
+                  1보다 크면 BVAR이 진다(<span aria-hidden="true">▲</span> 표시와 굵은 글씨). <span className="mark">*</span> = 그 칸만 볼 때 차이가 0과 구별되는 칸(Diebold–Mariano 검정, |t| ≥ 1.96).
+                  지금 지는 칸 {cnt.lose}칸(그중 * {cnt.loseStar}칸), 이기는 칸 {cnt.win}칸(그중 * {cnt.winStar}칸) / {cnt.total}칸. 칸이 많아 차이가 없어도 20칸에 1칸쯤은 *가 붙는다. {scope}.
+                  {bench === 'best' && ' 가장 좋은 단순 모형 = 칸마다 무변화·추세 포함 무변화·AR(1) 중 RMSE가 가장 작은 것(비율이 가장 큰 것). 그 모형의 검정을 쓴다.'}
                 </caption>
                 <thead>
                   <tr>
@@ -105,14 +106,16 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
                   </tr>
                 </thead>
                 <tbody>
-                  {Object.entries(scores!).map(([id, sc]) => (
+                  {rows.map(([id, cs]) => (
                     <tr key={id}>
                       <th scope="row">{label(id)}</th>
-                      {ratios(sc, bench).map((x, i) => (
+                      {cs.map(({ ratio: x, dm }, i) => (
                         <td key={i} className={'num' + (x > 1 ? ' lose' : '')}>
                           {x > 1 && <span aria-hidden="true">▲ </span>}
                           {fmtNum(x, 2)}
-                          {x > 1 && <span className="sr-only"> (VAR이 짐)</span>}
+                          {tSig(dm) && <span className="mark" aria-hidden="true">*</span>}
+                          {x > 1 && <span className="sr-only"> (BVAR이 짐)</span>}
+                          {tSig(dm) && <span className="sr-only"> (차이가 0과 구별됨)</span>}
                         </td>
                       ))}
                     </tr>
@@ -127,7 +130,7 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
             <div className="scroll" tabIndex={0} role="region" aria-labelledby="cov-h">
               <table>
                 <caption>
-                  실제값이 기준 전망의 구간 안에 들어간 비율. 명목값은 68% 구간 68%, 90% 구간 90%이고, 이보다 낮으면 구간이 너무 좁다. {scope}.
+                  실제값이 기준 전망(BVAR)의 구간 안에 들어간 비율. 명목값은 68% 구간 68%, 90% 구간 90%이고, 이보다 낮으면 구간이 너무 좁다. {scope}.
                 </caption>
                 <thead>
                   <tr>
@@ -158,8 +161,9 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
               <dt>원점</dt><dd>{val.origins.first} ~ {val.origins.last}, {val.origins.n}개</dd>
               <dt>건너뛴 원점</dt><dd>{val.origins.skipped.join(', ') || '없음'}</dd>
               <dt>대상 기간</dt><dd>{val.targets.first} ~ {val.targets.last}</dd>
-              <dt>시차 (원점별 AIC 선택)</dt><dd>{Object.entries(val.lag_order).map(([k, n]) => `시차 ${k}: ${n}개 원점`).join(', ')}</dd>
-              <dt>VAR 불안정 원점</dt><dd>{val.unstable}개 / {val.origins.n}개</dd>
+              <dt>BVAR 설정</dt><dd>시차 {val.bvar.lags}, λ {val.bvar.lambda}, τ {val.bvar.tau}</dd>
+              <dt>비교용 VAR 시차 (원점별 AIC 선택)</dt><dd>{Object.entries(val.lag_order).map(([k, n]) => `시차 ${k}: ${n}개 원점`).join(', ')}</dd>
+              <dt>비교용 VAR 불안정 원점</dt><dd>{val.unstable}개 / {val.origins.n}개</dd>
               <dt>기준 모형</dt><dd>{Object.entries(val.benchmarks).map(([k, d]) => `${k} = ${d}`).join(' · ')}</dd>
               <dt>단위</dt><dd>{val.units}</dd>
               <dt>보간한 대상</dt><dd>{val.imputed_targets.map((x) => `${label(x[0])} ${x[1]}`).join(', ') || '없음'}</dd>

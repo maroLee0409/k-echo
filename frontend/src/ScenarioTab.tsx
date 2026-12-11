@@ -211,7 +211,7 @@ export function ScenarioTab({ meta, sim, series, busy, s, update, goto }: Props)
         ) : (
           <>
             <p className="note">
-              기준 전망은 1개월보다 먼 시점에서 단순 모형(무변화·추세·AR(1))보다 대체로 부정확하다. 충격 시나리오 = 기준 전망 + 반응 점추정이고, 이 보기는 구간을 그리지 않는다.{' '}
+              기준 전망의 정확도는 변수마다 다르다(검증 탭의 표). 충격 시나리오 = 기준 전망 + 반응 점추정이고, 이 보기는 구간을 그리지 않는다.{' '}
               <button type="button" className="link" onClick={() => goto('rmse-h')}>검증·한계 탭에서 근거 보기</button>
             </p>
             <ul className="legend" aria-label="범례">

@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, fetchMeta, type IssueEvent, type TargetScore } from './api'
+import { ApiError, fetchMeta, type IssueEvent, type OosCell, type StabCell, type TargetScore } from './api'
 import {
   MINUS, addMonths, autoLine, countExcl, dayAge, excludesZero, fmtBand, fmtChange, fmtLevel, fmtShock, fmtSigned,
   byGroup, outcomeExtra, reaction, relatedCountries, sampleText, typeOfIssue, variantCell, windowText,
-  countryName, kst, newIssues, newestDaily, parseState, pollDue, ratios, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
+  countryName, kst, newIssues, newestDaily, parseState, pollDue, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
   neighbors, seriesSummary, tileSeries, tileStart,
   sourceName, lpMark, preTMax, lpCounts,
+  benchCells, benchCounts, cwSig, oosCounts, oosStar, oosSummary, span, stabCounts, stabSig, tSig,
   snapShock, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
 } from './lib'
 
@@ -78,13 +79,98 @@ describe('90% 구간이 0을 벗어나는가', () => {
   })
 })
 
-describe('기준모형 대비 RMSE 비율', () => {
+describe('기준 전망 RMSE 비율과 DM 표시', () => {
   const score = {
-    ratio: { rw: [1.27, 0.9, 1.1, 2], rw_drift: [1.2, 0.95, 1.3, 1], ar1: [1.3, 0.8, 1.0, 1.5] },
+    ratio: { rw: [1.27, 0.9, 1.1, 2], rw_drift: [1.2, 0.95, 1.3, 1], ar1: [1.3, 0.8, 1.0, 1.5], var: [0.5, 2, 1, 1] },
+    dm: { rw: [2, -2, null, 0.1], rw_drift: [1, 3, 1.96, -1], ar1: [1.96, 0, -3, 1.645], var: [-2.5, null, 5, 1.95] },
   } as unknown as TargetScore
-  it('best = 세 비율 중 가장 큰 값', () => {
-    expect(ratios(score, 'best')).toEqual([1.3, 0.95, 1.3, 2])
-    expect(ratios(score, 'ar1')).toEqual([1.3, 0.8, 1.0, 1.5])
+  it('best = var을 뺀 세 비율 중 가장 큰 것, dm도 그 모형의 값', () => {
+    expect(benchCells(score, 'best')).toEqual([
+      { ratio: 1.3, dm: 1.96 }, { ratio: 0.95, dm: 3 }, { ratio: 1.3, dm: 1.96 }, { ratio: 2, dm: 0.1 },
+    ])
+  })
+  it('고른 모형 하나(var 포함)는 그 모형의 비율과 dm, null은 null 그대로', () => {
+    expect(benchCells(score, 'ar1').map((x) => x.ratio)).toEqual([1.3, 0.8, 1.0, 1.5])
+    expect(benchCells(score, 'var')).toEqual([{ ratio: 0.5, dm: -2.5 }, { ratio: 2, dm: null }, { ratio: 1, dm: 5 }, { ratio: 1, dm: 1.95 }])
+  })
+  it('best에서 비율이 같으면 앞 모형(rw → rw_drift → ar1)의 dm', () => {
+    const tie = {
+      ratio: { rw: [1.1, 1.2], rw_drift: [1.1, 1.2], ar1: [1.1, 1.0], var: [1, 1] },
+      dm: { rw: [1, 2], rw_drift: [3, 4], ar1: [5, 6], var: [0, 0] },
+    } as unknown as TargetScore
+    expect(benchCells(tie, 'best')).toEqual([{ ratio: 1.1, dm: 1 }, { ratio: 1.2, dm: 2 }])
+  })
+  it('dm 배열이 비율보다 짧으면 null', () => {
+    const short = {
+      ratio: { rw: [1.1, 1.2], rw_drift: [1, 1], ar1: [1, 1], var: [1, 1] },
+      dm: { rw: [2], rw_drift: [], ar1: [], var: [] },
+    } as unknown as TargetScore
+    expect(benchCells(short, 'rw')).toEqual([{ ratio: 1.1, dm: 2 }, { ratio: 1.2, dm: null }])
+    expect(benchCells(short, 'best')[1]).toEqual({ ratio: 1.2, dm: null })
+  })
+  it('칸 수: 정확히 1은 지는 칸도 이기는 칸도 아니고, null dm은 *가 아니다', () => {
+    expect(benchCounts(benchCells(score, 'var'))).toEqual({ lose: 1, loseStar: 0, win: 1, winStar: 1, total: 4 })
+    expect(benchCounts(benchCells(score, 'best'))).toEqual({ lose: 3, loseStar: 2, win: 1, winStar: 1, total: 4 })
+    expect(benchCounts([])).toEqual({ lose: 0, loseStar: 0, win: 0, winStar: 0, total: 0 })
+  })
+  it('|t| ≥ 1.96에서 *', () => {
+    expect(tSig(1.96)).toBe(true)
+    expect(tSig(-1.96)).toBe(true)
+    expect(tSig(1.9599)).toBe(false)
+    expect(tSig(null)).toBe(false)
+  })
+})
+
+describe('사건 반응의 표본 밖 검증·기간별 안정성', () => {
+  const cell = (o: Partial<OosCell>) => ({ n: [], ratio: [], cw: [], sign: [], cover68: [], cover90: [], ...o }) as OosCell
+  const oos = {
+    a: cell({ ratio: [0.9, 1, null, 0.5], cw: [2, 5, 3, 1.645], sign: [0.6, null, 0.5, 0.8], cover68: [0.7, 0.6, null, 0.8], cover90: [0.9, null, null, 1] }),
+    b: cell({ ratio: [1.2], cw: [1.7], sign: [0.4], cover68: [0.5], cover90: [0.8] }),
+  }
+  it('cw는 정확히 1.645면 *가 아니다', () => {
+    expect(cwSig(1.645)).toBe(false)
+    expect(cwSig(1.6451)).toBe(true)
+    expect(cwSig(null)).toBe(false)
+  })
+  it('oosStar: 비율 < 1이고 cw > 1.645일 때만', () => {
+    expect(oosStar(1.001, 2.0)).toBe(false)
+    expect(oosStar(1, 5)).toBe(false)
+    expect(oosStar(0.99, 1.645)).toBe(false)
+    expect(oosStar(0.99, 1.646)).toBe(true)
+    expect(oosStar(null, 5)).toBe(false)
+    expect(oosStar(0.5, null)).toBe(false)
+  })
+  it('oosCounts: 비율 < 1인 칸, 그중 *, 계산된 칸(비율 null 제외)', () => {
+    expect(oosCounts(oos)).toEqual({ better: 2, star: 1, total: 4 })
+    expect(oosCounts({})).toEqual({ better: 0, star: 0, total: 0 })
+  })
+  it('oosSummary: 중앙값(짝수는 가운데 두 값의 평균), 평균, null 제외, 빈 입력은 null', () => {
+    const s = oosSummary(oos)
+    expect(s.sign).toBeCloseTo(0.55, 12)
+    expect(s.cover68).toBeCloseTo(0.65, 12)
+    expect(s.cover90).toBeCloseTo(0.9, 12)
+    expect(oosSummary({ a: cell({ sign: [0.9, 0.3, 0.5] }) }).sign).toBe(0.5)
+    expect(oosSummary({})).toEqual({ sign: null, cover68: null, cover90: null })
+    expect(oosSummary({ a: cell({ sign: [null] }) }).sign).toBeNull()
+  })
+  const stab = (diff: (number | null)[], se: (number | null)[]) => ({ n_before: [], n_after: [], before: [], after: [], diff, se }) as StabCell
+  it('stabSig: |diff/se| ≥ 1.96이 *, se가 0이거나 값이 없으면 아니다', () => {
+    expect(stabSig(1.96, 1)).toBe(true)
+    expect(stabSig(-1.96, 1)).toBe(true)
+    expect(stabSig(1.95, 1)).toBe(false)
+    expect(stabSig(1, 0)).toBe(false)
+    expect(stabSig(null, 1)).toBe(false)
+    expect(stabSig(1, null)).toBe(false)
+  })
+  it('stabCounts: * 칸과 계산된 칸(diff·se가 모두 있는 칸), 빈 입력', () => {
+    expect(stabCounts({ a: stab([1.96, -1.96, 0.5, null, 1, 2], [1, 1, 1, 1, 0, null]), b: stab([3], [1]) })).toEqual({ star: 3, total: 5 })
+    expect(stabCounts({})).toEqual({ star: 0, total: 0 })
+  })
+  it('span: 범위, 같으면 하나, null 제외, 비면 null', () => {
+    expect(span([88, 118, null, 100])).toBe('88~118')
+    expect(span([5, 5])).toBe('5')
+    expect(span([null])).toBeNull()
+    expect(span([])).toBeNull()
   })
 })
 

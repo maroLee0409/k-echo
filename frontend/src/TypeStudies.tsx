@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ApiError, EventStudies, MonthlyLp, TypeBand } from './api'
 import { DailyGrid, DailyTable, GroupRow, type Daily } from './EventStudy'
 import { MonthlyLpSection } from './MonthlyLp'
+import { TypeChecks } from './TypeChecks'
 import { byGroup, countExcl, reviewSummary, safeUrl, sampleText, variantCell } from './lib'
 
 const METHOD: Record<string, string> = {
@@ -150,6 +151,7 @@ export function TypeStudies({ data, monthly, error, type, onType }: {
               </ul>
             </>
           )}
+          <TypeChecks t={t} outcomes={data.outcomes} groups={data.groups} hs={data.horizons} />
           {!!t.limits?.length && (
             <>
               <h3>한계</h3>

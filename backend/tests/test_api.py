@@ -52,7 +52,7 @@ MODELS = os.path.join(TMP, "models")
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프록시 설정을 무시하고 직접 localhost로
 ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
              ("/api/event-studies", {}), ("/api/monthly-lp", {}))
-B, OLD, V1, V2, V3, V4 = "b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0"  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전)
+B, OLD, V1, V2, V3, V4, V5 = "b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0", "f" * 11 + "1"  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전), 5(BVAR 이전)
 # 합성 이슈 (출처, 하위유형, 제목, 게재 시각). kind는 issues.classify가 정한다. 최신순 = BOK, FED, ROBOT, ECB, TRQ
 BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("bok", "", "통화정책방향 관련 총재 기자간담회", "2026-11-02T01:00:00Z"),                         # other
@@ -116,7 +116,7 @@ with open(os.path.join(MODELS, ART["version"] + ".json"), encoding="utf-8") as f
 ART_B = dict(A, version=B, data_asof="2099-01-01", irf={v: {k: [2 * x for x in r[k]] for k in r} for v, r in A["irf"].items()})
 for name, art in ((B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"}), (V1, dict(A, schema=1)),
                   (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2)), (V3, dict(A, schema=3)),
-                  (V4, dict({k: x for k, x in A.items() if k != "monthly_lp"}, schema=4))):
+                  (V4, dict({k: x for k, x in A.items() if k != "monthly_lp"}, schema=4)), (V5, dict(A, schema=5))):
     with open(os.path.join(MODELS, name + ".json"), "w", encoding="utf-8") as f:
         f.write(dumps(art))
 with open(os.path.join(TMP, "outside.json"), "w", encoding="utf-8") as f:  # 모델 폴더 밖의 정상 아티팩트(../ 시험용)
@@ -164,7 +164,7 @@ def test_meta():
     for k in ("version", "schema", "data_asof", "sample", "n_obs", "lag_order", "stable", "warnings", "imputed",
               "periods", "spec", "assumptions", "identification"):
         assert m[k] == A[k], k
-    assert m["schema"] == 5 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
+    assert m["schema"] == 6 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
     assert m["variables"]["kr_fx"] == {"transform": "log", "unit": "percent", "label": "원·달러 환율"}
     assert m["variables"] == {v: dict(x, label=LABELS[v]) for v, x in A["variables"].items()}
     assert m["with_crisis"] == {"identification": A["with_crisis"]["identification"]}
@@ -239,7 +239,19 @@ def test_simulate():
 
 
 def test_validation():
-    assert get("/api/validation") == (200, A["validation"])
+    """아티팩트 validation 블록 그대로(BVAR 기준 전망 평가, 비교 모형에 축소하지 않은 VAR)."""
+    code, v = get("/api/validation")
+    assert (code, v) == (200, A["validation"]) and A["schema"] == 6
+    assert set(v) == {"method", "origins", "targets", "horizons", "exclude_targets", "imputed_targets", "units", "warnings",
+                      "lag_order", "unstable", "bvar", "benchmarks", "all", "ex_covid", "limits"}, set(v)
+    assert v["bvar"] == SPEC["bvar"] and set(v["benchmarks"]) == {"rw", "rw_drift", "ar1", "var"}
+    for part in ("all", "ex_covid"):
+        assert list(v[part]) == SPEC["variables"], part
+        for x in v[part].values():
+            assert set(x) == {"n", "rmse", "ratio", "dm", "cover68", "cover90"}
+            assert set(x["rmse"]) == {"bvar", "var", "rw", "rw_drift", "ar1"} and set(x["ratio"]) == set(x["dm"]) == {"rw", "rw_drift", "ar1", "var"}
+            assert all(len(c) == len(v["horizons"]) for c in [x["n"], x["cover68"], x["cover90"]] + list(x["rmse"].values())
+                       + list(x["ratio"].values()) + list(x["dm"].values()))
 
 
 def test_event_studies():
@@ -261,6 +273,14 @@ def test_event_studies():
             assert list(x) == ["mean", "se", "lo68", "hi68", "lo90", "hi90", "n", "r2"]
             assert {k: x[k] for k in ("mean", "se", "n", "r2")} == A["event_study"][blk][o], (name, o)
     assert all(r["types"][t]["available"] is False and r["types"][t]["reason"] for t in list(r["types"])[1:])
+    assert list(u["oos"]) == ["min_train", "note", "cells"] and u["oos"]["min_train"] == 30 and u["oos"]["note"] is None   # size 유형: 표본 밖 검증
+    assert list(u["oos"]["cells"]) == OUTCOMES and list(u["stability"]) == ["cut", "cells"] and u["stability"]["cut"] == SPEC["split"]
+    assert list(u["stability"]["cells"]) == OUTCOMES
+    for o in OUTCOMES:
+        assert list(u["oos"]["cells"][o]) == ["n", "ratio", "cw", "sign", "cover68", "cover90"], o
+        assert list(u["stability"]["cells"][o]) == ["n_before", "n_after", "before", "after", "diff", "se"], o
+        assert all(len(x) == 5 for x in list(u["oos"]["cells"][o].values()) + list(u["stability"]["cells"][o].values())), o
+    assert u["oos"]["cells"]["kr_fx_d"]["n"][0] > 30 and u["stability"]["cells"]["kr_fx_d"]["n_after"][0] >= 15   # 합성 FOMC 사건 약 200개
     assert get("/api/event-studies", version=B) == (200, ART_B["event_studies"])
 
 
@@ -658,9 +678,9 @@ def test_404():
     for path, q in ENDPOINTS:
         code, r = get(path, version="f" * 12, **q)
         assert code == 404 and "없다" in r["detail"], (path, code, r)
-        for v in (OLD, V1, V2, V3, V4):                                  # schema가 없거나 5가 아님
+        for v in (OLD, V1, V2, V3, V4, V5):                              # schema가 없거나 6이 아님
             code, r = get(path, version=v, **q)
-            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 5" in r["detail"], (path, v, code, r)
+            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 6" in r["detail"], (path, v, code, r)
     code, r = get("/api/series/nope")
     assert code == 404 and "nope" in r["detail"]
     assert get("/api/meta", method="POST")[0] == 405                     # 읽기 전용: GET만

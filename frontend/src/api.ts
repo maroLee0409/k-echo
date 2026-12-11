@@ -92,6 +92,10 @@ export interface TypeVariant {
   n_events: number
   main: Record<string, TypeBand>
 }
+/** 표본 밖 검증 한 칸(결과 변수 × 지평). 계산할 수 없는 칸은 null */
+export interface OosCell { n: (number | null)[]; ratio: (number | null)[]; cw: (number | null)[]; sign: (number | null)[]; cover68: (number | null)[]; cover90: (number | null)[] }
+/** 기간별 안정성 한 칸: 뒤 기간 반응 − 앞 기간 반응(충격 1단위당)과 표준오차 */
+export interface StabCell { n_before: (number | null)[]; n_after: (number | null)[]; before: (number | null)[]; after: (number | null)[]; diff: (number | null)[]; se: (number | null)[] }
 export interface TypeStudy {
   available: boolean
   label: string
@@ -108,6 +112,8 @@ export interface TypeStudy {
   main?: Record<string, TypeBand>
   all?: Record<string, TypeBand>
   variants?: TypeVariant[]
+  oos?: { min_train: number; note: string | null; cells: Record<string, OosCell> } // size 유형만
+  stability?: { cut: string; cells: Record<string, StabCell> }
   limits?: string[]
 }
 export interface EventStudies {
@@ -130,8 +136,9 @@ export type Bench = 'rw' | 'rw_drift' | 'ar1'
 
 export interface TargetScore {
   n: number[]
-  rmse: Record<'var' | Bench, number[]>
-  ratio: Record<Bench, number[]>
+  rmse: Record<'bvar' | 'var' | Bench, number[]>
+  ratio: Record<Bench | 'var', number[]> // BVAR RMSE ÷ 그 모형 RMSE
+  dm: Record<Bench | 'var', (number | null)[]> // Diebold–Mariano t (음수 = BVAR이 낫다)
   cover68: number[]
   cover90: number[]
 }
@@ -143,7 +150,8 @@ export interface Validation {
   horizons: number[]
   exclude_targets: Range
   imputed_targets: [string, string][]
-  benchmarks: Record<Bench, string>
+  bvar: { lags: number; lambda: number; tau: number }
+  benchmarks: Record<Bench | 'var', string>
   units: string
   lag_order: Record<string, number>
   unstable: number

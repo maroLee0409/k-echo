@@ -1,5 +1,5 @@
 // 순수 함수: 단위 변환, 숫자 형식, URL 상태, 구간 판정, 기준모형 비율, 이슈 묶기
-import type { Auto, Bench, CollectResult, Groups, IssueEvent, Outcome, Status, TargetScore, TypeBand, TypeStudy } from './api'
+import type { Auto, Bench, CollectResult, Groups, IssueEvent, OosCell, Outcome, StabCell, Status, TargetScore, TypeBand, TypeStudy } from './api'
 
 export const MINUS = '−'
 export const UVICORN = 'cd backend && .venv/bin/uvicorn kedt.api:app --port 8000'
@@ -146,13 +146,80 @@ export function addMonths(period: string, n: number): string {
 
 export const horizonLabel = (h: number) => (h === 0 ? '당월' : `${h}개월`)
 
-export type BenchChoice = Bench | 'best'
+export type BenchChoice = Bench | 'var' | 'best'
 export const BENCHES: Bench[] = ['rw', 'rw_drift', 'ar1']
 
-/** VAR RMSE ÷ 기준 RMSE (시차별). best = 세 비율 중 가장 큰 값 = 가장 좋은 단순 모형과의 비교 */
-export function ratios(score: TargetScore, bench: BenchChoice): number[] {
-  if (bench !== 'best') return score.ratio[bench]
-  return score.ratio.rw.map((_, i) => Math.max(...BENCHES.map((b) => score.ratio[b][i])))
+/** t값의 절댓값이 crit 이상인가(null이면 아니다). Diebold–Mariano·기간 차이 모두 1.96 */
+export const tSig = (t: number | null | undefined, crit = 1.96) => t != null && Math.abs(t) >= crit
+
+/** BVAR RMSE ÷ 비교 모형 RMSE와 DM t값(시차별). best = 단순 모형 셋(var 제외) 가운데 비율이 가장 큰 것, dm도 그 모형의 값 */
+export function benchCells(score: TargetScore, bench: BenchChoice): { ratio: number; dm: number | null }[] {
+  return score.ratio.rw.map((_, i) => {
+    const m = bench === 'best' ? BENCHES.reduce((a, b) => (score.ratio[b][i] > score.ratio[a][i] ? b : a)) : bench
+    return { ratio: score.ratio[m][i], dm: score.dm[m][i] ?? null }
+  })
+}
+
+/** 비율 표의 칸 수: 지는 칸(>1)과 그중 DM *, 이기는 칸(<1)과 그중 *, 전체. 비율이 정확히 1이면 어느 쪽도 아니다 */
+export function benchCounts(cells: { ratio: number; dm: number | null }[]) {
+  const c = { lose: 0, loseStar: 0, win: 0, winStar: 0, total: cells.length }
+  for (const x of cells) {
+    const star = tSig(x.dm)
+    if (x.ratio > 1) { c.lose++; if (star) c.loseStar++ }
+    else if (x.ratio < 1) { c.win++; if (star) c.winStar++ }
+  }
+  return c
+}
+
+/** 표본 밖 검증의 * : Clark–West t > 1.645(단측 5%, 정확히 1.645는 아니다) */
+export const cwSig = (cw: number | null | undefined) => cw != null && cw > 1.645
+
+/** 표본 밖 검증의 * : 비율 < 1(정확히 1은 아니다)이고 cw > 1.645. CW t는 비율이 1 이상인 칸에서도 클 수 있어 비율 조건을 함께 건다 */
+export const oosStar = (ratio: number | null | undefined, cw: number | null | undefined) => ratio != null && ratio < 1 && cwSig(cw)
+
+/** 표본 밖 검증 칸 수: 비율 < 1인 칸, 그중 * 칸, 계산된 칸(비율이 null이 아닌 칸) */
+export function oosCounts(cells: Record<string, OosCell>) {
+  const c = { better: 0, star: 0, total: 0 }
+  for (const o of Object.values(cells)) {
+    o.ratio.forEach((r, i) => {
+      if (r == null) return
+      c.total++
+      if (r < 1) c.better++
+      if (oosStar(r, o.cw[i])) c.star++
+    })
+  }
+  return c
+}
+
+/** 표본 밖 검증 요약: 부호 적중률 중앙값, 68%·90% 구간 적중률 평균(null 제외, 모두 0~1). 값이 없으면 null */
+export function oosSummary(cells: Record<string, OosCell>) {
+  const pick = (k: 'sign' | 'cover68' | 'cover90') => Object.values(cells).flatMap((o) => o[k].filter((x): x is number => x != null))
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
+  const median = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b), m = s.length >> 1
+    return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null
+  }
+  return { sign: median(pick('sign')), cover68: mean(pick('cover68')), cover90: mean(pick('cover90')) }
+}
+
+/** 기간 차이의 * : |diff/se| ≥ 1.96. se가 없거나 0이면 아니다 */
+export const stabSig = (diff: number | null | undefined, se: number | null | undefined) => diff != null && !!se && tSig(diff / se)
+
+/** 기간별 안정성: * 칸 수와 계산된 칸 수(diff와 se가 모두 null이 아닌 칸) */
+export function stabCounts(cells: Record<string, StabCell>) {
+  const c = { star: 0, total: 0 }
+  for (const o of Object.values(cells)) {
+    o.diff.forEach((d, i) => { if (d != null && o.se[i] != null) { c.total++; if (stabSig(d, o.se[i])) c.star++ } })
+  }
+  return c
+}
+
+/** 숫자들의 범위 글자('88~118', 하나면 '88'). null 제외, 비면 null */
+export function span(xs: (number | null)[]): string | null {
+  const v = xs.filter((x): x is number => x != null)
+  if (!v.length) return null
+  const [lo, hi] = [Math.min(...v), Math.max(...v)]
+  return lo === hi ? String(lo) : `${lo}~${hi}`
 }
 
 // ── 이슈 탭 ──

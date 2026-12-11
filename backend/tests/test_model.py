@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import events, lp, model  # noqa: E402
+from kedt import bvar, events, lp, model  # noqa: E402
 from kedt.ingest import SCHEMA, store  # noqa: E402
 from kedt.model import (SPEC, bands, baseline, bootstrap, build, dummies, dumps, first_stage, fit,  # noqa: E402
                         irf, rebuild, resample, response, simulate)
@@ -23,7 +23,9 @@ from test_events import ANN, synth_daily  # noqa: E402
 
 # 마일스톤 6(사건 연구) 이전 코드가 synth_db()로 만든 아티팩트의 월간 부분(version·schema 밖 전부) sha256.
 # 월간 모형을 일부러 바꾸면 이 값도 다시 잰다.
-MONTHLY_SHA256 = "8f9bbbd2c47b887d5a9f8da6cf8d7ef84c12e47c7f6b074da737ba1628aff792"
+# 4단계(BVAR 기준 전망)에서 baseline·validation·spec을 해시 대상에서 뺐다. 아래 값은 4단계 이전 코드(05f2de0)의
+# 아티팩트를 이 범위로 잰 것이고, 4단계 코드의 값과 같았다(충격 반응·식별 등 나머지 월간 부분은 그대로).
+MONTHLY_SHA256 = "c657d6efc841b78ecc5ae80cb057a781872025dbded7de72ad475ee2104a448c"
 
 
 def db():
@@ -246,7 +248,7 @@ def test_determinism():
     a, b = build(con), build(con)
     assert dumps(a) == dumps(b) == dumps(ART) and a["version"] == ART["version"]
     assert len(a["version"]) == 12 and int(a["version"], 16) >= 0
-    assert a["schema"] == model.ARTIFACT_SCHEMA == 5
+    assert a["schema"] == model.ARTIFACT_SCHEMA == 6
     assert a["assumptions"] == model.ASSUMPTIONS and len(a["assumptions"]) == 6 and all(isinstance(s, str) for s in a["assumptions"])
     assert a["data_asof"] == "2025-01-01" and a["sample"] == {"start": "2000-01", "end": "2024-12"}
     assert a["periods"][0] == "2025-01" and len(a["periods"]) == 13
@@ -312,10 +314,12 @@ def test_determinism():
 
 
 def test_monthly_unchanged():
-    """월간 부분은 마일스톤 6 이전 코드의 아티팩트와 같다. event_study·event_studies는 같은 DB·스펙·kappa로
-    events.block·events.studies를 부른 것."""
-    mon = {k: v for k, v in ART.items() if k not in ("version", "schema", "event_study", "event_studies", "monthly_lp")}
-    assert hashlib.sha256(dumps(mon).encode()).hexdigest() == MONTHLY_SHA256
+    """월간 부분(기준 전망 baseline과 validation은 BVAR로 바뀌었으니 제외)은 마일스톤 6 이전 코드의 아티팩트와 같다.
+    event_study·event_studies는 같은 DB·스펙·kappa로 events.block·events.studies를 부른 것."""
+    mon = {k: v for k, v in ART.items() if k not in ("version", "schema", "event_study", "event_studies", "monthly_lp",
+                                                     "baseline", "validation", "spec")}   # spec: 4단계에서 bvar·split 키가 늘었다
+    digest = hashlib.sha256(dumps(mon).encode()).hexdigest()
+    assert digest == MONTHLY_SHA256, digest
     assert list(ART)[-4:] == ["event_study", "event_studies", "monthly_lp", "validation"]
     raw = events.load(synth_db(), "2025-01-01")
     kd = events.latest(raw)                                              # 일별 kappa(ev_us_mp_kappa). 월간 us_mps_kappa 0.08이 아니다
@@ -327,6 +331,23 @@ def test_monthly_unchanged():
     mlp = lp.block(mp, lp.load(synth_db(), "2025-01-01"), SPEC, kd)       # 월간 국지투영: 같은 입력으로 다시 부른 것
     assert ART["monthly_lp"] == mlp and mlp["types"]["us_mp"]["available"]
     assert not mlp["types"]["energy"]["available"] and "ev_energy" in mlp["types"]["energy"]["reason"]   # 합성 DB에 OPEC 계열과 월간 물가 시리즈가 없다
+
+
+def test_bvar_baseline():
+    """기준 전망 = BVAR 전망(VAR 전망이 아니다). 스펙의 bvar·split, 버전이 BVAR 설정과 소스를 덮는다."""
+    df, _ = panel(synth_db(), SPEC["variables"])
+    periods, mean, lo68, hi68, lo90, hi90 = bvar.forecast(*bvar.fit(df, SPEC), df, SPEC)
+    assert ART["periods"] == periods == [str(p) for p in pd.period_range("2025-01", periods=13, freq="M")]
+    for i, v in enumerate(SPEC["variables"]):
+        for k, a in (("mean", mean), ("lo68", lo68), ("hi68", hi68), ("lo90", lo90), ("hi90", hi90)):
+            assert ART["baseline"][v][k] == model.rnd(a[:, i]), (v, k)
+    assert not np.allclose(mean, baseline(fit(df, SPEC), df, SPEC)[1])   # VAR 전망과 다르다
+    assert SPEC["bvar"] == {"lags": 6, "lambda": 0.2, "tau": 1.0} and SPEC["split"] == "2014-12" == ART["spec"]["split"]
+    assert ART["validation"]["bvar"] == SPEC["bvar"] and ART["spec"]["bvar"] == SPEC["bvar"]
+    args = (pd.DataFrame({"a": [1.0]}), (np.array([0.5]),), ("2022-12", 0.5), {"x": {"2024-01-02": 1.5}})
+    v0 = model.version(SPEC, *args)
+    for key, val in (("lambda", 0.3), ("tau", 0.5), ("lags", 4)):
+        assert model.version(dict(SPEC, bvar={**SPEC["bvar"], key: val}), *args) != v0, key
 
 
 def test_daily_inputs():
