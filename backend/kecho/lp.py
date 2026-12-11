@@ -13,11 +13,11 @@ import numpy as np
 import pandas as pd
 from statsmodels.regression.linear_model import OLS
 
-from kedt import events
-from kedt.ingest import asof
-from kedt.model import dummies, rnd
-from kedt.panel import START
-from kedt.series import SERIES
+from kecho import events
+from kecho.ingest import asof
+from kecho.model import dummies, rnd
+from kecho.panel import START
+from kecho.series import SERIES
 
 HORIZONS = list(range(13))   # 개월
 TABLE = [0, 1, 3, 6, 12]     # 표에 쓰는 시차(칸 수도 이것으로 센다)

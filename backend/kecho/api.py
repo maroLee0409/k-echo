@@ -1,13 +1,13 @@
 """HTTP API: 저장된 아티팩트와 DB를 읽는다. 쓰기는 셋뿐이다: POST /api/events/{id}/status(검토 결과),
-POST /api/events/collect(이슈 수집 1회, kedt.issues와 같은 일), 앱이 떠 있는 동안의 자동 수집(kedt.refresh:
-KEDT_REFRESH_MIN분마다 공식 출처 이슈, KEDT_MARKET_REFRESH_MIN분마다 일별 시리즈. 0이면 끔).
+POST /api/events/collect(이슈 수집 1회, kecho.issues와 같은 일), 앱이 떠 있는 동안의 자동 수집(kecho.refresh:
+KECHO_REFRESH_MIN분마다 공식 출처 이슈, KECHO_MARKET_REFRESH_MIN분마다 일별 시리즈. 0이면 끔).
 
-실행: cd backend && .venv/bin/uvicorn kedt.api:app --port 8000   (127.0.0.1에만 열린다)
+실행: cd backend && .venv/bin/uvicorn kecho.api:app --port 8000   (127.0.0.1에만 열린다)
 CORS 헤더를 보내지 않는다: 다른 웹 페이지의 스크립트는 응답을 읽지 못하고, application/json 본문의 POST는
 사전 요청(preflight)에서 막힌다. 사전 요청 없이 보낼 수 있는 폼 전송 등은 본문 형식 검사(415)로 막는다.
-GET /api/events/{id}는 이슈 한 건(목록 항목과 같은 모양), GET /api/calendar는 손으로 관리하는 앞으로의 정책 일정(kedt/schedule.csv).
+GET /api/events/{id}는 이슈 한 건(목록 항목과 같은 모양), GET /api/calendar는 손으로 관리하는 앞으로의 정책 일정(kecho/schedule.csv).
 /api/events·/api/calendar 밖의 엔드포인트는 선택 쿼리 version(12자리 소문자 16진수)을 받는다. 없으면 <모델 폴더>/current의 version.
-DB: 환경변수 KEDT_DB, 모델 폴더: KEDT_MODELS (kedt.ingest·kedt.model과 같다)
+DB: 환경변수 KECHO_DB, 모델 폴더: KECHO_MODELS (kecho.ingest·kecho.model과 같다)
 """
 import json
 import os
@@ -20,16 +20,16 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict
 
-from kedt import issues, refresh, schedule
-from kedt.events import TYPES
-from kedt.ingest import ROOT, asof
-from kedt.model import ARTIFACT_SCHEMA, models_dir, simulate
-from kedt.series import LABELS, SERIES, UNITS
+from kecho import issues, refresh, schedule
+from kecho.events import TYPES
+from kecho.ingest import ROOT, asof
+from kecho.model import ARTIFACT_SCHEMA, models_dir, simulate
+from kecho.series import LABELS, SERIES, UNITS
 
 VERSION = r"^[0-9a-f]{12}$"  # 파일 경로를 만들기 전에 이 형식만 통과시킨다(../ 등 차단)
-EVENT_ID = r"^[0-9a-f]{16}$"  # kedt.issues.event_id
+EVENT_ID = r"^[0-9a-f]{16}$"  # kecho.issues.event_id
 # ponytail: 프로세스 안의 잠금이라 uvicorn 작업자 1개(기본)에서만 겹침을 막는다. 작업자를 늘리면 DB 쪽 잠금으로.
-COLLECTING = threading.Lock()   # POST /api/events/collect와 자동 수집(kedt.refresh)이 함께 쓴다
+COLLECTING = threading.Lock()   # POST /api/events/collect와 자동 수집(kecho.refresh)이 함께 쓴다
 TYPE_OF = {(v[0] or t): t for t, v in TYPES.items()}   # 이슈 category → 사건 연구 유형 id (geo 유형은 일별 지수라 category None)
 
 
@@ -56,7 +56,7 @@ async def lifespan(app):
         stop.set()
 
 
-app = FastAPI(title="K-EDT API", lifespan=lifespan)
+app = FastAPI(title="K-Echo API", lifespan=lifespan)
 
 
 def artifact(version: str | None = Query(None, pattern=VERSION)):
@@ -67,24 +67,24 @@ def artifact(version: str | None = Query(None, pattern=VERSION)):
             with open(os.path.join(folder, "current"), encoding="utf-8") as f:
                 version = f.read().strip()
         except FileNotFoundError:
-            raise HTTPException(503, "모델 포인터 %s가 없다. cd backend && .venv/bin/python -m kedt.model 을 먼저 실행하라"
+            raise HTTPException(503, "모델 포인터 %s가 없다. cd backend && .venv/bin/python -m kecho.model 을 먼저 실행하라"
                                 % os.path.join(folder, "current"))
         if not re.fullmatch(VERSION, version):
-            raise HTTPException(503, "모델 포인터 내용이 version 형식이 아니다(%r). python -m kedt.model 을 다시 실행하라" % version)
+            raise HTTPException(503, "모델 포인터 내용이 version 형식이 아니다(%r). python -m kecho.model 을 다시 실행하라" % version)
     try:
         with open(os.path.join(folder, version + ".json"), encoding="utf-8") as f:
             art = json.load(f)
     except FileNotFoundError:
         raise HTTPException(404, "모델 version %s가 없다" % version)
     if art.get("schema") != ARTIFACT_SCHEMA:
-        raise HTTPException(404, "지원하지 않는 아티팩트 형식이다(version %s, schema %r; 지원 %d). python -m kedt.model 로 다시 만든다"
+        raise HTTPException(404, "지원하지 않는 아티팩트 형식이다(version %s, schema %r; 지원 %d). python -m kecho.model 로 다시 만든다"
                             % (version, art.get("schema"), ARTIFACT_SCHEMA))
     return art
 
 
 def connect(write=False):
     """DB를 연다(요청마다). 기본은 읽기 전용, write=True(상태 변경 엔드포인트만)는 읽기·쓰기. 둘 다 없는 파일을 만들지 않는다."""
-    path = os.environ.get("KEDT_DB") or os.path.join(ROOT, "data", "kedt.sqlite")
+    path = os.environ.get("KECHO_DB") or os.path.join(ROOT, "data", "kecho.sqlite")
     return sqlite3.connect("file:%s?mode=%s" % (path, "rw" if write else "ro"), uri=True)
 
 
@@ -155,10 +155,10 @@ def events(kind: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.EVE
            since: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
            limit: int = Query(300, ge=1, le=1000),
            status: str | None = Query(None, pattern="^(%s)$" % "|".join(issues.STATUSES))):
-    """수집한 공식 발표 이슈(kedt.issues) 최신순, since(그날 00:00 UTC) 이후 게재분만. 모델 version과 무관.
-    이슈마다 analysis: 규칙 기반 분석(kedt.news) 또는 null(분석 전),
+    """수집한 공식 발표 이슈(kecho.issues) 최신순, since(그날 00:00 UTC) 이후 게재분만. 모델 version과 무관.
+    이슈마다 analysis: 규칙 기반 분석(kecho.news) 또는 null(분석 전),
     type: category에 맞는 사건 연구 유형 id 또는 null. event 테이블이 아직 없으면(수집 전) 빈 목록.
-    collected: 출처별 마지막 성공 수집 시각(kedt.issues.collected)과 auto(자동 수집 상태, kedt.refresh). 필터와 무관."""
+    collected: 출처별 마지막 성공 수집 시각(kecho.issues.collected)과 auto(자동 수집 상태, kecho.refresh). 필터와 무관."""
     with closing(connect()) as con:
         try:
             rows = read_events(con, category=category, kind=kind, since=since, limit=limit, status=status)  # 인자 검사가 조회보다 먼저
@@ -181,7 +181,7 @@ def event(id: str = Path(pattern=EVENT_ID)):
 
 @app.get("/api/calendar")
 def calendar():
-    """앞으로의 통화정책 회의 일정(kedt/schedule.csv, 손 관리) 전부를 날짜순으로. 지난 일정을 거르는 일은 화면이 한다.
+    """앞으로의 통화정책 회의 일정(kecho/schedule.csv, 손 관리) 전부를 날짜순으로. 지난 일정을 거르는 일은 화면이 한다.
     at: 시각이 있을 때만 UTC ISO. 모델 version과 무관. 파일이 틀렸으면 500(어느 줄이 왜 틀렸는지 로그에)."""
     return {"events": schedule.load(), "labels": {"institution": {k: v[0] for k, v in schedule.INSTITUTIONS.items()},
                                   "source_note": {k: issues.LABELS["source_note"][k] for k in schedule.INSTITUTIONS}}, "notice": schedule.NOTICE}
@@ -215,7 +215,7 @@ class CollectBody(BaseModel):
 
 @app.post("/api/events/collect", dependencies=[Depends(json_body)])
 def collect(body: CollectBody):
-    """공식 출처에서 이슈를 1번 수집해 저장한다(python -m kedt.issues와 같다, 추가만). 출처마다 결과, 하나라도 실패하면
+    """공식 출처에서 이슈를 1번 수집해 저장한다(python -m kecho.issues와 같다, 추가만). 출처마다 결과, 하나라도 실패하면
     ok false(상태 코드는 200, 실패는 출처별 error). 수집이 이미 진행 중이면 409. 출처가 느리면 수십 초 걸릴 수 있다."""
     if not COLLECTING.acquire(blocking=False):
         raise HTTPException(409, "이슈 수집이 이미 진행 중이다. 끝난 뒤 다시 요청하라")

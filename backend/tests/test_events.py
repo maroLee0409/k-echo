@@ -13,12 +13,12 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import events  # noqa: E402
-from kedt.events import (HORIZONS, INSTRUMENT, KAPPA, LIMITS, OUTCOMES, TYPES, VARIANTS, WINDOW, apply, block,  # noqa: E402
+from kecho import events  # noqa: E402
+from kecho.events import (HORIZONS, INSTRUMENT, KAPPA, LIMITS, OUTCOMES, TYPES, VARIANTS, WINDOW, apply, block,  # noqa: E402
                          changes, latest, load, regress, review, studies, study, us_limits, variants, window)
-from kedt.ingest import SCHEMA, store  # noqa: E402
-from kedt.model import SPEC  # noqa: E402
-from kedt.series import LABELS, SERIES  # noqa: E402
+from kecho.ingest import SCHEMA, store  # noqa: E402
+from kecho.model import SPEC  # noqa: E402
+from kecho.series import LABELS, SERIES  # noqa: E402
 
 TRUE = {"kr_fx_d": (5.0, 3.0), "kr_rate3_d": (0.8, -0.2), "kr_rate10_d": (0.6, 0.1), "kr_kospi_d": (-10.0, -4.0),   # 앞 4개의 숫자는 그대로
         "kr_cd_d": (0.1, 0.05), "kr_corp_aa_d": (0.5, 0.3), "kr_corp_bbb_d": (0.7, 0.2), "kr_kosdaq_d": (-12.0, -5.0),
@@ -265,7 +265,7 @@ def test_derived():
         try:
             load(db_with({k: x for k, x in raw.items() if k != s}), "2025-01-01")
         except ValueError as e:
-            assert s in str(e) and "python -m kedt.ingest" in str(e), e
+            assert s in str(e) and "python -m kecho.ingest" in str(e), e
         else:
             raise AssertionError("%s 없이 load가 되면 안 된다" % s)
 
@@ -302,7 +302,7 @@ def test_load():
     try:
         load(con, "2025-01-01")
     except ValueError as e:
-        assert "kr_fx_d" in str(e) and "kedt.ingest" in str(e) and "kedt.eventdata" not in str(e), e
+        assert "kr_fx_d" in str(e) and "kecho.ingest" in str(e) and "kecho.eventdata" not in str(e), e
     else:
         raise AssertionError("kr_fx_d 없이 load가 되면 안 된다")
     for s in (KAPPA, INSTRUMENT):                                          # 환산 배수도 필수: 수집 안내가 메시지에 있다
@@ -310,7 +310,7 @@ def test_load():
         try:
             load(con, "2025-01-01")
         except ValueError as e:
-            assert s in str(e) and "python -m kedt.eventdata" in str(e), e
+            assert s in str(e) and "python -m kecho.eventdata" in str(e), e
         else:
             raise AssertionError("%s 없이 load가 되면 안 된다" % s)
     cmp = {"us_mps_fomc": {ANN[0]: 0.1}, "us_mps_kappa": {"2022-12": 0.08}, "ev_us_mp_pure": {ANN[0]: 0.2}, "ev_us_mp_info": {ANN[0]: 0.3}}
@@ -357,16 +357,16 @@ def series(s, x):
 
 
 def eventdata(mod, fn, *args):
-    """sys.modules의 kedt.eventdata를 mod로 바꿔(None = 모듈 없음) fn(*args). 실제 모듈 유무와 무관한 시험용."""
-    saved = sys.modules.get("kedt.eventdata", sys)
-    sys.modules["kedt.eventdata"] = mod
+    """sys.modules의 kecho.eventdata를 mod로 바꿔(None = 모듈 없음) fn(*args). 실제 모듈 유무와 무관한 시험용."""
+    saved = sys.modules.get("kecho.eventdata", sys)
+    sys.modules["kecho.eventdata"] = mod
     try:
         return fn(*args)
     finally:
         if saved is sys:
-            del sys.modules["kedt.eventdata"]
+            del sys.modules["kecho.eventdata"]
         else:
-            sys.modules["kedt.eventdata"] = saved
+            sys.modules["kecho.eventdata"] = saved
 
 
 def test_window_same_day():
@@ -553,7 +553,7 @@ def test_studies_us_mp():
 
 
 def test_studies_shape():
-    """블록 형식, 구간 = 평균 ± 1·1.645 SE, 표시 이름·출처는 kedt.eventdata.SOURCES가 있으면 그것, 없으면 내장값."""
+    """블록 형식, 구간 = 평균 ± 1·1.645 SE, 표시 이름·출처는 kecho.eventdata.SOURCES가 있으면 그것, 없으면 내장값."""
     import types
     raw = dict(synth_daily(noise=0.3), ev_geo=synth_type("daily", "same_day", seed=3)["ev"])
     plain = eventdata(None, studies, raw, SPEC, 0.08)
@@ -576,14 +576,14 @@ def test_studies_shape():
                 assert np.allclose(c[k], want, atol=3e-6), (name, o, k)
             assert all(type(n) is int for n in c["n"]) and (se > 0).all()
     assert plain["types"]["us_mp"]["source"] is None                      # 내장 대체값은 없다: 출처는 SOURCES에서만
-    fake = types.ModuleType("kedt.eventdata")
+    fake = types.ModuleType("kecho.eventdata")
     fake.SOURCES = {"ev_geo": {"label": "지정학 위험 지수", "citation": "C&I", "url": "https://x.org", "licence": "free",
                                "unit": "표준편차"}}
     f = eventdata(fake, studies, raw, SPEC, 0.08)["types"]
     assert f["geo"]["label"] == "지정학 위험 지수" and f["geo"]["source"] == {"citation": "C&I", "url": "https://x.org", "licence": "free"}
     assert f["geo"]["unit"] == g["unit"] + " (원자료 단위: 표준편차)" and f["geo"]["main"] == g["main"]
     assert f["trade"] == plain["types"]["trade"] and f["us_mp"] == plain["types"]["us_mp"]   # 키가 없으면 내장값
-    import kedt.eventdata as real
+    import kecho.eventdata as real
     assert eventdata(real, studies, raw, SPEC, 0.08)["types"]["us_mp"]["source"]["url"].endswith("shocks_fed_jk_t.csv")
 
 

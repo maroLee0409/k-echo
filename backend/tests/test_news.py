@@ -11,8 +11,8 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import ingest, issues, news, refresh  # noqa: E402
-from kedt.news import analyze, countries  # noqa: E402
+from kecho import ingest, issues, news, refresh  # noqa: E402
+from kecho.news import analyze, countries  # noqa: E402
 
 # 한국어 보도자료 RSS 형식(한국은행 피드처럼 CDATA 제목·설명, +0900 날짜, dc 이름공간). 항목은 지어낸 것
 KR_RSS = """<?xml version="1.0" encoding="UTF-8"?>
@@ -295,7 +295,7 @@ def test_place_rules_and_fix_places():
     assert fin["Fiscal Year 2027 Tariff-Rate Quota Allocations"] == after["Fiscal Year 2027 Tariff-Rate Quota Allocations"]
 
 
-# ---- 자동 수집(kedt.refresh): 대역으로 1회, 예외, 잠금, 끄기 ----
+# ---- 자동 수집(kecho.refresh): 대역으로 1회, 예외, 잠금, 끄기 ----
 class Stubs:
     def __init__(self, fail=False):
         self.collects, self.markets, self.fail = 0, 0, fail
@@ -369,17 +369,17 @@ def test_refresh_loop_survives():
 
 
 def test_refresh_start_disabled():
-    saved = {k: os.environ.get(k) for k in ("KEDT_REFRESH_MIN", "KEDT_MARKET_REFRESH_MIN")}
+    saved = {k: os.environ.get(k) for k in ("KECHO_REFRESH_MIN", "KECHO_MARKET_REFRESH_MIN")}
     try:
         for v in ("0", "-5"):
-            os.environ["KEDT_REFRESH_MIN"] = v
+            os.environ["KECHO_REFRESH_MIN"] = v
             n = threading.active_count()
             assert refresh.start(threading.Lock()) is None and threading.active_count() == n
             assert refresh.status() == {"enabled": False, "interval_min": 0, "last": None, "next": None,
                                         "market_last": None}
-        del os.environ["KEDT_REFRESH_MIN"]
-        assert refresh.minutes("KEDT_REFRESH_MIN", 10) == 10                                          # 기본값
-        os.environ["KEDT_REFRESH_MIN"] = "x"
+        del os.environ["KECHO_REFRESH_MIN"]
+        assert refresh.minutes("KECHO_REFRESH_MIN", 10) == 10                                          # 기본값
+        os.environ["KECHO_REFRESH_MIN"] = "x"
         raises(refresh.start, threading.Lock(), exc=ValueError)                                       # 잘못된 값은 시작에서 실패
     finally:
         for k, v in saved.items():
@@ -387,7 +387,7 @@ def test_refresh_start_disabled():
 
 
 def test_market_optional():
-    """kedt.ingest.refresh가 없으면(다른 작업이 아직 더하지 않음) 시장 갱신은 None, market_last는 그대로."""
+    """kecho.ingest.refresh가 없으면(다른 작업이 아직 더하지 않음) 시장 갱신은 None, market_last는 그대로."""
     saved = ingest.__dict__.pop("refresh", None)
     try:
         assert refresh.market(None) is None

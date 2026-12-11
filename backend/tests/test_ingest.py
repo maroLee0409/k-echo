@@ -13,9 +13,9 @@ import traceback
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import ingest  # noqa: E402
-from kedt.ingest import SCHEMA, asof, ecos_rows, parse_ecos, parse_fred, parse_mps, store  # noqa: E402
-from kedt.series import SERIES  # noqa: E402
+from kecho import ingest  # noqa: E402
+from kecho.ingest import SCHEMA, asof, ecos_rows, parse_ecos, parse_fred, parse_mps, store  # noqa: E402
+from kecho.series import SERIES  # noqa: E402
 
 
 def db():

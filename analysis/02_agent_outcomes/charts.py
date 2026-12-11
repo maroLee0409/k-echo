@@ -3,7 +3,7 @@
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/02_agent_outcomes/charts.py \
       [--artifact 모형산출물_id]
-기본은 data/models/current. 숫자는 kedt.events의 함수(load·review·apply·select·changes·regress·study)로 계산한다.
+기본은 data/models/current. 숫자는 kecho.events의 함수(load·review·apply·select·changes·regress·study)로 계산한다.
 DB와 산출물은 읽기만 한다. 미국 통화정책(us_mp) 주 표본 재계산(12개 결과 × 5개 지평의 mean·se·n)이
 산출물과 1e-6 안에서 같지 않으면 비정상 종료한다.
 """
@@ -25,7 +25,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import FormatStrFormatter, MultipleLocator
 
-from kedt import events as ev
+from kecho import events as ev
 
 OUTS = ev.OUTCOMES
 HZ = ev.HORIZONS
@@ -140,7 +140,7 @@ def main():
                              "t": [tstat(am[o], k) for k in range(len(HZ))]} for o in OUTS}
     sd_bp = float(z.std(ddof=1) * kappa * 100)
     num["typical"] = {"surprise_sd_bp_2y": sd_bp, "sd_over_25": sd_bp / 25, "n_main": len(days), "kappa": kappa}
-    src_id = "자료: K-EDT 모형 산출물 %s. 유형별 원자료 출처는 산출물에 있다" % mid
+    src_id = "자료: K-Echo 모형 산출물 %s. 유형별 원자료 출처는 산출물에 있다" % mid
     unit = lambda o: "%p" if outs[o]["unit"] == "percentage points" else "%"
 
     # 같은 사건으로 맞춘 비교: y를 target, 사건은 ref의 변화가 있는 것만

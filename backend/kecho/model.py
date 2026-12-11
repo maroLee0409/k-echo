@@ -1,8 +1,8 @@
 """VAR 적합 → 외부 도구(proxy-SVAR) 식별 정규화 IRF, 기준 전망은 BVAR(bvar.py)(+ 일별 사건 연구, events.py)
 → 아티팩트 data/models/{version}.json과 포인터 data/models/current(그 version 문자열만).
 
-실행: cd backend && .venv/bin/python -m kedt.model
-모델 폴더: 환경변수 KEDT_MODELS, 없으면 <저장소>/data/models
+실행: cd backend && .venv/bin/python -m kecho.model
+모델 폴더: 환경변수 KECHO_MODELS, 없으면 <저장소>/data/models
 """
 import hashlib
 import json
@@ -17,10 +17,10 @@ from statsmodels.regression.linear_model import OLS
 from statsmodels.tsa.api import VAR
 from statsmodels.tsa.vector_ar.var_model import ma_rep
 
-from kedt import panel as panel_py
-from kedt.ingest import ROOT, asof
-from kedt.panel import START, load, panel
-from kedt.series import SERIES
+from kecho import panel as panel_py
+from kecho.ingest import ROOT, asof
+from kecho.panel import START, load, panel
+from kecho.series import SERIES
 
 SPEC = {
     "variables": ["us_ip", "us_cpi", "us_rate", "kr_fx", "kr_rate", "kr_cpi", "kr_cons", "kr_inv"],
@@ -220,8 +220,8 @@ def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
 
 def build(con, when=None, spec=SPEC):
     """패널·도구 → 적합 → 아티팩트 dict. when=None이면 DB의 최신 vintage. 같은 DB·코드면 같은 결과."""
-    from kedt import bvar, events, lp  # bvar·validate·events가 이 모듈을 가져다 쓴다: 순환 import를 피해 여기서
-    from kedt.validate import evaluate
+    from kecho import bvar, events, lp  # bvar·validate·events가 이 모듈을 가져다 쓴다: 순환 import를 피해 여기서
+    from kecho.validate import evaluate
     if when is None:
         when = con.execute("SELECT MAX(vintage) FROM observation").fetchone()[0]
     with warnings.catch_warnings(record=True) as caught:
@@ -338,7 +338,7 @@ def simulate(art, shock_bp):
 
 
 def models_dir():
-    return os.environ.get("KEDT_MODELS") or os.path.join(ROOT, "data", "models")
+    return os.environ.get("KECHO_MODELS") or os.path.join(ROOT, "data", "models")
 
 
 def save(art, folder):
@@ -353,7 +353,7 @@ def save(art, folder):
 
 
 def main():
-    path = os.environ.get("KEDT_DB") or os.path.join(ROOT, "data", "kedt.sqlite")
+    path = os.environ.get("KECHO_DB") or os.path.join(ROOT, "data", "kecho.sqlite")
     con = sqlite3.connect("file:%s?mode=ro" % path, uri=True)  # 읽기 전용
     t0 = time.perf_counter()
     art = build(con)
@@ -377,7 +377,7 @@ def main():
             i["sample"]["start"], i["sample"]["end"], i["n"], i["n_nonzero"], fs["r2"], fs["F"], fs["F_robust"]))
     nm = art["identification"]["normalization"]
     print("정규화    kappa %.6f (%s, 마지막 발표 달 %s): %s" % (nm["kappa"], art["spec"]["kappa"], nm["period"], nm["method"]))
-    from kedt.events import KAPPA
+    from kecho.events import KAPPA
     print("일별 kappa %.6f (%s): 일별 사건 연구의 환산 배수" % (art["event_study"]["normalization"]["kappa"], KAPPA))
     s, size = art["spec"]["shock"], art["spec"]["shock_size"]
     print("%-9s h=0 반응 / %.2f = %.3f (주), %.3f (pre2020), %.3f (with_crisis)" % (
@@ -407,7 +407,7 @@ def main():
             print("%-12s %-18s" % (o, ev["outcomes"][o]["unit"]) + "".join(
                 "%22s" % ("%+.3f (%.3f) %d" % (r["mean"][j], r["se"][j], r["n"][j])) for j in range(len(ev["horizons"]))))
     print("사건 연구 경고 %s" % ("; ".join(ev["warnings"]) or "-"))
-    from kedt.validate import show
+    from kecho.validate import show
     show(art["validation"], art["spec"])
     es = art["event_studies"]
     print("\n유형별 일별 사건 연구(event_studies): 충격 1단위의 k영업일 반응, 평균 (SE) n")

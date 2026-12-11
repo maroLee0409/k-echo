@@ -1,14 +1,14 @@
 """공식 출처(연준·ECB·일본은행·한국은행 RSS, 미 연방관보 API)의 날짜 있는 제목·링크 → SQLite event (추가 전용). DESIGN.md §9 단계 2 "이슈 수집과 타임라인".
 뉴스 기사는 받지 않는다(GDELT 수집은 뺐다. DB에 남은 gdelt 행은 지우지 않고 RETIRED로 응답에서 뺀다).
 
-실행: cd backend && .venv/bin/python -B -m kedt.issues
-DB: 환경변수 KEDT_DB, 없으면 <저장소>/data/kedt.sqlite
-제목과 링크만 저장한다. 기사 본문은 받지도 저장하지도 않는다. RSS description은 메모리에서 분석(kedt.news)에만 쓰고 버린다.
+실행: cd backend && .venv/bin/python -B -m kecho.issues
+DB: 환경변수 KECHO_DB, 없으면 <저장소>/data/kecho.sqlite
+제목과 링크만 저장한다. 기사 본문은 받지도 저장하지도 않는다. RSS description은 메모리에서 분석(kecho.news)에만 쓰고 버린다.
 분석 결과는 event_analysis(이슈마다 1행)에. 수집할 때마다 분석이 없는 기존 행도 채운다(analyse_missing, 제목만).
 지도 위치: 중앙은행은 늘 출처 소재지, 연방관보(TARGETED)는 제목에 나온 미국 아닌 나라가 정확히 하나일 때 그 나라(없거나 둘 이상이면 미국).
 수집할 때마다 옛 규칙으로 저장된 행도 고친다(fix_places).
 실행할 때마다 출처별 결과를 event_run에 남긴다(collected: 출처별 마지막 성공 수집 시각). API의 POST /api/events/collect와
-API 안의 자동 수집(kedt.refresh)도 같은 일.
+API 안의 자동 수집(kecho.refresh)도 같은 일.
 """
 import datetime
 import email.utils
@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from kedt import news
+from kecho import news
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS event_run (
   error   TEXT                -- 마지막 실행의 오류, 성공했으면 NULL
 )"""
 
-# 이슈마다 1행(kedt.news.analyze). event는 추가 전용이라 분석은 따로 둔다. 다시 분석하려면 행을 지우고 수집을 돌린다.
+# 이슈마다 1행(kecho.news.analyze). event는 추가 전용이라 분석은 따로 둔다. 다시 분석하려면 행을 지우고 수집을 돌린다.
 ANALYSIS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS event_analysis (
   id       TEXT PRIMARY KEY,   -- event.id
@@ -234,7 +234,7 @@ def event_id(source, url):
 
 
 def analysis(source, it, kind):
-    """항목 하나의 kedt.news 분석. 출처의 category를 사전 점수로 더한다."""
+    """항목 하나의 kecho.news 분석. 출처의 category를 사전 점수로 더한다."""
     return news.analyze(it["title"], it.get("desc", ""), SOURCES[source][0], kind)
 
 
@@ -332,7 +332,7 @@ def has(con, table):
 def events(con, category=None, kind=None, since=None, limit=300, status=None, include_retired=False, id=None):
     """event 행을 최신순 dict 목록으로. since(날짜 또는 ISO 시각) 이후 게재분만, 최대 limit개. id를 주면 그 행만(없으면 빈 목록).
     RETIRED 출처의 행은 include_retired=True일 때만.
-    analysis: kedt.news 분석 dict(ANALYSIS_KEYS만: 옛 분석 JSON에 남은 다른 키는 내보내지 않는다), 아직 없으면 None."""
+    analysis: kecho.news 분석 dict(ANALYSIS_KEYS만: 옛 분석 JSON에 남은 다른 키는 내보내지 않는다), 아직 없으면 None."""
     if category is not None and category not in CATEGORIES:
         raise ValueError("알 수 없는 category: %r" % (category,))
     if kind is not None and kind not in EVENT_KINDS:
@@ -440,7 +440,7 @@ def run(con, get=fetch):
 
 
 def main():
-    path = os.environ.get("KEDT_DB") or os.path.join(ROOT, "data", "kedt.sqlite")
+    path = os.environ.get("KECHO_DB") or os.path.join(ROOT, "data", "kecho.sqlite")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     con = sqlite3.connect(path)
     try:

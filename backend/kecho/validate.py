@@ -8,9 +8,9 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from kedt import bvar
-from kedt.model import DIGITS, baseline, dummies, fit, rnd
-from kedt.panel import assemble
+from kecho import bvar
+from kecho.model import DIGITS, baseline, dummies, fit, rnd
+from kecho.panel import assemble
 
 FIRST = "2014-12"                  # 첫 원점 E. 마지막 원점 = 전체 패널 끝 − 1달
 KS = (1, 3, 6, 12)                 # k개월 앞 = E+k 전망 = 기준 전망의 h = k − 1
@@ -148,7 +148,7 @@ def evaluate(raw, spec):
 
 
 def show(val, spec):
-    """python -m kedt.model 요약 출력."""
+    """python -m kecho.model 요약 출력."""
     o, t = val["origins"], val["targets"]
     print("\n표본 외 검증  원점 E %s ~ %s  n %d  건너뜀 %d (%s)  대상 %s ~ %s  k개월 앞 = E+k (h = k−1)" % (
         o["first"], o["last"], o["n"], len(o["skipped"]), ", ".join(o["skipped"]) or "-", t["first"], t["last"]))

@@ -330,7 +330,7 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
           불러온 발표 {total}건
           {total >= LIMIT ? ` · 최근 ${LIMIT}건까지만 불러온다` : ''}
         </p>
-        <p className="dim small">승인·기각은 제목을 눌러 연 상세에서 한다. 바로 저장되고, 유형별 추정에는 모형을 다시 만들 때(<code>python -m kedt.model</code>) 반영된다.</p>
+        <p className="dim small">승인·기각은 제목을 눌러 연 상세에서 한다. 바로 저장되고, 유형별 추정에는 모형을 다시 만들 때(<code>python -m kecho.model</code>) 반영된다.</p>
         {total === 0 ? (
           <p className="dim">아직 수집된 이슈가 없다.</p>
         ) : (

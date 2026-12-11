@@ -3,8 +3,8 @@
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/03_monthly_lp/charts.py \
       [--artifact 모형산출물_id]
-기본은 data/models/current. 산출물(monthly_lp)에 있는 숫자는 산출물에서 읽고, 시작할 때 kedt.lp 함수로 main 칸(mean·se·n)을
-다시 계산해 1e-6 안에서 같지 않으면 비정상 종료한다. 산출물에 없는 것(순열 위약, 튼튼함)만 kedt.lp로 계산한다.
+기본은 data/models/current. 산출물(monthly_lp)에 있는 숫자는 산출물에서 읽고, 시작할 때 kecho.lp 함수로 main 칸(mean·se·n)을
+다시 계산해 1e-6 안에서 같지 않으면 비정상 종료한다. 산출물에 없는 것(순열 위약, 튼튼함)만 kecho.lp로 계산한다.
 DB와 산출물은 읽기만 한다.
 """
 import argparse
@@ -25,9 +25,9 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 from statsmodels.regression.linear_model import OLS  # noqa: F401  (lp.estimate와 같은 식)
 
-from kedt import events as ev
-from kedt import lp
-from kedt.model import dummies
+from kecho import events as ev
+from kecho import lp
+from kecho.model import dummies
 
 NB = " "   # 줄바꿈 금지 공백
 HZ, TB = lp.HORIZONS, lp.TABLE

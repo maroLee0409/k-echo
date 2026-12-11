@@ -2,7 +2,7 @@
 import type { Auto, Bench, CollectResult, Groups, IssueEvent, OosCell, Outcome, StabCell, Status, TargetScore, TypeBand, TypeStudy } from './api'
 
 export const MINUS = '−'
-export const UVICORN = 'cd backend && .venv/bin/uvicorn kedt.api:app --port 8000'
+export const UVICORN = 'cd backend && .venv/bin/uvicorn kecho.api:app --port 8000'
 
 // 화면 상태 중 URL에 담는 것
 export type View = 'change' | 'level'

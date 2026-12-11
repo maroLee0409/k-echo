@@ -2,8 +2,8 @@
 import numpy as np
 import pandas as pd
 
-from kedt.ingest import asof
-from kedt.series import SERIES
+from kecho.ingest import asof
+from kecho.series import SERIES
 
 START = "2000-01"
 

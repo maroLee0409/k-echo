@@ -184,7 +184,7 @@ export function App() {
       {!wide && <a className="skip" href="#controls">충격 입력으로 건너뛰기</a>}
       <header className="top">
         <div className="brand">
-          <p className="eyebrow">K-EDT · 한국 경제 디지털 트윈 MVP</p>
+          <p className="eyebrow">K-Echo · 과거 사건이 지금 다시 울린다</p>
           <h1>미국 통화정책 충격 → 한국 경제</h1>
           <p className="dim small">조건부 시나리오 도구. 전망이나 투자 조언이 아니다.</p>
         </div>

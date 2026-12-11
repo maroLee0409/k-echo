@@ -1,6 +1,6 @@
 # 분석 02 — 같은 충격이 가계·기업·정부·국가 간 지표를 각각 얼마나 움직이나
 
-K-EDT 2단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `96c77e04633e`
+K-Echo 2단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `96c77e04633e`
 
 ## 요약
 
@@ -33,7 +33,7 @@ K-EDT 2단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `
 
 ## 1. 질문과 범위
 
-K-EDT는 세계에서 일이 생겼을 때 한국의 가계·기업·정부·국가 간 거래에 어떤 영향이 올지를 과거 자료로 추정하려는 프로젝트다. 1단계에서 충격의 크기를 재는 계열을 정했고, 2단계는 그 충격을 받는 쪽을 주체별로 넓힌다.
+K-Echo는 세계에서 일이 생겼을 때 한국의 가계·기업·정부·국가 간 거래에 어떤 영향이 올지를 과거 자료로 추정하려는 프로젝트다. 1단계에서 충격의 크기를 재는 계열을 정했고, 2단계는 그 충격을 받는 쪽을 주체별로 넓힌다.
 
 이 단계가 다루는 것은 **날마다 값이 나오는 시장 지표**뿐이다. 가계의 실제 대출 금리, 소비, 물가, 기업의 투자와 수출, 정부의 세수는 월간·분기 자료라서 여기에 없다. 그것들은 3단계(월간 모형)의 일이다. 그래서 이 문서의 "가계에 미치는 영향"은 "가계 대출의 기준이 되는 시장 금리가 움직인 폭"이라는 뜻이다.
 
@@ -267,10 +267,10 @@ KOSPI가 뚜렷하게 내리는데 외국인 순매수는 가려지지 않는다
 ```bash
 # 1) 자료 수집 (저장소 루트에서. ECOS 키는 환경변수로 준다)
 cd backend
-.venv/bin/python -B -m kedt.ingest
+.venv/bin/python -B -m kecho.ingest
 
 # 2) 모형 산출물 만들기 (1분쯤 걸린다)
-.venv/bin/python -B -m kedt.model
+.venv/bin/python -B -m kecho.model
 
 # 3) 이 문서의 그림과 numbers.json 다시 만들기
 cd ..
@@ -283,9 +283,9 @@ uv run --no-project --with matplotlib --with pandas --with statsmodels python -B
 
 이 분석과 한 커밋에 들어간 것:
 
-- `backend/kedt/series.py`: ECOS 일별 계열 8개 추가(CD, 회사채 AA-·BBB-, KOSDAQ, 원/100엔, 원/위안, 외국인 순매수, 시가총액).
-- `backend/kedt/events.py`: 결과 변수 12개와 주체별 묶음(`GROUPS`), 저장 계열에서 계산하는 변수(`DERIVED`: 스프레드 둘, 순매수 비율), 창 안의 합 변환(`sum`). 산출물에 `groups`와 변수별 `group`·`start`·`note`를 싣는다.
-- `backend/kedt/model.py`: 산출물 스키마 3 → 4. 이전 스키마 산출물은 API가 읽지 않는다.
+- `backend/kecho/series.py`: ECOS 일별 계열 8개 추가(CD, 회사채 AA-·BBB-, KOSDAQ, 원/100엔, 원/위안, 외국인 순매수, 시가총액).
+- `backend/kecho/events.py`: 결과 변수 12개와 주체별 묶음(`GROUPS`), 저장 계열에서 계산하는 변수(`DERIVED`: 스프레드 둘, 순매수 비율), 창 안의 합 변환(`sum`). 산출물에 `groups`와 변수별 `group`·`start`·`note`를 싣는다.
+- `backend/kecho/model.py`: 산출물 스키마 3 → 4. 이전 스키마 산출물은 API가 읽지 않는다.
 - `frontend/src/EventStudy.tsx`, `TypeStudies.tsx`, `IssueDetail.tsx`, `lib.ts`: 시나리오 탭, 이슈 탭의 유형별 과거 반응, 이슈 상세를 주체별 묶음으로 보여 준다. 계열 비교 표는 행이 결과 변수, 열이 계열이 되도록 뒤집었다.
 - `analysis/common.py`: 두 단계의 그림 스크립트가 함께 쓰는 틀. `analysis/01_us_mp_shock/charts.py`가 이것을 쓰도록 바꿨고 그림은 그대로다.
 

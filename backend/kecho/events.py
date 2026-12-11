@@ -20,10 +20,10 @@ import warnings
 import numpy as np
 from statsmodels.regression.linear_model import OLS
 
-from kedt.ingest import asof
-from kedt.issues import RETIRED
-from kedt.model import DIGITS, rnd
-from kedt.series import LABELS, SERIES
+from kecho.ingest import asof
+from kecho.issues import RETIRED
+from kecho.model import DIGITS, rnd
+from kecho.series import LABELS, SERIES
 
 INSTRUMENT = "ev_us_mp"
 KAPPA = "ev_us_mp_kappa"   # {마지막 발표 달: 발표 30분 창 2년물 변화 ~ INSTRUMENT 기울기}
@@ -167,7 +167,7 @@ def load(con, when):
     raw = {s: asof(con, s, when) for s in dict.fromkeys([INSTRUMENT, KAPPA] + need)}
     for s, o in raw.items():
         if not o:
-            how = "python -m kedt.eventdata" if s in (INSTRUMENT, KAPPA) else "python -m kedt.ingest"
+            how = "python -m kecho.eventdata" if s in (INSTRUMENT, KAPPA) else "python -m kecho.ingest"
             raise ValueError("%s: %s 기준 관측이 없다(%s를 돌려 수집한다)" % (s, when, how))
     for s, (_, _, f, ins) in DERIVED.items():
         raw[s] = f(*(raw[i] for i in ins))
@@ -245,7 +245,7 @@ NO_REVIEW = {"excluded": [], "added": [], "unmatched": []}
 
 
 def review(con):
-    """event 테이블(kedt.issues가 쓰는 이슈 목록)의 검토 결과 {category: {"approved": {날짜}, "rejected": {날짜}}}.
+    """event 테이블(kecho.issues가 쓰는 이슈 목록)의 검토 결과 {category: {"approved": {날짜}, "rejected": {날짜}}}.
     날짜 = published(UTC ISO)의 UTC 날짜. auto는 읽지 않는다. 수집을 멈춘 출처(RETIRED)의 행은 읽지 않는다. 테이블이 없으면 {}."""
     # ponytail: 검토 상태는 vintage가 없어 build(con, when)의 과거 시점에도 지금 상태를 쓴다. 필요하면 상태 변경 이력 테이블.
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'event'").fetchone():
@@ -360,10 +360,10 @@ def block(raw, spec, kappa):
 
 
 def source(sid):
-    """kedt.eventdata.SOURCES[sid] 중 화면에 쓰는 키(label, unit, citation, url, licence)만, 모듈이나 키가 없으면 {}.
+    """kecho.eventdata.SOURCES[sid] 중 화면에 쓰는 키(label, unit, citation, url, licence)만, 모듈이나 키가 없으면 {}.
     model.version이 이 값을 해시한다. 순환 import를 피하고 모듈이 없어도 되게 늦게 가져온다."""
     try:
-        from kedt.eventdata import SOURCES
+        from kecho.eventdata import SOURCES
     except ImportError:
         return {}
     meta = SOURCES.get(sid)

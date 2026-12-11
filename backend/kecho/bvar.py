@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from statsmodels.tsa.vector_ar.var_model import ma_rep
 
-from kedt.model import dummies
+from kecho.model import dummies
 
 
 def det(idx, spec):

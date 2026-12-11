@@ -1,4 +1,4 @@
-# K-EDT MVP 설계
+# K-Echo MVP 설계
 
 기획안(`Korea_Economic_Digital_Twin.md`) §10 MVP만 다룬다: **미국 통화정책 충격 → 한국 경제, 월간, 1·3·6·12개월 반응.**
 로드맵 4단계 이후(복수 충격, 에이전트, 산업연관, 뉴스, GPU)는 이 문서의 범위가 아니다.
@@ -36,7 +36,7 @@ flowchart LR
 ```
 K_E_DT/
   backend/
-    kedt/
+    kecho/
       series.py     # 시리즈 카탈로그 (id, 출처, 코드, 변환, 공표 시차)
       ingest.py     # FRED·ECOS 수집 → observation (추가 전용)
       panel.py      # 기준 시점(as-of) 패널 구성 + 변환
@@ -46,11 +46,11 @@ K_E_DT/
     tests/test_model.py
     pyproject.toml
   frontend/         # Vite + React + TypeScript + ECharts
-  data/             # kedt.sqlite, models/*.json (git 제외)
+  data/             # kecho.sqlite, models/*.json (git 제외)
   DESIGN.md
 ```
 
-수집과 모형 적합은 CLI로 돌리는 배치(`python -m kedt.ingest`, `python -m kedt.model`)다. API는 저장된 아티팩트를 읽기만 한다.
+수집과 모형 적합은 CLI로 돌리는 배치(`python -m kecho.ingest`, `python -m kecho.model`)다. API는 저장된 아티팩트를 읽기만 한다.
 
 ## 2. 데이터
 
@@ -226,7 +226,7 @@ CREATE TABLE observation (
 - 아티팩트에 `schema`(현재 1)를 넣는다. 형식이 다른 옛 아티팩트를 요청하면 404로 거절한다.
 - `/api/simulate`는 비교 블록 3종(재귀 식별, 위기 구간 포함, 2019-12까지 표본)도 같은 충격 크기로 맞춰 함께 내려준다.
 - 가정 6개는 `model.py`의 상수로 두고 아티팩트에 넣는다. 화면은 문구를 만들지 않고 받은 것을 보여준다.
-- 실행: `cd backend && .venv/bin/uvicorn kedt.api:app --port 8000`. 화면 개발 서버가 `/api`를 프록시하므로 CORS 설정은 없다.
+- 실행: `cd backend && .venv/bin/uvicorn kecho.api:app --port 8000`. 화면 개발 서버가 `/api`를 프록시하므로 CORS 설정은 없다.
 
 ## 6. 화면
 
@@ -263,7 +263,7 @@ CREATE TABLE observation (
 - 뉴스 이벤트를 들일 때(로드맵 8) 가져올 것: 이벤트 카드, AI 작성·사람 검수 표기.
 - 최초 시나리오 화면에서 지도를 생략한 이유: 충격 출발지가 미국 하나, 도착지가 한국 하나라 지도가 전달할 정보가 없었다. 현재 국가×범주 지도는 이슈 탭에서 쓴다.
 
-2026-11-25 재조사: [화면별 심층 분석](./SBHNEWS_UX_ANALYSIS.md)과 [레퍼런스 기능 목록](./REFERENCE_SBHNEWS.md)에 데스크톱·모바일 동작, K-EDT와의 차이, 적용 순서를 정리했다. 우선은 `마커·타임라인 → 이슈 상세 → 같은 유형의 과거 한국 시장 반응`과 모바일 타임라인 우선 배치다. 참고 사이트의 기사 본문과 AI 재작성은 가져오지 않는다.
+2026-11-25 재조사: [화면별 심층 분석](./SBHNEWS_UX_ANALYSIS.md)과 [레퍼런스 기능 목록](./REFERENCE_SBHNEWS.md)에 데스크톱·모바일 동작, K-Echo와의 차이, 적용 순서를 정리했다. 우선은 `마커·타임라인 → 이슈 상세 → 같은 유형의 과거 한국 시장 반응`과 모바일 타임라인 우선 배치다. 참고 사이트의 기사 본문과 AI 재작성은 가져오지 않는다.
 
 ## 7. 마일스톤
 
@@ -283,9 +283,9 @@ CREATE TABLE observation (
 실행:
 
 ```bash
-cd backend && .venv/bin/python -m kedt.ingest     # 자료 갱신 (ECOS_API_KEY 필요)
-cd backend && .venv/bin/python -m kedt.model      # 모형 재추정, data/models/current 갱신
-cd backend && .venv/bin/uvicorn kedt.api:app --port 8000
+cd backend && .venv/bin/python -m kecho.ingest     # 자료 갱신 (ECOS_API_KEY 필요)
+cd backend && .venv/bin/python -m kecho.model      # 모형 재추정, data/models/current 갱신
+cd backend && .venv/bin/uvicorn kecho.api:app --port 8000
 cd frontend && npm ci && npm run dev              # http://localhost:5173/
 ```
 
@@ -303,7 +303,7 @@ cd frontend && npm ci && npm run dev              # http://localhost:5173/
 
 ### 핵심 생각
 
-1. **이슈를 가져오는 일과 영향을 계산하는 일은 다르다.** 참고 사이트(sbhnews.com)는 앞의 것만 한다. K-EDT가 더할 것은 뒤의 것이다.
+1. **이슈를 가져오는 일과 영향을 계산하는 일은 다르다.** 참고 사이트(sbhnews.com)는 앞의 것만 한다. K-Echo가 더할 것은 뒤의 것이다.
 2. **모든 유형에 같은 엔진을 쓴다.** 마일스톤 6의 일별 사건 연구는 "날짜가 있는 사건 목록(가능하면 크기 포함)"만 주면 한국 환율·금리·주가의 과거 반응을 낸다. 유형마다 모형을 새로 만들지 않고 사건 목록만 바꾼다.
 3. **크기는 뉴스 문장이 아니라 시장 가격이나 공개된 충격 계열에서 가져온다.** 기획안의 "LLM이 경제 수치를 임의로 생성하지 않는다"를 지키는 방법이다.
 
@@ -388,7 +388,7 @@ cd frontend && npm ci && npm run dev              # http://localhost:5173/
 ## 11. LLM 요약과 검토 (§9의 5단계 설계, 2026-11-24)
 
 - **하는 일**: 수집한 이슈 제목을 한국어로 옮기고, 유형과 종류(정책 결정 / 기타) 분류를 제안한다. 수치는 만들지 않는다. 기사 본문은 보내지 않는다(제목만 있다).
-- **실행 방식**: 화면 버튼이 아니라 명령(`python -m kedt.annotate`)으로 돌린다. 호출마다 비용이 들기 때문에 사용자가 직접 실행하는 단계로 둔다. 자격증명이 없으면 아무것도 하지 않고 안내만 출력한다.
+- **실행 방식**: 화면 버튼이 아니라 명령(`python -m kecho.annotate`)으로 돌린다. 호출마다 비용이 들기 때문에 사용자가 직접 실행하는 단계로 둔다. 자격증명이 없으면 아무것도 하지 않고 안내만 출력한다.
 - **모델과 호출**: Anthropic 공식 SDK, `claude-opus-5-5`. 구조화 출력으로 이슈별 `{id, title_ko, category, kind, relevance(0~2), reason}`을 받는다. 제목 50개씩 묶어 요청하고, 거절 응답(`stop_reason: refusal`)과 길이 초과를 확인한다.
 - **저장**: `event_note` 테이블(이슈 id, 모델, 한국어 제목, 제안 유형·종류, 관련도, 이유, 생성 시각). `event` 행은 고치지 않는다. 화면에는 "LLM 제안, 미검토"로 표시한다.
 - **검토**: `POST /api/events/{id}/status`로 승인·기각한다. API의 첫 쓰기 경로이며 127.0.0.1에서만 열린다. 승인된 이슈만 유형별 사건 목록에 들어간다.
@@ -451,11 +451,11 @@ cd frontend && npm ci && npm run dev              # http://localhost:5173/
 
 ### 구현 메모
 
-- 이슈 수집(`kedt/issues.py`): 연준·유럽중앙은행·일본은행·한국은행 RSS와 미 연방관보 API. 제목과 링크만 `event` 테이블에 넣는다(삽입 전용). 미 에너지정보청은 사건이 아니라 해설 글이어서 뺐다. 관세는 서명일로 날짜를 잡는다.
+- 이슈 수집(`kecho/issues.py`): 연준·유럽중앙은행·일본은행·한국은행 RSS와 미 연방관보 API. 제목과 링크만 `event` 테이블에 넣는다(삽입 전용). 미 에너지정보청은 사건이 아니라 해설 글이어서 뺐다. 관세는 서명일로 날짜를 잡는다.
 - **유럽중앙은행과 일본은행 피드는 3~4주치만 준다.** 수집을 그보다 자주 돌려야 결정을 놓치지 않는다. 정기 실행은 아직 걸어 두지 않았다.
-- 사건 계열(`kedt/eventdata.py`): 유형별 날짜와 크기를 `observation` 테이블에 `ev_*`로 넣는다. 관세 목록에서 빠진 날은 삭제하지 않고 0으로 기록하고, 엔진은 0을 사건으로 세지 않는다. 지정학 계열은 2000~2019년 표준편차로 고정해 과거 값이 날마다 바뀌지 않게 했다.
+- 사건 계열(`kecho/eventdata.py`): 유형별 날짜와 크기를 `observation` 테이블에 `ev_*`로 넣는다. 관세 목록에서 빠진 날은 삭제하지 않고 0으로 기록하고, 엔진은 0을 사건으로 세지 않는다. 지정학 계열은 2000~2019년 표준편차로 고정해 과거 값이 날마다 바뀌지 않게 했다.
 - 관세 분류: 특혜관세(GSP·AGOA 등)와 협정 이행 포고는 관세 조치에서 뺀다. 2019·2020년의 GSP 포고에 태국 혜택 정지가 들어 있었을 수 있으나 확인하지 않았다.
-- 엔진(`kedt/events.py`): 방법 3종(크기 회귀, 사건일 평균 차이, 일별 회귀)과 창 2종(다음 영업일, 당일). 일별 회귀는 주말·휴일 값을 다음 영업일에 평균해 넣는다.
+- 엔진(`kecho/events.py`): 방법 3종(크기 회귀, 사건일 평균 차이, 일별 회귀)과 창 2종(다음 영업일, 당일). 일별 회귀는 주말·휴일 값을 다음 영업일에 평균해 넣는다.
 - API: `GET /api/events`(검토 상태·LLM 제안 포함), `POST /api/events/{id}/status`(첫 쓰기 경로, JSON 본문만 허용), `GET /api/event-studies`.
 - 화면: 시나리오 탭 맨 위에 일별 반응 구역, 새 "이슈" 탭(범주·검토 상태 필터, 지도, 타임라인, 승인·기각, 유형별 과거 반응 패널).
 - **이슈 승인은 아직 계산에 연결되어 있지 않다.** 유형별 반응은 공개 계열로 추정하고, 승인 상태는 화면 분류에만 쓰인다.
@@ -463,10 +463,10 @@ cd frontend && npm ci && npm run dev              # http://localhost:5173/
 ### 실행
 
 ```bash
-cd backend && .venv/bin/python -m kedt.issues      # 이슈 수집
-cd backend && .venv/bin/python -m kedt.eventdata   # 유형별 사건 계열 (ECOS_API_KEY 필요)
-cd backend && .venv/bin/python -m kedt.model       # 모형·사건 연구 재추정
-cd backend && .venv/bin/python -m kedt.annotate    # LLM 요약 (ANTHROPIC_API_KEY 필요, 호출 비용 발생)
+cd backend && .venv/bin/python -m kecho.issues      # 이슈 수집
+cd backend && .venv/bin/python -m kecho.eventdata   # 유형별 사건 계열 (ECOS_API_KEY 필요)
+cd backend && .venv/bin/python -m kecho.model       # 모형·사건 연구 재추정
+cd backend && .venv/bin/python -m kecho.annotate    # LLM 요약 (ANTHROPIC_API_KEY 필요, 호출 비용 발생)
 ```
 
 테스트: `backend/tests/test_{ingest,events,eventdata,issues,annotate,validate,api,model}.py`, `frontend`에서 `npm test`.
@@ -474,14 +474,14 @@ cd backend && .venv/bin/python -m kedt.annotate    # LLM 요약 (ANTHROPIC_API_K
 ### 추가 (2026-11-24, 모델 `c728ea1c94f6`): 검토 연결, 화면에서 수집, 독립 재계산
 
 - **승인·기각이 계산에 연결됐다.** 모형을 만들 때 `event` 테이블의 검토 상태를 읽는다. 기각한 이슈의 날짜(발표 시각의 UTC 날짜)는 그 유형의 사건에서 빠지고, 승인한 이슈의 날짜는 날짜만 필요한 관세 유형에 추가된다. 크기가 필요한 유형은 추가하지 못하고 `unmatched`로만 남긴다. 같은 날에 승인과 기각이 함께 있으면 기각이 이긴다. 유형마다 `review`(제외·추가·미반영 날짜)가 아티팩트에 남고 버전 해시에 들어간다. 검토 상태에는 vintage가 없어 과거 시점 재현에는 지금 상태가 쓰인다.
-  - 브라우저에서 끝까지 확인: 관세 조치 1건을 화면에서 기각 → `kedt.model` 재실행(버전 `9ff19dd24baa`, 관세 사건 62 → 61, "검토 반영: 제외 1건" 표시) → 화면에서 되돌림 → 재실행 시 원래 버전으로 복귀.
+  - 브라우저에서 끝까지 확인: 관세 조치 1건을 화면에서 기각 → `kecho.model` 재실행(버전 `9ff19dd24baa`, 관세 사건 62 → 61, "검토 반영: 제외 1건" 표시) → 화면에서 되돌림 → 재실행 시 원래 버전으로 복귀.
 - **수집을 화면에서 돌린다.** 이슈 탭의 "지금 수집" 버튼이 `POST /api/events/collect`를 부른다(동시 실행은 409로 막음). 수집 기록은 `event_run` 테이블에 출처별로 남고, 마지막 수집 시각과 14일 경과 알림을 화면에 보여준다. 운영체제 예약 작업은 만들지 않았다.
 - **7개 유형 모두 독립 재계산으로 확인했다.** DB에서 창과 회귀를 따로 구현해 k = 1, 20의 점추정·표준오차·관측 수를 아티팩트와 대조했고 전부 일치한다(차이 1e-6 미만). 일별 회귀의 제외 구간은 사건 날짜 기준으로 적용된다(영업일 기준으로 하면 관측 1개가 달라진다).
 - **남은 것은 하나다: LLM 요약의 실제 호출.** `ANTHROPIC_API_KEY`가 있어야 한다. 요청 형식은 설치된 SDK(2.13.0)의 서명과 모의 전송으로만 확인했다.
 - **LLM 요약 81건을 넣었다 (2026-11-24).** API 자격증명이 없어, 이 세션의 Opus 에이전트가 `annotate.SYSTEM` 지시문을 그대로 따라 정책 결정 81건의 한국어 제목·분류·관련도를 작성했고, 모듈의 `pending` → `check` → `store`를 그대로 거쳐 `event_note`에 저장했다. 모델 칸에는 "claude-opus (Claude Code 세션 에이전트 작성, API 호출 아님)"이라고 적었다.
   - 확인: 81건 모두 검증 통과, 제목에 없는 숫자가 들어간 요약 0건(자동 대조), 저장된 분류와 다른 제안 0건, 관련도 분포 0/1/2 = 17/26/38건. 표본을 직접 읽어 원문과 대조했다. 화면에 "LLM 제안 · 미검토"로 81건이 표시된다.
-  - **확인하지 못한 것은 `kedt.annotate`가 Anthropic API를 직접 부르는 경로 하나다.** 요청 형식이 실제 API에서 받아들여지는지, 실제 비용과 캐시 동작은 `ANTHROPIC_API_KEY`가 있어야 확인된다. 이미 요약이 있는 이슈는 다시 보내지 않으므로, 그 경로를 시험하려면 `--kind other`로 나머지 289건을 돌리면 된다.
-  - 대역 서버 시험(2026-11-24): Anthropic Messages API를 흉내 낸 로컬 서버와 DB 복사본으로 `python -m kedt.annotate --kind other --limit 60`을 실제 SDK·실제 HTTP로 끝까지 돌렸다. 50건 + 10건 두 묶음이 저장되고 토큰·비용이 출력됐으며, 다시 돌리면 이미 요약된 이슈는 보내지 않는다. 서버가 받은 요청은 `/v1/messages`, 모델 `claude-opus-5-5`, effort `low`, 구조화 출력(json_schema), `fallbacks: "default"`와 해당 베타 헤더였고, 이슈마다 5개 필드만 있었으며 URL은 없었다. 인증 실패(401) 응답에는 안내 문구를 내고 종료 코드 1로 끝난다. 이 시험은 Anthropic의 실제 서버가 이 요청을 받아들이는지는 보여주지 못한다.
+  - **확인하지 못한 것은 `kecho.annotate`가 Anthropic API를 직접 부르는 경로 하나다.** 요청 형식이 실제 API에서 받아들여지는지, 실제 비용과 캐시 동작은 `ANTHROPIC_API_KEY`가 있어야 확인된다. 이미 요약이 있는 이슈는 다시 보내지 않으므로, 그 경로를 시험하려면 `--kind other`로 나머지 289건을 돌리면 된다.
+  - 대역 서버 시험(2026-11-24): Anthropic Messages API를 흉내 낸 로컬 서버와 DB 복사본으로 `python -m kecho.annotate --kind other --limit 60`을 실제 SDK·실제 HTTP로 끝까지 돌렸다. 50건 + 10건 두 묶음이 저장되고 토큰·비용이 출력됐으며, 다시 돌리면 이미 요약된 이슈는 보내지 않는다. 서버가 받은 요청은 `/v1/messages`, 모델 `claude-opus-5-5`, effort `low`, 구조화 출력(json_schema), `fallbacks: "default"`와 해당 베타 헤더였고, 이슈마다 5개 필드만 있었으며 URL은 없었다. 인증 실패(401) 응답에는 안내 문구를 내고 종료 코드 1로 끝난다. 이 시험은 Anthropic의 실제 서버가 이 요청을 받아들이는지는 보여주지 못한다.
 
 ## 14. 실시간화, 뉴스 출처, Qwen 실험 (2026-11-25, 모델 `335344154685`)
 
@@ -494,8 +494,8 @@ cd backend && .venv/bin/python -m kedt.annotate    # LLM 요약 (ANTHROPIC_API_K
 ### 바꾼 것
 
 - **일별 지표.** `us_ffr_d`(FRED `DFF`), `us_rate_d`(FRED `DGS2`), `kr_base_d`(ECOS `722Y001/D/0101000`)를 추가했다. 상단 6개 지표(연방기금 실효금리, 미국 2년물, 한국은행 기준금리, 원·달러 환율, 국고채 3년, KOSPI)는 일별 값과 직전 관측 대비 변화를 보여준다. 월간 모형은 월간 계열만 읽으므로 영향이 없다.
-- **자동 수집.** API가 켜져 있는 동안 백그라운드 스레드가 `KEDT_REFRESH_MIN`(기본 10)분마다 이슈를, `KEDT_MARKET_REFRESH_MIN`(기본 60)분마다 일별 시장 자료를 수집한다. 0이면 끈다. 화면은 이슈를 1분마다, 지표를 10분마다 다시 불러온다(탭이 가려져 있으면 멈춤).
-- **API 실행 방식.** `.claude/launch.json`의 API는 로그인 셸(`zsh -ic`)로 띄운다. `~/.zshrc`의 `ECOS_API_KEY`와 `KEDT_LLM_*`가 서버에 전달되게 하려는 것이다.
+- **자동 수집.** API가 켜져 있는 동안 백그라운드 스레드가 `KECHO_REFRESH_MIN`(기본 10)분마다 이슈를, `KECHO_MARKET_REFRESH_MIN`(기본 60)분마다 일별 시장 자료를 수집한다. 0이면 끈다. 화면은 이슈를 1분마다, 지표를 10분마다 다시 불러온다(탭이 가려져 있으면 멈춤).
+- **API 실행 방식.** `.claude/launch.json`의 API는 로그인 셸(`zsh -ic`)로 띄운다. `~/.zshrc`의 `ECOS_API_KEY`와 `KECHO_LLM_*`가 서버에 전달되게 하려는 것이다.
 - **모형 재추정.** 2026-11-25에 FRED가 미국 산업생산(`INDPRO`) 과거 전 구간을 개정했다. 개정 전 값은 이전 vintage로 남아 있다. 재추정 결과는 거의 같다(환율 당월 반응 +1.145 그대로, 미국 생산 −0.295 → −0.316).
 
 ### 뉴스 출처
@@ -513,7 +513,7 @@ cd backend && .venv/bin/python -m kedt.annotate    # LLM 요약 (ANTHROPIC_API_K
 
 ### 정책 일정 출처 (2026-11-25 확인, `GET /api/calendar`)
 
-앞으로의 회의 날짜는 `backend/kedt/schedule.csv`에 **손으로** 옮긴다(자동 수집 없음). 틀렸거나 바뀌면 그 줄을 고치고 `source_url`과 `checked`를 갱신한다. 줄을 더할 때도 같다(`python -B tests/test_schedule.py`가 형식을 검사한다). 이틀 회의는 결정일(마지막 날)을 `date`로 하고 `note`에 회의 기간을 적는다. 발표 시각은 공식 페이지에 적혀 있을 때만 `time`에 넣는데, 네 기관 모두 일정 페이지에 결정문 발표 시각이 없어 지금은 전부 비웠다(화면은 `시간 미정`).
+앞으로의 회의 날짜는 `backend/kecho/schedule.csv`에 **손으로** 옮긴다(자동 수집 없음). 틀렸거나 바뀌면 그 줄을 고치고 `source_url`과 `checked`를 갱신한다. 줄을 더할 때도 같다(`python -B tests/test_schedule.py`가 형식을 검사한다). 이틀 회의는 결정일(마지막 날)을 `date`로 하고 `note`에 회의 기간을 적는다. 발표 시각은 공식 페이지에 적혀 있을 때만 `time`에 넣는데, 네 기관 모두 일정 페이지에 결정문 발표 시각이 없어 지금은 전부 비웠다(화면은 `시간 미정`).
 
 | 기관 | 일정 페이지 | 받은 범위 | 이용 조건 |
 |---|---|---|---|
@@ -524,7 +524,7 @@ cd backend && .venv/bin/python -m kedt.annotate    # LLM 요약 (ANTHROPIC_API_K
 
 연준 행사 달력(`federalreserve.gov/newsevents/calendar.htm`, 자료 `/json/calendar.json`)에는 2026-12-09 `FOMC Meeting`("Two-day meeting, December 8 - 9") 2:00 p.m.과 `FOMC Press Conference` 2:30 p.m.이 있으나 시간대와 성명 발표 여부가 그 항목에 명시돼 있지 않아 시각을 넣지 않았다(달력은 12월 9일을 결정일로 읽을 근거로만 썼다). 일정은 2027년 말까지만 옮겼다(2028년 일정은 ECB 등이 이미 공개했으나 아직 옮기지 않았다). 일본은행 페이지의 14:00, 08:50 같은 시각은 전망 보고서 전문과 의사요지·의사록 공표 시각이라 결정문 발표 시각이 아니다. 넣지 않았다. 예상치(컨센서스)는 무료 출처가 없어 칸을 만들지 않았다.
 
-### 파이썬 내용 분석 (LLM 없음, `kedt/news.py`)
+### 파이썬 내용 분석 (LLM 없음, `kecho/news.py`)
 
 사전과 규칙만 쓴다. 사전은 파일 맨 위에 모여 있다.
 
@@ -536,18 +536,18 @@ cd backend && .venv/bin/python -m kedt.annotate    # LLM 요약 (ANTHROPIC_API_K
 
 ### Qwen 실험 예측
 
-- **위치.** 사용자의 GPU 서버(KT Cloud AI Nexus, vLLM)에서 도는 Qwen을 OpenAI 호환 API로 부른다. 이 Mac에는 모델을 설치하지 않는다. 주소가 세션마다 바뀌므로 환경변수로 연결한다: `KEDT_LLM_BASE_URL`, `KEDT_LLM_MODEL`, `KEDT_LLM_API_KEY`(선택).
+- **위치.** 사용자의 GPU 서버(KT Cloud AI Nexus, vLLM)에서 도는 Qwen을 OpenAI 호환 API로 부른다. 이 Mac에는 모델을 설치하지 않는다. 주소가 세션마다 바뀌므로 환경변수로 연결한다: `KECHO_LLM_BASE_URL`, `KECHO_LLM_MODEL`, `KECHO_LLM_API_KEY`(선택).
 - **실험인 이유.** 사전학습된 모형은 과거 시장 자료를 이미 봤다. 과거 구간으로 채점하면 예측인지 기억인지 가릴 수 없다. 그래서 과거 검증은 하지 않고, 지금부터 기록한 예측만 실제값이 나온 뒤에 무변화 예측과 나란히 채점한다. 시나리오 탭의 숫자는 통계 모형이 내며 Qwen은 관여하지 않는다.
 - **대상.** 원·달러 환율, 국고채 3년·10년, KOSPI의 1·5영업일 뒤 값. 점추정, 68%·90% 구간, 상승 확률, 한 문장 이유를 받는다.
 - **입력.** 대상 4개와 미국 2년물·연방기금금리·한국 기준금리의 최근 30개 관측, 최근 7일의 공식 발표 제목(최대 40건), 사건 연구 평균. 프롬프트는 결정적으로 만들고 해시를 저장한다.
 - **검증과 저장.** 응답이 규칙(구간 순서, 확률 범위, 최근값 대비 합리적 범위)을 하나라도 어기면 그 실행 전체를 버리고 이유를 기록한다. `llm_run`, `llm_forecast` 테이블에 무변화 기준값과 함께 저장한다. 목표일 종가가 이미 나온 뒤에는 실행하지 않는다.
 - **자동 실행.** 연결돼 있으면 평일 16:30(KST) 이후 하루 한 번. 같은 기준일에 실패가 3번이면 자동 재시도를 멈춘다.
-- **LLM 요약도 같은 서버로 돌릴 수 있다.** `python -m kedt.annotate --backend openai`.
+- **LLM 요약도 같은 서버로 돌릴 수 있다.** `python -m kecho.annotate --backend openai`.
 - **확인 상태.** 실제 Qwen 호출은 아직 하지 못했다(서버 미연결). 클라이언트, 검증, 저장, 채점, API는 로컬 대역 서버로 끝까지 돌려 확인했다.
 
 ### 연결 절차
 
 1. 넥서스 세션에서 vLLM으로 모델을 띄운다. 예: `vllm serve Qwen/Qwen3-32B --api-key <키>`. 구조화 출력(json_schema)과 `chat_template_kwargs`를 받아야 한다.
 2. 그 포트의 공개 HTTPS 주소를 확인한다(세션마다 바뀐다).
-3. `~/.zshrc`에 `KEDT_LLM_BASE_URL="https://<주소>/v1"`, `KEDT_LLM_MODEL`(`/v1/models`에 나오는 이름 그대로), `KEDT_LLM_API_KEY`를 넣는다.
+3. `~/.zshrc`에 `KECHO_LLM_BASE_URL="https://<주소>/v1"`, `KECHO_LLM_MODEL`(`/v1/models`에 나오는 이름 그대로), `KECHO_LLM_API_KEY`를 넣는다.
 4. API를 다시 시작하고 "Qwen 실험" 탭의 연결 상태를 확인한 뒤 "지금 예측 실행"을 누른다.

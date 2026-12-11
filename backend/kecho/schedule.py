@@ -9,7 +9,7 @@ import os
 import re
 from zoneinfo import ZoneInfo
 
-from kedt.events import TYPES
+from kecho.events import TYPES
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schedule.csv")
 COLUMNS = ["id", "date", "time", "institution", "title", "changed", "note", "source_url", "checked"]

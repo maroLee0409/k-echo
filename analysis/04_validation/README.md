@@ -1,6 +1,6 @@
 # 분석 04 — 예측에 쓸 만한가: 표본 밖 검증과 BVAR 기준 전망
 
-K-EDT 4단계 분석 기록 · 자료 기준일 2026-12-05 · 모형 산출물 `d8ba44b7955d`
+K-Echo 4단계 분석 기록 · 자료 기준일 2026-12-05 · 모형 산출물 `d8ba44b7955d`
 
 ## 요약
 
@@ -258,11 +258,11 @@ K-EDT 4단계 분석 기록 · 자료 기준일 2026-12-05 · 모형 산출물 `
 ```bash
 # 1) 자료 수집 (저장소 루트에서. ECOS 키는 환경변수로 준다)
 cd backend
-.venv/bin/python -B -m kedt.ingest
-.venv/bin/python -B -m kedt.eventdata
+.venv/bin/python -B -m kecho.ingest
+.venv/bin/python -B -m kecho.eventdata
 
 # 2) 모형 산출물 만들기 (BVAR 기준 전망, 검증 표, 사건 표본 밖 검증이 함께 계산된다)
-.venv/bin/python -B -m kedt.model
+.venv/bin/python -B -m kecho.model
 
 # 3) 이 문서의 그림과 numbers.json 다시 만들기 (1분쯤 걸린다)
 cd ..
@@ -275,10 +275,10 @@ uv run --no-project --with matplotlib --with pandas --with statsmodels python -B
 
 이 분석과 한 커밋에 들어간 것:
 
-- `backend/kedt/bvar.py`(새 파일): 더미 관측으로 넣는 Minnesota + 계수 합 사전분포, 전망과 구간.
-- `backend/kedt/model.py`: 기준 전망을 BVAR로 바꾸고 설정(`bvar`, `split`)을 스펙에 넣었다. 스키마 5 → 6. 충격 반응과 식별 블록의 숫자는 그대로다.
-- `backend/kedt/validate.py`: 평가 대상을 BVAR로 바꾸고 기존 VAR을 비교 모형으로 돌렸다. Diebold–Mariano t와 BVAR 구간의 적중률을 낸다.
-- `backend/kedt/events.py`: 크기를 재는 유형마다 표본 밖 검증(`oos`)과 기간별 안정성(`stability`) 블록을 산출물에 싣는다.
+- `backend/kecho/bvar.py`(새 파일): 더미 관측으로 넣는 Minnesota + 계수 합 사전분포, 전망과 구간.
+- `backend/kecho/model.py`: 기준 전망을 BVAR로 바꾸고 설정(`bvar`, `split`)을 스펙에 넣었다. 스키마 5 → 6. 충격 반응과 식별 블록의 숫자는 그대로다.
+- `backend/kecho/validate.py`: 평가 대상을 BVAR로 바꾸고 기존 VAR을 비교 모형으로 돌렸다. Diebold–Mariano t와 BVAR 구간의 적중률을 낸다.
+- `backend/kecho/events.py`: 크기를 재는 유형마다 표본 밖 검증(`oos`)과 기간별 안정성(`stability`) 블록을 산출물에 싣는다.
 - `frontend/src/TypeChecks.tsx`(새 파일), `TypeStudies.tsx`: 이슈 탭의 유형별 과거 반응 아래에 "표본 밖 검증"과 "기간별 안정성" 표를 붙였다.
 - `frontend/src/ValidationTab.tsx`, `ScenarioTab.tsx`, `lib.ts`, `api.ts`: 검증 탭을 BVAR 기준으로 바꾸고 기존 VAR을 비교 모형으로 고를 수 있게 했다. 칸마다 Diebold–Mariano `*`를 붙이고 칸 수 문장을 자료에서 계산한다.
 - `backend/tests/test_bvar.py`(새 파일)와 기존 테스트 수정(`test_validate`, `test_events`, `test_model`, `test_api`, `frontend/src/lib.test.ts`).

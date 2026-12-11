@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import schedule  # noqa: E402
+from kecho import schedule  # noqa: E402
 
 GOOD = {"id": "fed-2026-12", "date": "2026-12-09", "time": "14:00", "institution": "fed", "title": "FOMC", "changed": "0", "note": "", "source_url": "https://x.org/a", "checked": "2026-11-25"}
 

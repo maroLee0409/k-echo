@@ -1,6 +1,6 @@
 # 분석 01 — 미국 통화정책 서프라이즈는 한국 시장을 얼마나 움직이나
 
-K-EDT 1단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `15ff046743c4`
+K-Echo 1단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `15ff046743c4`
 
 ## 요약
 
@@ -21,7 +21,7 @@ K-EDT 1단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `
 
 ## 1. 질문과 범위
 
-K-EDT는 세계에서 일이 생겼을 때 한국의 가계·기업·정부·국가 간 거래에 어떤 영향이 올지를 과거 자료로 추정하려는 프로젝트다. 1단계는 그 가운데 자료가 가장 좋은 사건 하나, 미국 통화정책 발표를 다룬다.
+K-Echo는 세계에서 일이 생겼을 때 한국의 가계·기업·정부·국가 간 거래에 어떤 영향이 올지를 과거 자료로 추정하려는 프로젝트다. 1단계는 그 가운데 자료가 가장 좋은 사건 하나, 미국 통화정책 발표를 다룬다.
 
 이 단계의 결과 변수는 시장 변수 네 개(원/달러 환율, 국고채 3년·10년 금리, KOSPI)뿐이다. 가계·기업·정부별 변수는 2단계에서 붙인다.
 
@@ -233,11 +233,11 @@ Jarociński–Karadi는 서프라이즈를 둘로 나눈다. 발표 창에서 �
 ```bash
 # 1) 자료 수집 (저장소 루트에서. ECOS 키는 환경변수로 준다)
 cd backend
-.venv/bin/python -B -m kedt.ingest
-.venv/bin/python -B -m kedt.eventdata ev_us_mp ev_us_mp_pure ev_us_mp_info ev_us_mp_kappa
+.venv/bin/python -B -m kecho.ingest
+.venv/bin/python -B -m kecho.eventdata ev_us_mp ev_us_mp_pure ev_us_mp_info ev_us_mp_kappa
 
 # 2) 모형 산출물 만들기 (1분쯤 걸린다)
-.venv/bin/python -B -m kedt.model
+.venv/bin/python -B -m kecho.model
 
 # 3) 이 문서의 그림과 numbers.json 다시 만들기
 cd ..
@@ -250,8 +250,8 @@ uv run --no-project --with matplotlib --with pandas --with statsmodels python -B
 
 이 분석과 한 커밋에 들어간 것:
 
-- `backend/kedt/eventdata.py`: Jarociński–Karadi 계열 넷(`ev_us_mp`, `ev_us_mp_pure`, `ev_us_mp_info`, `ev_us_mp_kappa`)의 수집과 발표 시각 검사.
-- `backend/kedt/events.py`, `model.py`: 미국 통화정책 사건 연구의 주 계열을 새 계열로 바꾸고, 계열 비교 결과(`variants`)를 산출물에 싣는다.
+- `backend/kecho/eventdata.py`: Jarociński–Karadi 계열 넷(`ev_us_mp`, `ev_us_mp_pure`, `ev_us_mp_info`, `ev_us_mp_kappa`)의 수집과 발표 시각 검사.
+- `backend/kecho/events.py`, `model.py`: 미국 통화정책 사건 연구의 주 계열을 새 계열로 바꾸고, 계열 비교 결과(`variants`)를 산출물에 싣는다.
 - `frontend/src/TypeStudies.tsx` 등: 이슈 탭의 유형별 과거 반응에 "계열을 바꿔 본 결과" 표를 추가.
 - 이 분석과 별개로, 그 전에 해 둔 정리도 같은 커밋에 들어 있다: GDELT 뉴스 수집과 뉴스 묶음·필터·정렬을 지우고 이슈 탭에 공식 발표 목록만 남겼다.
 

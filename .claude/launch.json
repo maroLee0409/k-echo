@@ -2,13 +2,13 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "kedt-api",
+      "name": "kecho-api",
       "runtimeExecutable": "/bin/zsh",
-      "runtimeArgs": ["-ic", "cd /Users/maro/dev/K_E_DT/backend && exec .venv/bin/uvicorn kedt.api:app --port 8000"],
+      "runtimeArgs": ["-ic", "cd /Users/maro/dev/K_E_DT/backend && exec .venv/bin/uvicorn kecho.api:app --port 8000"],
       "port": 8000
     },
     {
-      "name": "kedt-web",
+      "name": "kecho-web",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "/Users/maro/dev/K_E_DT/frontend", "run", "dev"],
       "port": 5173

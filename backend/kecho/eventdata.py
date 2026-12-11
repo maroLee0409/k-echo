@@ -1,9 +1,9 @@
 """유형별 사건 연구의 사건 계열 9개와 미국 통화정책의 2년물 환산 배수(ev_us_mp_kappa) → SQLite observation (추가 전용).
 DESIGN.md §9 단계 3, §10의 엔진에 넣는 사건 목록.
 
-실행: cd backend && .venv/bin/python -B -m kedt.eventdata [시리즈 id ...]   (ev_kr_mp는 ECOS_API_KEY 필요)
+실행: cd backend && .venv/bin/python -B -m kecho.eventdata [시리즈 id ...]   (ev_kr_mp는 ECOS_API_KEY 필요)
 id를 주면 그 시리즈만(예: ev_us_mp ev_us_mp_pure ev_us_mp_info ev_us_mp_kappa), 없으면 전부. 모르는 id는 종료 코드 2.
-DB: 환경변수 KEDT_DB, 없으면 <저장소>/data/kedt.sqlite
+DB: 환경변수 KECHO_DB, 없으면 <저장소>/data/kecho.sqlite
 기간 = 'YYYY-MM-DD'(출처 자체 달력의 사건 날짜, 주말 날짜도 그대로), 값 = 사건 크기(SOURCES의 unit).
 받은 파일은 메모리에서만 읽고 디스크에 저장하지 않는다. 같은 사이트 요청 사이에는 GAP초를 둔다.
 """
@@ -23,9 +23,9 @@ import urllib.request
 
 import pandas as pd
 
-from kedt.ingest import (ECOS_START, ECOS_URL, ROOT, SCHEMA, asof, by_period, ecos_rows, parse_ecos, parse_kappa,
+from kecho.ingest import (ECOS_START, ECOS_URL, ROOT, SCHEMA, asof, by_period, ecos_rows, parse_ecos, parse_kappa,
                          store)
-from kedt.issues import REPUBLISHED, classify
+from kecho.issues import REPUBLISHED, classify
 
 FROM = "2000-01-01"
 TRADE_FROM = "2017-01-01"
@@ -416,7 +416,7 @@ def main(ids=None):
     if unknown:
         print("모르는 시리즈: %s (가능: %s)" % (", ".join(unknown), ", ".join(BUILDERS)), file=sys.stderr)
         return 2
-    path = os.environ.get("KEDT_DB") or os.path.join(ROOT, "data", "kedt.sqlite")
+    path = os.environ.get("KECHO_DB") or os.path.join(ROOT, "data", "kecho.sqlite")
     con = sqlite3.connect(path)
     try:
         return run(con, {i: BUILDERS[i] for i in ids} if ids else BUILDERS, key=os.environ.get("ECOS_API_KEY"))

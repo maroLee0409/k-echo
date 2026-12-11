@@ -13,8 +13,8 @@ import sys
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import eventdata as ev  # noqa: E402
-from kedt.ingest import SCHEMA, asof  # noqa: E402
+from kecho import eventdata as ev  # noqa: E402
+from kecho.ingest import SCHEMA, asof  # noqa: E402
 
 
 def raises(exc, fn, *args):
@@ -113,12 +113,12 @@ def test_parse_jk_kappa():
 def test_main_ids():
     """main: id를 주면 그 시리즈만, 없으면 전부, 모르는 id는 run 없이 종료 코드 2."""
     import tempfile
-    seen, real, old = [], ev.run, os.environ.get("KEDT_DB")
+    seen, real, old = [], ev.run, os.environ.get("KECHO_DB")
     ev.run = lambda con, builders=ev.BUILDERS, **kw: seen.append(list(builders)) or 0
     err = io.StringIO()
     try:
         with tempfile.TemporaryDirectory() as d:
-            os.environ["KEDT_DB"] = os.path.join(d, "t.sqlite")
+            os.environ["KECHO_DB"] = os.path.join(d, "t.sqlite")
             assert ev.main(["ev_us_mp", "ev_us_mp_kappa"]) == 0 and seen == [["ev_us_mp", "ev_us_mp_kappa"]]
             assert ev.main([]) == 0 and seen[1] == list(ev.BUILDERS)
             with contextlib.redirect_stderr(err):
@@ -127,9 +127,9 @@ def test_main_ids():
     finally:
         ev.run = real
         if old is None:
-            del os.environ["KEDT_DB"]
+            del os.environ["KECHO_DB"]
         else:
-            os.environ["KEDT_DB"] = old
+            os.environ["KECHO_DB"] = old
 
 
 def test_us_builders():

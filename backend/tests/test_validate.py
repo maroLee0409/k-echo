@@ -13,12 +13,12 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import bvar, events, lp, model, panel, validate  # noqa: E402
-from kedt.ingest import SCHEMA, store  # noqa: E402
-from kedt.model import SPEC, baseline, build, dumps, fit  # noqa: E402
-from kedt.panel import assemble, load  # noqa: E402
-from kedt.series import SERIES  # noqa: E402
-from kedt.validate import EXCLUDE, KS, at, bench, dm, evaluate, scores  # noqa: E402
+from kecho import bvar, events, lp, model, panel, validate  # noqa: E402
+from kecho.ingest import SCHEMA, store  # noqa: E402
+from kecho.model import SPEC, baseline, build, dumps, fit  # noqa: E402
+from kecho.panel import assemble, load  # noqa: E402
+from kecho.series import SERIES  # noqa: E402
+from kecho.validate import EXCLUDE, KS, at, bench, dm, evaluate, scores  # noqa: E402
 from test_events import synth_daily  # noqa: E402
 
 VARS = SPEC["variables"]

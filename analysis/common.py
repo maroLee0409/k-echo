@@ -100,5 +100,5 @@ def open_data(artifact="current"):
     """(아티팩트 id, 아티팩트 dict, DB 읽기 전용 연결). 둘 다 읽기만 한다."""
     mid = artifact if artifact != "current" else open(os.path.join(ROOT, "data", "models", "current")).read().strip()
     art = json.load(open(os.path.join(ROOT, "data", "models", mid + ".json")))
-    con = sqlite3.connect("file:%s?mode=ro" % os.path.join(ROOT, "data", "kedt.sqlite"), uri=True)
+    con = sqlite3.connect("file:%s?mode=ro" % os.path.join(ROOT, "data", "kecho.sqlite"), uri=True)
     return mid, art, con

@@ -25,12 +25,12 @@ import pandas as pd
 import uvicorn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import issues, model, refresh  # noqa: E402
-from kedt.api import COLLECTING, app  # noqa: E402
-from kedt.ingest import SCHEMA, store  # noqa: E402
-from kedt.model import SPEC, build, dumps, save, simulate  # noqa: E402
-from kedt.series import LABELS, SERIES, UNITS  # noqa: E402
-from kedt.events import DERIVED, OUTCOMES  # noqa: E402
+from kecho import issues, model, refresh  # noqa: E402
+from kecho.api import COLLECTING, app  # noqa: E402
+from kecho.ingest import SCHEMA, store  # noqa: E402
+from kecho.model import SPEC, build, dumps, save, simulate  # noqa: E402
+from kecho.series import LABELS, SERIES, UNITS  # noqa: E402
+from kecho.events import DERIVED, OUTCOMES  # noqa: E402
 from test_events import synth_daily  # noqa: E402
 from test_issues import stub  # noqa: E402
 
@@ -40,14 +40,14 @@ def no_network(url):
 
 
 issues.fetch = no_network   # POST /api/events/collect는 호출 때 issues.fetch를 찾는다. 시험마다 대역으로 바꾼다
-os.environ["KEDT_REFRESH_MIN"] = "0"   # 앱 시작 때의 자동 수집을 끈다. test_auto_refresh만 직접 켠다
+os.environ["KECHO_REFRESH_MIN"] = "0"   # 앱 시작 때의 자동 수집을 끈다. test_auto_refresh만 직접 켠다
 AUTO_OFF = {"enabled": False, "interval_min": 0, "last": None, "next": None, "market_last": None}
 NO_RUNS = {"latest": None, "by_source": {}, "auto": AUTO_OFF}
 ANALYSIS_KEYS = ["categories", "countries", "direction", "direction_label", "tone", "korea", "importance", "matched"]
 SOURCE_KEYS = ["source", "fetched", "new", "decisions", "skipped", "latest", "error"]
 
-TMP = tempfile.mkdtemp(prefix="kedt_api_")
-DB = os.path.join(TMP, "kedt.sqlite")
+TMP = tempfile.mkdtemp(prefix="kecho_api_")
+DB = os.path.join(TMP, "kecho.sqlite")
 MODELS = os.path.join(TMP, "models")
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프록시 설정을 무시하고 직접 localhost로
 ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
@@ -121,7 +121,7 @@ for name, art in ((B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"
         f.write(dumps(art))
 with open(os.path.join(TMP, "outside.json"), "w", encoding="utf-8") as f:  # 모델 폴더 밖의 정상 아티팩트(../ 시험용)
     f.write(dumps(A))
-os.environ["KEDT_DB"], os.environ["KEDT_MODELS"] = DB, MODELS
+os.environ["KECHO_DB"], os.environ["KECHO_MODELS"] = DB, MODELS
 BASE = None
 
 
@@ -431,7 +431,7 @@ def test_events_no_table():
     con = sqlite3.connect(path)
     con.execute(SCHEMA)
     con.close()
-    os.environ["KEDT_DB"] = path
+    os.environ["KECHO_DB"] = path
     try:
         assert get("/api/events") == (200, {"events": [], "collected": NO_RUNS, "labels": issues.LABELS})
         assert get("/api/events", kind="decision", since="2026-01-01", limit=3) == (
@@ -439,7 +439,7 @@ def test_events_no_table():
         assert get("/api/events", since="2026-02-30")[0] == get("/api/events", limit=0)[0] == 422   # 검사는 그대로
         assert get("/api/events/" + "0" * 16)[0] == 404                                 # 단건도 테이블 없이 404
     finally:
-        os.environ["KEDT_DB"] = DB
+        os.environ["KECHO_DB"] = DB
     con = sqlite3.connect(path)
     assert con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall() == [("observation",)]
     con.close()
@@ -495,10 +495,10 @@ def test_status_post():
 
 
 def copy_db(name):
-    """합성 DB 사본을 KEDT_DB로. 수집 시험이 다른 시험의 DB를 바꾸지 않게."""
+    """합성 DB 사본을 KECHO_DB로. 수집 시험이 다른 시험의 DB를 바꾸지 않게."""
     path = os.path.join(TMP, name)
     shutil.copy(DB, path)
-    os.environ["KEDT_DB"] = path
+    os.environ["KECHO_DB"] = path
     return path
 
 
@@ -538,7 +538,7 @@ def test_collect():
             assert con.execute("SELECT error FROM event_run WHERE source = 'ecb'").fetchone()[0].startswith("OSError")
     finally:
         issues.fetch = no_network
-        os.environ["KEDT_DB"] = DB
+        os.environ["KECHO_DB"] = DB
 
 
 def test_collect_415_422_409():
@@ -578,15 +578,15 @@ def test_collect_415_422_409():
         assert post("/api/events/collect", {})[0] == 200 and not COLLECTING.locked()      # 잠금이 풀렸다
     finally:
         issues.fetch = no_network
-        os.environ["KEDT_DB"] = DB
+        os.environ["KECHO_DB"] = DB
 
 
 def test_auto_refresh():
-    """자동 수집: 이 시험이 직접 켠다(KEDT_REFRESH_MIN=1). 첫 실행은 바로, 상태는 GET /api/events의 collected.auto.
+    """자동 수집: 이 시험이 직접 켠다(KECHO_REFRESH_MIN=1). 첫 실행은 바로, 상태는 GET /api/events의 collected.auto.
     수집 엔드포인트가 잠금을 쥐고 있으면 자동 수집은 그 차례를 건너뛰고, 자동 수집이 쥐고 있으면 엔드포인트는 409."""
     path = copy_db("auto.sqlite")
     saved = dict(refresh.STATE)
-    os.environ["KEDT_REFRESH_MIN"], os.environ["KEDT_MARKET_REFRESH_MIN"] = "1", "0"
+    os.environ["KECHO_REFRESH_MIN"], os.environ["KECHO_MARKET_REFRESH_MIN"] = "1", "0"
     get_, calls = stub()
     issues.fetch = get_
     stop = None
@@ -633,10 +633,10 @@ def test_auto_refresh():
         if stop:
             stop.set()
         refresh.STATE.update(saved)
-        os.environ["KEDT_REFRESH_MIN"] = "0"
-        del os.environ["KEDT_MARKET_REFRESH_MIN"]
+        os.environ["KECHO_REFRESH_MIN"] = "0"
+        del os.environ["KECHO_MARKET_REFRESH_MIN"]
         issues.fetch = no_network
-        os.environ["KEDT_DB"] = DB
+        os.environ["KECHO_DB"] = DB
     assert os.path.exists(path)
 
 
@@ -692,12 +692,12 @@ def test_503():
     try:
         for path, q in ENDPOINTS:
             code, r = get(path, **q)
-            assert code == 503 and "python -m kedt.model" in r["detail"], (path, code, r)
+            assert code == 503 and "python -m kecho.model" in r["detail"], (path, code, r)
             assert get(path, version=ART["version"], **q)[0] == 200
         for text in ("../outside", "", ART["version"] + "x"):
             pointer(text)
             code, r = get("/api/meta")
-            assert code == 503 and "python -m kedt.model" in r["detail"], (text, code, r)
+            assert code == 503 and "python -m kecho.model" in r["detail"], (text, code, r)
     finally:
         pointer(old)
     assert get("/api/meta")[0] == 200
@@ -706,7 +706,7 @@ def test_503():
 def test_db_read_only():
     """DB는 읽기 전용(mode=ro)으로 연다: 없는 DB 파일을 만들지 않는다."""
     missing = os.path.join(TMP, "missing.sqlite")
-    os.environ["KEDT_DB"] = missing
+    os.environ["KECHO_DB"] = missing
     logging.disable(logging.ERROR)                                       # 예상한 500의 traceback은 숨긴다
     try:
         assert get("/api/series/us_ip")[0] == get("/api/events")[0] == 500           # 파일 없음 ≠ 테이블 없음
@@ -714,7 +714,7 @@ def test_db_read_only():
         assert post("/api/events/collect", {})[0] == 500 and not COLLECTING.locked()       # 실패해도 잠금은 풀린다
     finally:
         logging.disable(logging.NOTSET)
-        os.environ["KEDT_DB"] = DB
+        os.environ["KECHO_DB"] = DB
     assert not os.path.exists(missing)
 
 

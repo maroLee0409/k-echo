@@ -25,10 +25,10 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 
-from kedt import bvar, events as ev, lp
-from kedt.model import baseline, dummies, fit
-from kedt.panel import assemble, load as load_panel
-from kedt.validate import EXCLUDE, FIRST, KS, bench, scores
+from kecho import bvar, events as ev, lp
+from kecho.model import baseline, dummies, fit
+from kecho.panel import assemble, load as load_panel
+from kecho.validate import EXCLUDE, FIRST, KS, bench, scores
 
 NB = " "   # 줄바꿈 금지 공백
 cm = LinearSegmentedColormap.from_list("div", [BLUE, "#9dc8f7", MID, "#f7a6a6", RED])
@@ -332,7 +332,7 @@ def main():
     HZ = E["horizons"]
     assert Vd["horizons"] == list(KS) and HZ == ev.HORIZONS and len(V) == 8
     kb = spec["bvar"]
-    SRC_A = f"자료: K-EDT 모형 산출물 {mid}. 유형별 원자료 출처는 산출물에 있다"
+    SRC_A = f"자료: K-Echo 모형 산출물 {mid}. 유형별 원자료 출처는 산출물에 있다"
     NUM = {"artifact": mid, "data_asof": when, "generated_by": "analysis/04_validation/charts.py"}
 
     # ---- 확장 창 전망 다시 만들고 산출물과 대조 ----

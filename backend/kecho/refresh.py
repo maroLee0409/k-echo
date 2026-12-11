@@ -1,6 +1,6 @@
-"""API 프로세스 안의 자동 수집: 데몬 스레드가 KEDT_REFRESH_MIN분(기본 10, 0이면 끔)마다 공식 출처를 1번씩
-수집하고(kedt.issues.collect_once, 출처별 결과·오류는 event_run에), KEDT_MARKET_REFRESH_MIN분(기본 60, 0이면 끔)마다
-kedt.ingest.refresh(일별 시리즈, 없으면 건너뜀)를 부른다. 시작은 API의 lifespan(start)이 한다. 시험은 환경변수로 끈다.
+"""API 프로세스 안의 자동 수집: 데몬 스레드가 KECHO_REFRESH_MIN분(기본 10, 0이면 끔)마다 공식 출처를 1번씩
+수집하고(kecho.issues.collect_once, 출처별 결과·오류는 event_run에), KECHO_MARKET_REFRESH_MIN분(기본 60, 0이면 끔)마다
+kecho.ingest.refresh(일별 시리즈, 없으면 건너뜀)를 부른다. 시작은 API의 lifespan(start)이 한다. 시험은 환경변수로 끈다.
 
 POST /api/events/collect와 같은 잠금을 쓴다: 수집 중이면 이번 차례는 건너뛴다(그 반대는 409). DB 연결은 실행마다 따로
 열고(busy timeout 30초) 없는 파일은 만들지 않는다. 어떤 예외도 스레드를 멈추지 않는다(stderr에 남긴다).
@@ -14,7 +14,7 @@ import threading
 import traceback
 from contextlib import closing
 
-from kedt import issues
+from kecho import issues
 
 STATE = {"enabled": False, "interval_min": 0, "last": None, "next": None, "market_last": None}
 
@@ -34,13 +34,13 @@ def now():
 
 
 def connect():
-    path = os.environ.get("KEDT_DB") or os.path.join(issues.ROOT, "data", "kedt.sqlite")
+    path = os.environ.get("KECHO_DB") or os.path.join(issues.ROOT, "data", "kecho.sqlite")
     return sqlite3.connect("file:%s?mode=rw" % path, uri=True, timeout=30)
 
 
 def market(con):
-    """kedt.ingest.refresh(con)의 결과, 그 함수가 없으면 None. 순환 import를 피해 늦게 찾는다."""
-    from kedt import ingest
+    """kecho.ingest.refresh(con)의 결과, 그 함수가 없으면 None. 순환 import를 피해 늦게 찾는다."""
+    from kecho import ingest
     f = getattr(ingest, "refresh", None)
     return None if f is None else f(con)
 
@@ -86,14 +86,14 @@ def loop(stop, lock, every, market_every):
 
 def start(lock):
     """환경변수를 읽어 loop를 데몬 스레드로 시작. → 멈출 때 set할 Event, 꺼져 있으면 None."""
-    every, market_every = minutes("KEDT_REFRESH_MIN", 10), minutes("KEDT_MARKET_REFRESH_MIN", 60)
+    every, market_every = minutes("KECHO_REFRESH_MIN", 10), minutes("KECHO_MARKET_REFRESH_MIN", 60)
     STATE.update(enabled=every > 0, interval_min=every, last=None, market_last=None,
                  next=iso(now()) if every else None)
     if not every:
         return None
     stop = threading.Event()
     threading.Thread(target=loop, args=(stop, lock, every * 60, market_every * 60), daemon=True,
-                     name="kedt-refresh").start()
+                     name="kecho-refresh").start()
     return stop
 
 

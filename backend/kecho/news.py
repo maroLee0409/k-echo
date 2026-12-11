@@ -10,7 +10,7 @@ analyze(title, desc, prior, kind) → {categories, countries, direction, directi
   tone:       중앙은행 category에서 제목의 매파·비둘기파 낱말 수가 많은 쪽, 같으면 None.
   korea:      KOREA_DIRECT가 제목에 있으면 2, 설명에만 있거나 KOREA_SECTOR가 어디든 있으면 1, 아니면 0. kr_mp는 2.
   importance: 0~100 = category 점수(최대 40) + 15 × korea + 방향·어조 10 + 출처(결정 20, 기타 10).
-기사 본문은 받지 않는다. RSS 설명은 분석에만 쓰고 저장하지 않는다(kedt.issues).
+기사 본문은 받지 않는다. RSS 설명은 분석에만 쓰고 저장하지 않는다(kecho.issues).
 """
 import re
 

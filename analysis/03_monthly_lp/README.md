@@ -1,6 +1,6 @@
 # 분석 03 — 월간 지표에서도 충격의 영향이 보이나: 유형별 국지투영 시범
 
-K-EDT 3단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `d022de814023`
+K-Echo 3단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `d022de814023`
 
 ## 요약
 
@@ -29,7 +29,7 @@ K-EDT 3단계 분석 기록 · 자료 기준일 2026-12-04 · 모형 산출물 `
 
 ## 1. 질문과 범위
 
-K-EDT는 세계에서 일이 생겼을 때 한국의 가계·기업·정부·국가 간 거래에 어떤 영향이 올지를 과거 자료로 추정하려는 프로젝트다. 1 ~ 2단계는 일별 사건 연구였다. 발표 뒤 하루에서 20영업일 사이에 시장 가격이 움직인 폭을 쟀다. 그 방법으로는 한 달에 한 번 나오는 지표를 볼 수 없다. 2단계 문서가 "가계에 미치는 영향"을 "가계 대출의 기준이 되는 시장 금리가 움직인 폭"이라고 좁혀 쓴 이유다.
+K-Echo는 세계에서 일이 생겼을 때 한국의 가계·기업·정부·국가 간 거래에 어떤 영향이 올지를 과거 자료로 추정하려는 프로젝트다. 1 ~ 2단계는 일별 사건 연구였다. 발표 뒤 하루에서 20영업일 사이에 시장 가격이 움직인 폭을 쟀다. 그 방법으로는 한 달에 한 번 나오는 지표를 볼 수 없다. 2단계 문서가 "가계에 미치는 영향"을 "가계 대출의 기준이 되는 시장 금리가 움직인 폭"이라고 좁혀 쓴 이유다.
 
 3단계는 월간 지표로 넘어갈 수 있는지를 시험한다. 범위는 일부러 좁게 잡았다.
 
@@ -269,11 +269,11 @@ y[t+h] − y[t−1] = a + b_h · s[t] + Σ_{j=1..12} ( g_j · Δy[t−j] + d_j �
 ```bash
 # 1) 자료 수집 (저장소 루트에서. ECOS 키는 환경변수로 준다)
 cd backend
-.venv/bin/python -B -m kedt.ingest
-.venv/bin/python -B -m kedt.eventdata
+.venv/bin/python -B -m kecho.ingest
+.venv/bin/python -B -m kecho.eventdata
 
 # 2) 모형 산출물 만들기
-.venv/bin/python -B -m kedt.model
+.venv/bin/python -B -m kecho.model
 
 # 3) 이 문서의 그림과 numbers.json 다시 만들기 (순열 위약 때문에 1 ~ 2분 걸린다)
 cd ..
@@ -286,10 +286,10 @@ uv run --no-project --with matplotlib --with pandas --with statsmodels python -B
 
 이 분석과 한 커밋에 들어간 것:
 
-- `backend/kedt/lp.py`(새 파일): 월간 국지투영. 사건 계열의 달별 합, 추정식, 탐지 한계, 사건 달 하나씩 빼기, 사전 추세, 칸 수 기준. 산출물의 `monthly_lp` 블록을 만든다.
-- `backend/kedt/series.py`: ECOS 월간 계열 5개 추가(수입물가, 원유 수입물가, 순상품교역조건, 가계·기업 대출 금리).
-- `backend/kedt/model.py`: 산출물에 `monthly_lp` 블록을 싣고 스키마를 4 → 5로 올렸다. 기존 블록의 숫자는 그대로다.
-- `backend/kedt/api.py`: `GET /api/monthly-lp`.
+- `backend/kecho/lp.py`(새 파일): 월간 국지투영. 사건 계열의 달별 합, 추정식, 탐지 한계, 사건 달 하나씩 빼기, 사전 추세, 칸 수 기준. 산출물의 `monthly_lp` 블록을 만든다.
+- `backend/kecho/series.py`: ECOS 월간 계열 5개 추가(수입물가, 원유 수입물가, 순상품교역조건, 가계·기업 대출 금리).
+- `backend/kecho/model.py`: 산출물에 `monthly_lp` 블록을 싣고 스키마를 4 → 5로 올렸다. 기존 블록의 숫자는 그대로다.
+- `backend/kecho/api.py`: `GET /api/monthly-lp`.
 - `frontend/src/MonthlyLp.tsx`(새 파일), `TypeStudies.tsx`, `IssuesTab.tsx`, `lib.ts`, `api.ts`: 이슈 탭의 유형별 과거 반응 맨 아래에 "월간 반응 (시범)" 표를 붙였다. 칸마다 점추정, 표준오차, 탐지 한계를 보이고 사전 추세에 걸린 변수에 표시를 단다.
 - `backend/tests/test_lp.py`(새 파일)와 기존 테스트 수정.
 

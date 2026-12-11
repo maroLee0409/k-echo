@@ -1,8 +1,8 @@
 """FRED·ECOS·SF 연준 로컬 파일 수집 → SQLite observation (추가 전용).
 
-실행: cd backend && python3 -m kedt.ingest   (us_mps*는 pandas·openpyxl 필요, 없으면 그 줄만 실패)
+실행: cd backend && python3 -m kecho.ingest   (us_mps*는 pandas·openpyxl 필요, 없으면 그 줄만 실패)
 백그라운드 작업: refresh(con, ids) (출력·예외 없이 시리즈별 결과 dict)
-DB: 환경변수 KEDT_DB, 없으면 <저장소>/data/kedt.sqlite
+DB: 환경변수 KECHO_DB, 없으면 <저장소>/data/kecho.sqlite
 """
 import csv
 import datetime
@@ -15,7 +15,7 @@ import sqlite3
 import sys
 import urllib.request
 
-from kedt.series import SERIES
+from kecho.series import SERIES
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MPS_FILE = os.path.join(ROOT, "data", "external", "frbsf_mps", "monetary-policy-surprises-data.xlsx")
@@ -227,7 +227,7 @@ def refresh(con, ids=None, log=None):
 
 
 def main():
-    path = os.environ.get("KEDT_DB") or os.path.join(ROOT, "data", "kedt.sqlite")
+    path = os.environ.get("KECHO_DB") or os.path.join(ROOT, "data", "kecho.sqlite")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     con = sqlite3.connect(path)
     ok = True

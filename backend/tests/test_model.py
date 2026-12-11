@@ -14,11 +14,11 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import bvar, events, lp, model  # noqa: E402
-from kedt.ingest import SCHEMA, store  # noqa: E402
-from kedt.model import (SPEC, bands, baseline, bootstrap, build, dummies, dumps, first_stage, fit,  # noqa: E402
+from kecho import bvar, events, lp, model  # noqa: E402
+from kecho.ingest import SCHEMA, store  # noqa: E402
+from kecho.model import (SPEC, bands, baseline, bootstrap, build, dummies, dumps, first_stage, fit,  # noqa: E402
                         irf, rebuild, resample, response, simulate)
-from kedt.panel import panel  # noqa: E402
+from kecho.panel import panel  # noqa: E402
 from test_events import ANN, synth_daily  # noqa: E402
 
 # 마일스톤 6(사건 연구) 이전 코드가 synth_db()로 만든 아티팩트의 월간 부분(version·schema 밖 전부) sha256.

@@ -5,7 +5,7 @@
       [--jk-dir JK_CSV가_있는_폴더] [--artifact 15ff046743c4]
 --jk-dir이 없으면 eventdata.JKFED_URL·JKFED_SRC_URL에서 두 CSV를 내려받는다.
 
-숫자는 kedt.events의 함수(load·review·apply·select·changes·regress·study)로 계산해 모형 산출물(기본 data/models/current, 1단계는 --artifact 15ff046743c4)와 같다.
+숫자는 kecho.events의 함수(load·review·apply·select·changes·regress·study)로 계산해 모형 산출물(기본 data/models/current, 1단계는 --artifact 15ff046743c4)와 같다.
 DB와 산출물은 읽기만 한다. 주 표본 재계산이 산출물과 1e-6 안에서 같지 않거나 κ가 DB와 다르면 비정상 종료한다.
 """
 import argparse
@@ -28,10 +28,10 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from kedt import events as ev
-from kedt.eventdata import FROM, JKFED_SRC_URL, JKFED_URL, fetch, jk_fed_rows, parse_jk_kappa
-from kedt.ingest import asof
-from kedt.series import SERIES
+from kecho import events as ev
+from kecho.eventdata import FROM, JKFED_SRC_URL, JKFED_URL, fetch, jk_fed_rows, parse_jk_kappa
+from kecho.ingest import asof
+from kecho.series import SERIES
 
 OLD_END = "2023-12-13"
 SRC_OLD = JK + ", Bauer–Swanson (2023), 한국은행 ECOS"  # 이전 계열도 쓰는 그림
@@ -320,7 +320,7 @@ def main():
     lim = 6.0
     fig = frame(8, 4.8, "네 변수 모두에서 0과 구별되는 사건 유형은 미국 통화정책뿐이다",
                 "첫 영업일 창(k = 1) 반응의 t통계량(추정치 ÷ 표준오차). 굵은 글씨와 *는 |t| ≥ 1.645(90% 수준). 주 표본.",
-                "자료: K-EDT 모형 산출물 %s. 유형별 원자료 출처는 산출물에 있다" % mid, left=2.55, right=0.3, bottom=1.0)
+                "자료: K-Echo 모형 산출물 %s. 유형별 원자료 출처는 산출물에 있다" % mid, left=2.55, right=0.3, bottom=1.0)
     ax = fig.add_subplot(111)
     im = ax.imshow(np.clip(T, -lim, lim), cmap=cm, vmin=-lim, vmax=lim, aspect="auto")
     for sp in ax.spines.values():

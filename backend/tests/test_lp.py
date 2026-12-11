@@ -11,9 +11,9 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import lp  # noqa: E402
-from kedt.lp import PRE, TABLE, band, block, estimate, monthly_mean, monthly_sum, pretrend  # noqa: E402
-from kedt.model import SPEC  # noqa: E402
+from kecho import lp  # noqa: E402
+from kecho.lp import PRE, TABLE, band, block, estimate, monthly_mean, monthly_sum, pretrend  # noqa: E402
+from kecho.model import SPEC  # noqa: E402
 
 EX = SPEC["instrument_exclude"]
 KAPPA_D = 0.1

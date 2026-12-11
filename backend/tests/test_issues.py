@@ -14,8 +14,8 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import issues, news  # noqa: E402
-from kedt.issues import (MAX_BYTES, SCHEMA, classify, collect, collect_once, collected, event_id, events,  # noqa: E402
+from kecho import issues, news  # noqa: E402
+from kecho.issues import (MAX_BYTES, SCHEMA, classify, collect, collect_once, collected, event_id, events,  # noqa: E402
                          item, parse_feed, parse_fedreg, run, set_status, store, utc)
 
 FED_URL = "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm"
@@ -228,7 +228,7 @@ def test_classify():
 
 def test_labels():
     """eia는 출처에서 빠졌다(설명 기사뿐). energy는 출처 없이도 유효한 category(시장 기반 유가 사건이 나중에 쓴다).
-    LABELS의 category = kedt.news.CATEGORIES. 연합뉴스(yna)와 GDELT는 받지 않는다: 출처·이름표에 없고 RETIRED에만 남는다.
+    LABELS의 category = kecho.news.CATEGORIES. 연합뉴스(yna)와 GDELT는 받지 않는다: 출처·이름표에 없고 RETIRED에만 남는다.
     출처마다 이용 조건 한 문장."""
     assert OFFICIAL == list(issues.DECISION) == ["fed", "ecb", "boj", "bok", "fedreg"]
     assert list(issues.SOURCES) == OFFICIAL
@@ -320,7 +320,7 @@ def test_fetch_byte_cap():
         issues.urllib.request.urlopen, issues.PAUSE = real, pause
     req, timeout, _ = seen[0]
     ua = req.get_header("User-agent")
-    assert ua and "kedt" not in ua.lower() and "python" not in ua.lower(), ua
+    assert ua and "kecho" not in ua.lower() and "python" not in ua.lower(), ua
     assert 0 < timeout <= 60
     assert MAX_BYTES <= 8 * 1024 * 1024
     t = [x[2] for x in seen]

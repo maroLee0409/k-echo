@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kedt import bvar  # noqa: E402
-from kedt.model import SPEC, dummies  # noqa: E402
+from kecho import bvar  # noqa: E402
+from kecho.model import SPEC, dummies  # noqa: E402
 
 K = 3
 
