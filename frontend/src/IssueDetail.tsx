@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ApiError, EventStudies, Events, IssueEvent } from './api'
 import type { Review } from './IssuesTab'
-import { TONE, apiLine, kst, relatedCountries, reaction, safeUrl, sampleText, shapeOf, since, sourceName, statusActions, statusName, windowText } from './lib'
+import { ECHO_TYPES, TONE, apiLine, kst, relatedCountries, reaction, safeUrl, sampleText, shapeOf, since, sourceName, statusActions, statusName, windowText } from './lib'
 
 /** 범주 표식 견본(목록 카드·상세). 모양과 색은 범주마다 정해져 있다 */
 export function Glyph({ cat, size = 12 }: { cat: string; size?: number }) {
@@ -92,11 +92,12 @@ interface Props {
   onAll: (type: string) => void
   onRetry: () => void
   toScenario: () => void
+  toEcho: (type: string) => void
   autoFocus: boolean // 사용자가 연 경우만 제목으로 초점(탭을 옮겨 오며 처음 그려질 때는 아니다)
 }
 
 /** 이슈 상세: 읽는 순서대로(메타 → 과거 반응 → 분석 보기 → 분류 근거 → 검토) */
-export function IssueDetail({ id, e, miss, L, now, nav, type, studies, studiesErr, review, onBack, onOpen, onAll, onRetry, toScenario, autoFocus }: Props) {
+export function IssueDetail({ id, e, miss, L, now, nav, type, studies, studiesErr, review, onBack, onOpen, onAll, onRetry, toScenario, toEcho, autoFocus }: Props) {
   const head = useRef<HTMLHeadingElement>(null)
   const rv = useRef<HTMLHeadingElement>(null)
   useEffect(() => { if (autoFocus) head.current?.focus() }, [id]) // 열릴 때, 다른 이슈로 바뀔 때
@@ -145,6 +146,7 @@ export function IssueDetail({ id, e, miss, L, now, nav, type, studies, studiesEr
           <ReactionSummary type={type} data={studies} error={studiesErr} onRetry={onRetry} />
           <div className="ev-actions">
             {type && <button type="button" className="btn" onClick={() => onAll(type)}>전체 분석 보기</button>}
+            {type && ECHO_TYPES.includes(type) && <button type="button" className="btn" onClick={() => toEcho(type)}>비슷한 과거 사건 보기</button>}
             {e.category === 'us_mp' && e.kind === 'decision' && <button type="button" className="btn" onClick={toScenario}>시나리오에서 보기</button>}
           </div>
 

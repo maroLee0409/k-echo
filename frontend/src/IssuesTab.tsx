@@ -314,6 +314,7 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
           id={s.issue} e={cur} miss={got?.err ?? null} L={cur && !evs.includes(cur) && got?.labels ? got.labels : L} now={now}
           nav={cur ? neighbors(order, cur.id) : null} type={cur ? typeOfIssue(cur, studies?.types) : null} studies={studies} studiesErr={studiesErr}
           review={review} autoFocus={moved.current} onBack={closeIssue} onOpen={(id) => update({ issue: id })} onAll={toTypes} onRetry={onRetry} toScenario={toScenario}
+          toEcho={(t) => update({ tab: 'echo', issue: null, echoType: t === 'us_mp' ? null : t, echoDate: 'now', echoSize: null })}
         />
       )}
       {/* 상세가 열린 동안은 숨기기만 한다(목록 DOM이 남아 있어 초점·스크롤을 돌려줄 수 있다) */}

@@ -8,10 +8,11 @@ import {
   sourceName, lpMark, preTMax, lpCounts,
   benchCells, benchCounts, cwSig, oosCounts, oosStar, oosSummary, span, stabCounts, stabSig, tSig,
   snapShock, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
+  echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, parseSize,
 } from './lib'
 
 const ISSUE_DEFAULTS = {
-  type: null, issue: null, cal: null, esCrisis: false,
+  type: null, issue: null, cal: null, esCrisis: false, echoType: null, echoDate: null, echoSize: null, echoK: 10,
 }
 
 describe('단위 변환', () => {
@@ -615,5 +616,77 @@ describe('지표 탭 표 도우미', () => {
     expect(sparkPoints([5], 100, 20)).toBe('')
     expect(sparkPoints([], 100, 20)).toBe('')
     expect(sparkPoints([4, 4, 4], 100, 20)).toBe('0.0,10.0 50.0,10.0 100.0,10.0')
+  })
+})
+
+describe('유사 사건 탭 URL 상태', () => {
+  it('et·ed·es·ek 왕복, 기본값은 주소에서 뺀다', () => {
+    const s = { ...parseState(''), tab: 'echo' as const, echoType: 'energy', echoDate: 'now', echoSize: -2.5, echoK: 20 }
+    const q = serializeState(s)
+    expect(q).toBe('?shock_bp=25&view=change&tab=echo&et=energy&ed=now&es=-2.5&ek=20')
+    expect(parseState(q)).toEqual(s)
+    expect(serializeState(parseState('?tab=echo&et=us_mp&ek=10'))).toBe('?shock_bp=25&view=change&tab=echo')
+  })
+  it('잘못된 값은 기본값으로, 크기는 ±1000으로 맞춘다', () => {
+    const s = parseState('?tab=echo&et=<b>&ed=어제&es=abc&ek=7')
+    expect([s.echoType, s.echoDate, s.echoSize, s.echoK]).toEqual([null, null, null, 10])
+    expect(parseState('?es=5000').echoSize).toBe(1000)
+    expect(parseState('?es=').echoSize).toBe(null)
+    expect(parseState('?ed=2026-09-16').echoDate).toBe('2026-09-16')
+  })
+  it('다른 탭 주소에는 유사 사건 값을 쓰지 않는다', () => {
+    expect(serializeState({ ...parseState(''), tab: 'issues', echoType: 'energy' })).toBe('?shock_bp=25&view=change&tab=issues')
+  })
+  it('크기는 날짜가 now일 때만 주소에 쓴다', () => {
+    const s = { ...parseState(''), tab: 'echo' as const, echoSize: 2, echoDate: '2020-03-03' }
+    expect(serializeState(s)).toBe('?shock_bp=25&view=change&tab=echo&ed=2020-03-03')
+  })
+  it('크기 입력: 비면 null, 범위 밖은 끝값, -0은 0', () => {
+    expect([parseSize(''), parseSize(' '), parseSize('x'), parseSize('0.05'), parseSize('-9999')]).toEqual([null, null, null, 0.05, -1000])
+    expect(Object.is(parseSize('-0'), -0)).toBe(false)
+  })
+})
+
+describe('유사 사건 화면 값', () => {
+  const types = { us_mp: { events: [{ date: '2019-07-31' }, { date: '2020-03-03' }] }, trade: { events: [] as { date: string }[] } }
+  it('유형·날짜가 없거나 meta에 없으면 기본값(us_mp, 그 유형의 가장 최근 사건)', () => {
+    expect(echoPick(types, null, null)).toEqual({ type: 'us_mp', date: '2020-03-03' })
+    expect(echoPick(types, 'zzz', '2019-07-31')).toEqual({ type: 'us_mp', date: '2019-07-31' })
+    expect(echoPick(types, 'us_mp', '1999-01-01').date).toBe('2020-03-03')
+    expect(echoPick(types, 'us_mp', 'now').date).toBe('now')
+    expect(echoPick(types, 'trade', null)).toEqual({ type: 'trade', date: 'now' }) // 사건이 없으면 지금 기준
+  })
+  it('x축: 시작점을 앞에 붙이고 음수는 진짜 빼기 기호', () => {
+    expect(echoX([1, 2, 5], 0)).toEqual(['0', '1', '2', '5'])
+    expect(echoX([0, 1, 3], -1)).toEqual([MINUS + '1', '0', '1', '3'])
+  })
+  it('지평 이름', () => {
+    expect([echoH('daily', 5), echoH('monthly', 0), echoH('monthly', 6), echoH('quarterly', 0), echoH('quarterly', 4)]).toEqual(['5영업일', '당월', '6개월', '당분기', '4분기'])
+  })
+  it('크기·국면 값 서식', () => {
+    expect(echoSize(0.03, '%p')).toBe('+0.0300%p')
+    expect(echoSize(-1.5, '%')).toBe(MINUS + '1.50%')
+    expect(echoSize(null, '%p')).toBe('—')
+    expect(echoSize(0.5, null)).toBe('—')
+    expect(echoFeat(-1.234, '%')).toBe(MINUS + '1.23%')
+    expect(echoFeat(3.5, '%')).toBe('3.50%')
+    expect(echoFeat(null, '%')).toBe('—')
+    expect(echoFeat(-0.001, '%')).toBe('0.00%') // −0.00 금지
+    expect(echoSize(0.5, '%p', 4)).toBe('+0.5000%p')
+    expect([echoWhen('monthly', 0), echoWhen('monthly', 3), echoWhen('quarterly', 0), echoWhen('daily', 1)]).toEqual(['당월', '3개월 뒤', '당분기', '1영업일 뒤'])
+  })
+  const sum = { n: [10, 0], median: [0.1234, null], min: [-0.5, null], max: [0.9, null], up: [6, 0] }
+  it('요약 표 칸과 차트 낭독 문장', () => {
+    expect(echoCell(sum, 0, '%')).toEqual({ est: '+0.12%', band: `[${MINUS}0.50, +0.90]`, up: '오른 사건 6/10' })
+    expect(echoCell(sum, 1, '%')).toBe(null)
+    expect(echoSummary('원/달러 환율', '%', '1영업일 뒤', sum, 0)).toBe('원/달러 환율: 값이 있는 이웃 10개 가운데 1영업일 뒤까지 오른 사건 6개, 중앙값 +0.12%.')
+    expect(echoSummary('원/달러 환율', '%', '20영업일 뒤', sum, 1)).toBe('원/달러 환율: 20영업일 뒤에 값이 있는 이웃이 없다.')
+  })
+  it('믿을 만한가 문장: 칸이 없으면 null, 값이 없으면 —', () => {
+    expect(echoCheckLine('KOSPI', 1, undefined)).toBe(null)
+    expect(echoCheckLine('KOSPI', 1, { n: 190, ratio_zero: 1.024, ratio_all: 0.99, cover: 0.8, rank: 0.2 }))
+      .toBe("KOSPI 1영업일: 이웃의 최소~최대 범위 안에 실제 값이 든 비율 80%, 이웃 평균의 제곱오차는 '변화 없음'으로 본 것의 1.02배(과거 사건 190건).")
+    expect(echoCheckLine('KOSPI', 1, { n: 190, ratio_zero: 1, ratio_all: 1, cover: 0.8, cover_exp: 0.82, rank: null })).toContain('비율 80%(이웃과 같은 분포라면 약 82%), ')
+    expect(echoCheckLine('KOSPI', 1, { n: 5, ratio_zero: null, ratio_all: null, cover: null, rank: null })).toContain('비율 —, 이웃 평균의 제곱오차는 \'변화 없음\'으로 본 것의 —(')
   })
 })

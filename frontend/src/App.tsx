@@ -6,13 +6,14 @@ import {
 } from './lib'
 import { IssuesTab, usePoll } from './IssuesTab'
 import { CalendarTab } from './CalendarTab'
+import { EchoTab } from './EchoTab'
 import { IndicatorsTab } from './IndicatorsTab'
 import { TileDetail } from './TileDetail'
 import { ScenarioTab } from './ScenarioTab'
 import { ValidationTab } from './ValidationTab'
 
 const PRESETS = [-50, -25, 25, 50]
-const TABS: [Tab, string][] = [['scenario', '시나리오'], ['indicators', '지표'], ['validation', '검증·한계'], ['issues', '이슈'], ['calendar', '일정']]
+const TABS: [Tab, string][] = [['scenario', '시나리오'], ['indicators', '지표'], ['validation', '검증·한계'], ['issues', '이슈'], ['echo', '유사 사건'], ['calendar', '일정']]
 const DEBOUNCE_MS = 200
 const META_POLL_MS = 10 * 60e3
 
@@ -178,7 +179,7 @@ export function App() {
   const versionGone = s.v !== null && (error?.status === 404 || error?.status === 422) // shock은 늘 유효값이라 422는 version 탓
   const down = error && !versionGone && (error.status === 0 || error.status >= 500)
   const issues = s.tab === 'issues'
-  const wide = issues || s.tab === 'calendar' || s.tab === 'indicators' // 이슈·일정·지표 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
+  const wide = issues || s.tab === 'calendar' || s.tab === 'indicators' || s.tab === 'echo' // 이슈·일정·지표·유사 사건 탭은 충격과 상관없어 충격 입력 패널을 숨긴다
 
   return (
     <div className="app">
@@ -291,6 +292,8 @@ export function App() {
               <IssuesTab s={s} update={update} toScenario={toScenario} closeIssue={closeIssue} jump={typesJump} onJumped={() => setTypesJump(false)} />
             ) : s.tab === 'calendar' ? (
               <CalendarTab s={s} update={update} toTypes={toTypes} />
+            ) : s.tab === 'echo' ? (
+              <EchoTab version={s.v} s={s} update={update} />
             ) : s.tab === 'indicators' ? (
               <IndicatorsTab version={s.v} />
             ) : !meta ? (

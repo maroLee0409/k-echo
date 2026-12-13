@@ -1,12 +1,12 @@
 // 순수 함수: 단위 변환, 숫자 형식, URL 상태, 구간 판정, 기준모형 비율, 이슈 묶기
-import type { Auto, Bench, CollectResult, Groups, Indicator, IssueEvent, OosCell, Outcome, StabCell, Status, TargetScore, TypeBand, TypeStudy } from './api'
+import type { Auto, Bench, CollectResult, EchoCell, EchoSummary, Freq, Groups, Indicator, IssueEvent, OosCell, Outcome, StabCell, Status, TargetScore, TypeBand, TypeStudy } from './api'
 
 export const MINUS = '−'
 export const UVICORN = 'cd backend && .venv/bin/uvicorn kecho.api:app --port 8000'
 
 // 화면 상태 중 URL에 담는 것
 export type View = 'change' | 'level'
-export type Tab = 'scenario' | 'validation' | 'issues' | 'calendar' | 'indicators'
+export type Tab = 'scenario' | 'validation' | 'issues' | 'calendar' | 'indicators' | 'echo'
 export const COMPARISONS = ['recursive', 'with_crisis', 'pre2020'] as const
 export type Cmp = (typeof COMPARISONS)[number]
 export const CMP_LABEL: Record<Cmp, string> = { recursive: '재귀 식별', with_crisis: '위기 구간 포함', pre2020: '2019년까지 표본' }
@@ -32,6 +32,22 @@ export interface UrlState {
   cal: string | null // 일정 탭에서 고른 일정 id
   issue: string | null // 이슈 탭 상세로 연 이슈 id(유형과 별개)
   esCrisis: boolean // 시나리오 탭 일별 사건 연구에 위기 구간 포함 추정 겹치기
+  // 유사 사건 탭(et·ed·es·ek). null = 기본값(유형 us_mp, 그 유형의 가장 최근 사건, 크기 없음), 주소에서 뺀다
+  echoType: string | null
+  echoDate: string | null // 'now' 또는 'YYYY-MM-DD'
+  echoSize: number | null // 날짜가 now일 때만 쓴다
+  echoK: number // 5·10·20
+}
+
+export const ECHO_TYPES = ['us_mp', 'eu_mp', 'jp_mp', 'kr_mp', 'energy', 'trade']
+export const ECHO_K = 10
+const ECHO_DATE = /^(now|\d{4}-\d{2}-\d{2})$/
+const SIZE_MAX = 1000 // API가 받는 크기 범위
+
+/** 크기 입력 글자 → 수. 비었거나 숫자가 아니면 null(국면만으로 찾는다), 범위 밖은 끝값으로 */
+export function parseSize(text: string): number | null {
+  const x = text.trim() === '' ? NaN : Number(text)
+  return Number.isFinite(x) ? Math.min(SIZE_MAX, Math.max(-SIZE_MAX, x)) || 0 : null // || 0: -0 제거
 }
 
 export const SHOCK_MIN = -100
@@ -56,12 +72,16 @@ export function parseState(search: string): UrlState {
     shock: raw === null || raw.trim() === '' ? DEFAULT_SHOCK : snapShock(Number(raw)),
     v: v?.trim() || null, // 형식 검사는 API가 한다(틀리면 422를 화면에 보여 준다)
     view: q.get('view') === 'level' ? 'level' : 'change',
-    tab: tab === 'validation' || tab === 'issues' || tab === 'calendar' || tab === 'indicators' ? tab : 'scenario',
+    tab: tab === 'validation' || tab === 'issues' || tab === 'calendar' || tab === 'indicators' || tab === 'echo' ? tab : 'scenario',
     cmp: COMPARISONS.filter((c) => cmp.includes(c)),
     type: ID.test(q.get('type') ?? '') ? q.get('type') : null,
     issue: ID.test(q.get('issue') ?? '') ? q.get('issue') : null,
     cal: ID.test(q.get('cal') ?? '') ? q.get('cal') : null,
     esCrisis: q.get('es_cmp') === 'with_crisis',
+    echoType: ID.test(q.get('et') ?? '') && q.get('et') !== 'us_mp' ? q.get('et') : null,
+    echoDate: ECHO_DATE.test(q.get('ed') ?? '') ? q.get('ed') : null,
+    echoSize: parseSize(q.get('es') ?? ''),
+    echoK: [5, 20].includes(Number(q.get('ek'))) ? Number(q.get('ek')) : ECHO_K,
   }
 }
 
@@ -78,6 +98,12 @@ export function serializeState(s: UrlState): string {
   if (s.issue) parts.push(`issue=${s.issue}`)
   if (s.cal && s.tab === 'calendar') parts.push(`cal=${s.cal}`)
   if (s.esCrisis) parts.push('es_cmp=with_crisis')
+  if (s.tab === 'echo') {
+    if (s.echoType) parts.push(`et=${s.echoType}`)
+    if (s.echoDate) parts.push(`ed=${s.echoDate}`)
+    if (s.echoSize !== null && s.echoDate === 'now') parts.push(`es=${s.echoSize}`)
+    if (s.echoK !== ECHO_K) parts.push(`ek=${s.echoK}`)
+  }
   return '?' + parts.join('&')
 }
 
@@ -507,4 +533,56 @@ export function lpCounts(bands: Record<string, { mean: number[]; se: number[] }>
     }
   }
   return { two, one }
+}
+
+// ── 유사 사건 탭 ──
+
+/** URL의 유형·날짜를 meta에 맞춘다: 없거나 모르는 유형은 us_mp(없으면 첫 유형), 날짜는 now이거나 그 유형의 사건이어야 하고 아니면 가장 최근 사건(사건이 없으면 now) */
+export function echoPick(types: Record<string, { events: { date: string }[] }>, et: string | null, ed: string | null) {
+  const type = et && types[et] ? et : types.us_mp ? 'us_mp' : Object.keys(types)[0]
+  const ev = types[type]?.events ?? []
+  const ok = ed === 'now' || ev.some((e) => e.date === ed)
+  return { type, date: ok && ed ? ed : ev.length ? ev[ev.length - 1].date : 'now' }
+}
+
+/** 경로 차트의 x축 글자: 시작점(값 0)을 앞에 붙인다. 음수는 진짜 빼기 기호 */
+export const echoX = (hs: number[], start: number) => [start, ...hs].map((x) => (x < 0 ? MINUS + -x : String(x)))
+
+/** 지평 이름: 일별은 n영업일, 월간은 당월·n개월, 분기는 당분기·n분기 */
+export const echoH = (f: Freq, h: number) => (f === 'daily' ? `${h}영업일` : f === 'monthly' ? horizonLabel(h) : h === 0 ? '당분기' : `${h}분기`)
+
+/** 말풍선·낭독의 때: 0(당월·당분기)은 그대로, 나머지는 '뒤' */
+export const echoWhen = (f: Freq, h: number) => echoH(f, h) + (h === 0 ? '' : ' 뒤')
+
+/** 크기: 단위가 없거나 값이 없으면 '—'. d = 소수 자릿수(한 열 안에서 맞출 때), 없으면 값에 맞춘다 */
+export const echoSize = (x: number | null | undefined, unit: string | null | undefined, d?: number) =>
+  x == null || !unit ? '—' : fmtSigned(x, d ?? fmtDigits(x)) + unit
+
+/** 국면 특징 한 값: 부호 없는 수준 값도 있어 + 기호는 붙이지 않는다. 반올림해서 0이면 부호 없이 */
+export function echoFeat(x: number | null | undefined, unit: string): string {
+  if (x == null) return '—'
+  const r = Number(x.toFixed(2))
+  return (r === 0 ? fmtNum(0, 2) : fmtNum(r, 2).replace('-', MINUS)) + unit
+}
+
+/** 요약 표의 한 칸(지평 i): 이웃 중앙값, [최소, 최대], 오른 사건 수/값이 있는 이웃 수. 값이 있는 이웃이 없으면 null */
+export function echoCell(s: EchoSummary, i: number, u: string) {
+  const [n, med, lo, hi] = [s.n[i], s.median[i], s.min[i], s.max[i]]
+  if (!n || med == null || lo == null || hi == null) return null
+  const d = fmtDigits(med, lo, hi)
+  return { est: fmtSigned(med, d) + u, band: fmtBand(lo, hi, d), up: `오른 사건 ${s.up[i]}/${n}` }
+}
+
+/** 차트 낭독용 한 문장(지평 i) */
+export function echoSummary(label: string, u: string, when: string, s: EchoSummary, i: number): string {
+  const c = echoCell(s, i, u)
+  return c ? `${label}: 값이 있는 이웃 ${s.n[i]}개 가운데 ${when}까지 오른 사건 ${s.up[i]}개, 중앙값 ${c.est}.` : `${label}: ${when}에 값이 있는 이웃이 없다.`
+}
+
+/** 믿을 만한가 한 줄(과거 같은 방법의 백테스트 칸). 칸이 없으면 null */
+export function echoCheckLine(label: string, h: number, c: EchoCell | undefined): string | null {
+  if (!c) return null
+  const pct = (c.cover == null ? "—" : `${Math.round(c.cover * 100)}%`) + (c.cover_exp == null ? "" : `(이웃과 같은 분포라면 약 ${Math.round(c.cover_exp * 100)}%)`)
+  const ratio = c.ratio_zero == null ? '—' : `${fmtNum(c.ratio_zero, 2)}배`
+  return `${label} ${h}영업일: 이웃의 최소~최대 범위 안에 실제 값이 든 비율 ${pct}, 이웃 평균의 제곱오차는 '변화 없음'으로 본 것의 ${ratio}(과거 사건 ${c.n}건).`
 }

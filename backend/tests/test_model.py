@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kecho import bvar, events, lp, model  # noqa: E402
+from kecho import bvar, echo, events, lp, model  # noqa: E402
 from kecho.ingest import SCHEMA, store  # noqa: E402
 from kecho.model import (SPEC, bands, baseline, bootstrap, build, dummies, dumps, first_stage, fit,  # noqa: E402
                         irf, rebuild, resample, response, simulate)
@@ -248,7 +248,7 @@ def test_determinism():
     a, b = build(con), build(con)
     assert dumps(a) == dumps(b) == dumps(ART) and a["version"] == ART["version"]
     assert len(a["version"]) == 12 and int(a["version"], 16) >= 0
-    assert a["schema"] == model.ARTIFACT_SCHEMA == 7
+    assert a["schema"] == model.ARTIFACT_SCHEMA == 8
     assert a["assumptions"] == model.ASSUMPTIONS and len(a["assumptions"]) == 6 and all(isinstance(s, str) for s in a["assumptions"])
     assert a["data_asof"] == "2025-01-01" and a["sample"] == {"start": "2000-01", "end": "2024-12"}
     assert a["periods"][0] == "2025-01" and len(a["periods"]) == 13
@@ -316,11 +316,11 @@ def test_determinism():
 def test_monthly_unchanged():
     """월간 부분(기준 전망 baseline과 validation은 BVAR로 바뀌었으니 제외)은 마일스톤 6 이전 코드의 아티팩트와 같다.
     event_study·event_studies는 같은 DB·스펙·kappa로 events.block·events.studies를 부른 것."""
-    mon = {k: v for k, v in ART.items() if k not in ("version", "schema", "event_study", "event_studies", "monthly_lp",
+    mon = {k: v for k, v in ART.items() if k not in ("version", "schema", "event_study", "event_studies", "monthly_lp", "echo",
                                                      "baseline", "validation", "spec")}   # spec: 4단계에서 bvar·split 키가 늘었다
     digest = hashlib.sha256(dumps(mon).encode()).hexdigest()
     assert digest == MONTHLY_SHA256, digest
-    assert list(ART)[-4:] == ["event_study", "event_studies", "monthly_lp", "validation"]
+    assert list(ART)[-5:] == ["event_study", "event_studies", "monthly_lp", "echo", "validation"]
     raw = events.load(synth_db(), "2025-01-01")
     kd = events.latest(raw)                                              # 일별 kappa(ev_us_mp_kappa). 월간 us_mps_kappa 0.08이 아니다
     assert kd == 0.1 and ART["event_study"] == events.block(raw, SPEC, kd) and ART["event_studies"] == events.studies(raw, SPEC, kd)
@@ -330,6 +330,7 @@ def test_monthly_unchanged():
     mp = events.apply(raw, events.review(synth_db()))[0]
     mlp = lp.block(mp, lp.load(synth_db(), "2025-01-01"), SPEC, kd)       # 월간 국지투영: 같은 입력으로 다시 부른 것
     assert ART["monthly_lp"] == mlp and mlp["types"]["us_mp"]["available"]
+    assert ART["echo"] == echo.block(mp, lp.load(synth_db(), "2025-01-01"), echo.load(synth_db(), "2025-01-01"))   # 같은 입력으로 다시 부른 것
     assert not mlp["types"]["energy"]["available"] and "ev_energy" in mlp["types"]["energy"]["reason"]   # 합성 DB에 OPEC 계열과 월간 물가 시리즈가 없다
 
 
@@ -360,7 +361,7 @@ def test_daily_inputs():
     i = cal.index(post)
     assert cal[i + 6] < ANN[11] and cal[i + 6] not in [cal[i + k - 1] for k in events.HORIZONS]
     quiet = cal[i + 6]                                                   # 7번째 영업일: pre도 post_k도 아님
-    monthly = lambda a: {k: v for k, v in a.items() if k not in ("version", "data_asof", "event_study", "event_studies", "monthly_lp")}  # noqa: E731
+    monthly = lambda a: {k: v for k, v in a.items() if k not in ("version", "data_asof", "event_study", "event_studies", "monthly_lp", "echo")}  # noqa: E731
     prev = ART
     for vintage, s, obs, moved in (("2025-02-01", "kr_fx_d", {quiet: fx[quiet] * 1.01}, False),
                                    ("2025-03-01", "kr_fx_d", {post: fx[post] * 1.01}, True),
@@ -383,8 +384,10 @@ def test_event_series():
     store(con, "ev_eu_mp", dict(zip(ANN, rng.normal(0, 3, len(ANN)).tolist())), "2025-02-01")
     store(con, "ev_kr_mp", {d: 0.1 for d in ANN[:10]}, "2025-02-01")
     a = build(con)
-    keep = lambda x: {k: v for k, v in x.items() if k not in ("version", "data_asof", "event_studies")}  # noqa: E731
+    keep = lambda x: {k: v for k, v in x.items() if k not in ("version", "data_asof", "event_studies", "echo")}  # noqa: E731
     assert keep(a) == keep(ART) and a["version"] != ART["version"] and dumps(build(con)) == dumps(a)
+    e = a["echo"]["types"]                                               # 사건 계열이 생긴 유형은 echo에도 사건이 생긴다
+    assert e["eu_mp"]["n"] > 0 == ART["echo"]["types"]["eu_mp"]["n"] and e["trade"]["n"] > 0 and e["trade"]["size_sd"] is None
     t = a["event_studies"]["types"]
     assert [x for x in t if t[x]["available"]] == ["us_mp", "eu_mp", "trade"] and t["us_mp"] == ART["event_studies"]["types"]["us_mp"]
     assert "10개" in t["kr_mp"]["reason"] and t["trade"]["sample"]["start"] >= "2017-01-01"
@@ -411,12 +414,33 @@ def test_review_build():
     for name, irf in (("main", "irf"), ("all", "irf_with_crisis")):
         for o, r in a["event_study"][irf].items():
             assert {k: us[name][o][k] for k in ("mean", "se", "n", "r2")} == r != ART["event_study"][irf][o], (name, o)
-    keep = lambda x: {k: v for k, v in x.items() if k not in ("version", "event_study", "event_studies", "monthly_lp")}  # noqa: E731
+    keep = lambda x: {k: v for k, v in x.items() if k not in ("version", "event_study", "event_studies", "monthly_lp", "echo")}  # noqa: E731
     assert keep(a) == keep(ART) and no_raw(a) == no_raw(ART)             # 사건 기각은 월간 국지투영의 raw 비교만 바꾼다
+    assert ANN[20] in [x["date"] for x in ART["echo"]["types"]["us_mp"]["events"]]   # 기각한 사건은 echo의 사건에서도 빠진다
+    assert ANN[20] not in [x["date"] for x in a["echo"]["types"]["us_mp"]["events"]] and a["echo"]["types"]["us_mp"]["n"] == ART["echo"]["types"]["us_mp"]["n"] - 1
     con.execute("UPDATE event SET status = 'approved' WHERE category = 'us_mp'")     # 이미 사건일인 승인: 영향 없음
     assert dumps(build(con)) == dumps(ART)
     con.execute("UPDATE event SET status = 'auto'")
     assert dumps(build(con)) == dumps(ART)
+
+
+def test_echo_inputs():
+    """echo 블록: 합성 DB에는 FOMC 사건뿐이고 분기 자료가 없다. 분기 원자료(kr_gdp)가 생기면 version과 echo의 분기 기록만 바뀐다."""
+    e = ART["echo"]
+    assert ART["schema"] == 8 and list(e["types"]) == list(echo.TYPES) and e["now"]["date"] == max(events.load(synth_db(), "2025-01-01")["kr_fx_d"])
+    us = e["types"]["us_mp"]
+    assert us["n"] > 100 and us["skipped"] > 0 and all(not e["types"][t]["events"] for t in echo.TYPES if t != "us_mp")
+    assert all(x["q"] == {"kr_gdp": [None] * 4} for x in us["events"])
+    assert e["check"]["us_mp"]["available"] and not e["check"]["eu_mp"]["available"]
+    con = synth_db()
+    store(con, "kr_gdp", {"%d-Q%d" % (2000 + i // 4, i % 4 + 1): 1000 * float(np.exp(0.005 * i)) for i in range(100)}, "2025-02-01")
+    b = build(con)
+    gone = ("version", "data_asof", "echo")
+    assert b["version"] != ART["version"] and {k: v for k, v in b.items() if k not in gone} == {k: v for k, v in ART.items() if k not in gone}
+    ev = [x for x in b["echo"]["types"]["us_mp"]["events"] if "2001-06" <= x["date"] < "2023-01"]   # 분기 자료가 앞뒤로 닿는 사건
+    assert len(ev) > 100 and all(np.allclose(x["q"]["kr_gdp"], [0.5, 1.0, 1.5, 2.5], atol=1e-5) for x in ev)       # 100·ln 변화 = 0.5·(j + 1)
+    assert [{**x, "q": None} for x in b["echo"]["types"]["us_mp"]["events"]] == [{**x, "q": None} for x in us["events"]]
+    assert dumps(build(con, "2025-01-01")) == dumps(ART)
 
 
 def test_instrument_exclude():

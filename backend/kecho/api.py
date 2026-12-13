@@ -20,7 +20,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict
 
-from kecho import issues, refresh, schedule
+from kecho import echo, issues, refresh, schedule
 from kecho.events import DERIVED, TYPES, groups
 from kecho.ingest import ROOT, asof
 from kecho.model import ARTIFACT_SCHEMA, models_dir, simulate
@@ -183,6 +183,27 @@ def event_studies(art: dict = Depends(artifact)):
 def monthly_lp(art: dict = Depends(artifact)):
     """월간 국지투영(아티팩트 monthly_lp 블록 그대로). 시리즈가 없는 유형은 available false와 reason."""
     return art["monthly_lp"]
+
+
+@app.get("/api/echo/meta")
+def echo_meta(art: dict = Depends(artifact)):
+    """유사 사건 검색의 설명·사건 목록(날짜와 크기)·지금의 국면·과거 검증(echo 블록에서 사건별 기록을 뺀 것)."""
+    return echo.meta(art["echo"])
+
+
+@app.get("/api/echo")
+def echo_search(type: str = Query(pattern="^[a-z_]+$"), date: str = Query(pattern=r"^(now|\d{4}-\d{2}-\d{2})$"),
+                size: float | None = Query(None, ge=-1000, le=1000), k: int = Query(echo.K), art: dict = Depends(artifact)):
+    """유형 type의 사건 date(YYYY-MM-DD) 또는 지금(now)과 비슷한 과거 사건 k개와 그 뒤의 기록(echo.search). size는 now일 때만(없으면
+    국면만으로 찾는다; 크기가 없는 유형은 무시). 없는 유형이나 사건이 아닌 날짜는 404, size를 날짜와 함께 주거나 k가 5·10·20이 아니면 422."""
+    if k not in echo.KS:
+        raise HTTPException(422, "k는 %s 가운데 하나여야 한다" % ", ".join(map(str, echo.KS)))
+    if size is not None and date != "now":
+        raise HTTPException(422, "size는 date=now일 때만 쓴다")
+    try:
+        return echo.search(art["echo"], type, date, size, k, gap_days=0 if date == "now" else echo.GAP["daily"])   # 과거 사건: 이웃의 20영업일 기록이 기준 사건 전에 끝나게
+    except LookupError as e:   # 없는 유형(KeyError)과 사건이 아닌 날짜
+        raise HTTPException(404, e.args[0])
 
 
 @app.get("/api/events")

@@ -222,7 +222,7 @@ async function call<T>(url: string, init: RequestInit): Promise<T> {
     if ((e as Error).name === 'AbortError') throw e
     throw new ApiError(0, 'API 서버에 연결할 수 없다')
   }
-  const body = await res.json().catch(() => null)
+  const body = await res.json().catch((e) => { if (init.signal?.aborted) throw e; return null }) // 본문을 읽다 취소되면 가짜 '본문 없음' 오류 대신 AbortError
   if (res.ok && body) return body as T
   // 422는 detail이 목록, 나머지는 문자열. 본문이 없으면(개발 서버 프록시의 500 = 백엔드 꺼짐) 상태만 알린다
   const d = body?.detail
@@ -283,3 +283,38 @@ export interface CalendarEvent {
 }
 export interface Calendar { events: CalendarEvent[]; labels: { institution: Record<string, string>; source_note?: Record<string, string> }; notice: string }
 export const fetchCalendar = (signal: AbortSignal) => get<Calendar>('calendar', {}, signal)
+
+// ── 유사 사건(/api/echo). 기록이지 예측이 아니다 ──
+
+export type Freq = 'daily' | 'monthly' | 'quarterly'
+/** 일별 결과는 단위(percent·percentage points), 월간·분기는 seasonal·release도 있다 */
+export interface EchoOutcome extends Outcome { seasonal?: boolean; release?: string | null }
+export interface EchoCell { n: number; ratio_zero: number | null; ratio_all: number | null; cover: number | null; cover_exp?: number | null; rank: number | null }
+export type EchoCheck = { available: boolean; reason?: string; n?: number; cells?: Record<string, Record<string, EchoCell>> }
+export interface EchoMeta {
+  k: number; ks: number[]; w_size: number; look: number; vol: number; cpi_lag: number
+  gap?: Record<Freq, number>; min_past?: number // 믿을 만한가의 조건(예전 API에는 없을 수 있다)
+  features: Record<string, { label: string; unit: string; note: string }>
+  horizons: Record<Freq, number[]>
+  outcomes: Record<Freq, Record<string, EchoOutcome>>
+  groups: Groups
+  types: Record<string, {
+    label: string; category: string | null; series: string; rule: string; size: boolean; unit: string | null; meaning: string; note?: string | null
+    n: number; skipped: number; size_sd: number | null; events: { date: string; size: number | null }[]
+  }>
+  now?: { date: string; cpi_month: string; features: Record<string, number | null> } // 없으면 '지금 일어난다면'을 못 쓴다
+  check: Record<string, EchoCheck>
+  limits: string[]
+}
+export type EchoPaths = Record<string, (number | null)[]>
+export interface EchoSummary { n: number[]; median: (number | null)[]; min: (number | null)[]; max: (number | null)[]; up: number[] }
+export interface EchoResult {
+  type: string; k: number; criterion: string; n_candidates: number; gap_days?: number
+  query: { date: string; now: boolean; size: number | null; features: Record<string, number | null> } & Record<Freq, EchoPaths | null>
+  scale: Record<string, number>
+  neighbors: ({ date: string; size: number | null; distance: number | null; d_size: number | null; d_regime: number | null; features: Record<string, number | null> } & Record<Freq, EchoPaths>)[]
+  summary: Record<Freq, Record<string, EchoSummary>>
+}
+export const fetchEchoMeta = (version: string | null, signal: AbortSignal) => get<EchoMeta>('echo/meta', { version }, signal)
+export const fetchEcho = (version: string | null, p: { type: string; date: string; size: number | null; k: number }, signal: AbortSignal) =>
+  get<EchoResult>('echo', { ...p, version }, signal)
