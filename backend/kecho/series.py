@@ -1,4 +1,4 @@
-"""시리즈 카탈로그: id -> (출처, 코드, 변환). ECOS 코드는 '통계표/주기/항목1[/항목2]'.
+"""시리즈 카탈로그: id -> (출처, 코드, 변환). ECOS 코드는 '통계표/주기/항목1[/항목2]'(주기 M 월·D 일·Q 분기).
 FRED 코드는 'ID[/주기]': 주기가 없으면 월간(기간 'YYYY-MM'), '/D'면 일별(기간 'YYYY-MM-DD', 2000-01-01부터).
 frbsf 코드는 '시트/열'(Year·Month 열이 있는 시트면 월별 값, Date 열이 있는 발표 단위 시트면 발표일별 값)
 또는 '시트/y열~x열'(발표 단위로 y를 상수와 x에 회귀한 기울기 1개).
@@ -9,6 +9,8 @@ us_mps·us_mps_kappa는 패널·VAR 변수가 아니라 us_rate 충격의 식별
 *_d는 일별 사건 연구(events.py, OUTCOMES에 든 것과 그 파생(스프레드·외국인 순매수 비율)의 원료만)와 대시보드 머리글의 최신 일별 값에 쓴다. us_mps_fomc는 일별 사건 연구의
 주 서프라이즈(ev_us_mp, eventdata.py)가 아니라 이전 Bauer–Swanson 계열과의 비교용(variants)이다.
 kr_impp·kr_impp_oil·kr_tot·kr_loan_*는 월간 국지투영(lp.py)의 결과 변수로만 쓰는 월간 시리즈다(VAR 패널 밖).
+kr_ccsi·kr_bsi·kr_exp·kr_fxres·kr_emp·kr_unemp도 월간 국지투영의 주체 지표(AGENTS)이자 지표 탭(INDICATORS)의 시리즈다(VAR 패널 밖).
+주기 Q(분기, 기간 'YYYY-Qn')의 kr_gdp는 지표 탭에만 쓴다(VAR 패널·월간 국지투영 밖).
 """
 
 SERIES = {
@@ -45,6 +47,13 @@ SERIES = {
     "us_ffr_d": ("fred", "DFF/D", "level"),
     "us_rate_d": ("fred", "DGS2/D", "level"),
     "kr_base_d": ("ecos", "722Y001/D/0101000", "level"),
+    "kr_ccsi": ("ecos", "511Y002/M/FME/99988", "level"),
+    "kr_bsi": ("ecos", "512Y013/M/99988/AA", "level"),
+    "kr_exp": ("ecos", "901Y118/M/T002", "log"),
+    "kr_fxres": ("ecos", "732Y001/M/99", "log"),
+    "kr_emp": ("ecos", "901Y027/M/I61E/I28A", "level"),
+    "kr_unemp": ("ecos", "901Y027/M/I61BC/I28A", "level"),
+    "kr_gdp": ("ecos", "200Y104/Q/1400", "log"),
 }
 
 # 화면 표시 이름
@@ -82,6 +91,13 @@ LABELS = {
     "us_ffr_d": "미국 연방기금 실효금리",
     "us_rate_d": "미국 국채 2년 금리(일별)",
     "kr_base_d": "한국은행 기준금리(일별)",
+    "kr_ccsi": "소비자심리지수",
+    "kr_bsi": "기업경기실사지수(전산업 업황 실적)",
+    "kr_exp": "수출액(통관)",
+    "kr_fxres": "외환보유액",
+    "kr_emp": "고용률",
+    "kr_unemp": "실업률",
+    "kr_gdp": "실질 GDP(계절조정)",
 }
 
 # 저장된 원자료 값의 단위(변환 전). us_mps = 금리 선물 변화(%p) 기준 서프라이즈, kappa = 2년물 %p / 서프라이즈 1단위
@@ -119,4 +135,29 @@ UNITS = {
     "us_ffr_d": "%",
     "us_rate_d": "%",
     "kr_base_d": "%",
+    "kr_ccsi": "지수",
+    "kr_bsi": "지수",
+    "kr_exp": "천달러",
+    "kr_fxres": "천달러",
+    "kr_emp": "%",
+    "kr_unemp": "%",
+    "kr_gdp": "십억원",
+}
+
+INDICATORS = {   # 묶음 → 대표 지표(화면 순서). 묶음 키와 설명은 events.GROUPS
+    "market": ["kr_fx_d", "kr_rate3_d", "kr_kospi_d"],
+    "household": ["kr_ccsi", "kr_loan_hh", "kr_cons"],
+    "firm": ["kr_bsi", "kr_exp", "kr_spread_aa_d"],     # 스프레드는 저장하지 않는 파생(events.DERIVED)
+    "government": ["kr_base_d", "kr_fxres"],
+    "people": ["kr_cpi", "kr_emp", "kr_unemp", "kr_gdp"],
+}
+RELEASE = {      # id → 발표 시점 문구. 2026년 하반기 공식 발표일에서 읽었다(analysis/05 문서 4절). 없으면 API는 null
+    "kr_fx_d": "매 영업일", "kr_rate3_d": "매 영업일", "kr_kospi_d": "매 영업일", "kr_spread_aa_d": "매 영업일",
+    "kr_ccsi": "그 달 하순", "kr_loan_hh": "다음 달 말",
+    "kr_cons": "다음 달 말(보도 기준, 공식 일정 미확인)",
+    "kr_bsi": "그 달 하순",
+    "kr_exp": "다음 달 1일(잠정치)",   # ECOS에는 그보다 늦게 들어온다
+    "kr_base_d": "결정 회의 당일", "kr_fxres": "다음 달 초",
+    "kr_cpi": "다음 달 초", "kr_emp": "다음 달 중순", "kr_unemp": "다음 달 중순",
+    "kr_gdp": "분기 뒤 약 4주(속보치)",
 }

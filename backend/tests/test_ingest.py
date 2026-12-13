@@ -103,6 +103,12 @@ def test_parse_ecos():
     assert "8자리" in raises(parse_ecos, rows([("202609", "1")]), "D")                      # 월간 TIME은 일별 주기에서 예외
     assert "8자리" in raises(parse_ecos, rows([("2026-09-30", "1")]), "D")
     assert "같은 기간" in raises(parse_ecos, rows([("20260930", "1"), ("20260930", "2")]), "D")
+    q = [("2026Q3", "100.5"), ("2026Q4", ""), ("2027Q1", None), ("2025Q4", "99")]
+    assert parse_ecos(rows(q), "Q") == {"2026-Q3": 100.5, "2025-Q4": 99.0}              # 분기: YYYYQn → YYYY-Qn, 빈 값은 건너뜀
+    for bad in ("202609", "20260930", "2026Q5", "2026Q0", "2026-Q3", "26Q3", "2026q3"):  # 월·일 TIME과 잘못된 분기는 분기 주기에서 예외
+        assert "YYYYQn" in raises(parse_ecos, rows([(bad, "1")]), "Q"), bad
+    assert "같은 기간" in raises(parse_ecos, rows([("2026Q3", "1"), ("2026Q3", "2")]), "Q")
+    assert "6자리" in raises(parse_ecos, rows([("2026Q3", "1")]), "M") and "8자리" in raises(parse_ecos, rows([("2026Q3", "1")]), "D")
     assert all(c.split("/")[1] in ingest.ECOS_START for src, c, _ in SERIES.values() if src == "ecos")
 
 
@@ -226,6 +232,11 @@ def test_ecos_fetch_pages():
         assert len(ingest.fetch_ecos("901Y009/M/0", key)) == 9
         assert urls == ["https://ecos.bok.or.kr/api/StatisticSearch/%s/json/kr/1/1000/901Y009/M/199001/%s/0" % (
             key, today.strftime("%Y%m"))], urls
+        del urls[:]
+        pairs = [("2026Q1", "1"), ("2026Q2", "2")]
+        assert ingest.fetch_ecos("200Y104/Q/1400", key) == {"2026-Q1": 1.0, "2026-Q2": 2.0}   # 분기: 1990Q1 ~ 이번 분기
+        assert urls == ["https://ecos.bok.or.kr/api/StatisticSearch/%s/json/kr/1/1000/200Y104/Q/1990Q1/%dQ%d/1400" % (
+            key, today.year, {1: 1, 2: 1, 3: 1, 4: 2, 5: 2, 6: 2, 7: 3, 8: 3, 9: 3, 10: 4, 11: 4, 12: 4}[today.month])], urls
         pairs = daily(2345)
         for page, kind, err in ((1001, "net", RuntimeError), (2001, "net", RuntimeError), (2001, "result", ValueError)):
             fail.clear()
@@ -240,6 +251,31 @@ def test_ecos_fetch_pages():
                 raise AssertionError("예외가 나야 한다")
     finally:
         ingest.urllib.request.urlopen = real
+
+
+def test_main_args():
+    """main: 모르는 id는 받기 전에 한 줄 오류와 종료 코드 2(DB를 만들지 않는다)."""
+    import tempfile
+    out, old = io.StringIO(), os.environ.get("KECHO_DB")
+    real = ingest.refresh
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["KECHO_DB"] = path = os.path.join(d, "x.sqlite")
+        try:
+            with contextlib.redirect_stdout(out):
+                assert ingest.main(["kr_ccsi", "nope"]) == 2
+            assert out.getvalue() == "알 수 없는 시리즈: nope\n", out.getvalue()
+            assert not os.path.exists(path)                                             # 오류면 DB 파일을 만들지 않는다
+            seen = []
+            ingest.refresh = lambda con, ids, log=None: seen.append(ids) or [{"id": ids[0], "fetched": 0, "new": 0, "last": None, "error": None}]
+            with contextlib.redirect_stdout(io.StringIO()):
+                assert ingest.main(["kr_gdp", "kr_ccsi"]) == 0
+            assert seen == [["kr_gdp"], ["kr_ccsi"]], seen                              # 준 id만, 준 순서대로
+        finally:
+            ingest.refresh = real
+            if old is None:
+                os.environ.pop("KECHO_DB", None)
+            else:
+                os.environ["KECHO_DB"] = old
 
 
 def test_parse_fomc():

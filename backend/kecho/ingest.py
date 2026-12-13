@@ -1,6 +1,6 @@
 """FRED·ECOS·SF 연준 로컬 파일 수집 → SQLite observation (추가 전용).
 
-실행: cd backend && python3 -m kecho.ingest   (us_mps*는 pandas·openpyxl 필요, 없으면 그 줄만 실패)
+실행: cd backend && python3 -m kecho.ingest [시리즈 id ...]   (id가 없으면 전체. us_mps*는 pandas·openpyxl 필요, 없으면 그 줄만 실패)
 백그라운드 작업: refresh(con, ids) (출력·예외 없이 시리즈별 결과 dict)
 DB: 환경변수 KECHO_DB, 없으면 <저장소>/data/kecho.sqlite
 """
@@ -24,7 +24,7 @@ FOMC_FROM = "2000-01-01"  # kappa 회귀와 발표별 서프라이즈에 쓰는 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS observation (
   series_id TEXT NOT NULL,
-  period    TEXT NOT NULL,   -- 관측 기간 'YYYY-MM'(월간) 또는 'YYYY-MM-DD'(일별, 발표일)
+  period    TEXT NOT NULL,   -- 관측 기간 'YYYY-MM'(월간), 'YYYY-Qn'(분기) 또는 'YYYY-MM-DD'(일별, 발표일)
   value     REAL NOT NULL,
   vintage   TEXT NOT NULL,   -- 이 값을 처음 확인한 날짜 'YYYY-MM-DD'
   PRIMARY KEY (series_id, period, vintage)
@@ -40,7 +40,7 @@ FRED_CYCLE = {"M": (7, ""), "D": (10, "2000-01-01")}  # 코드 'ID[/주기]'의 
 ECOS_URL = ("https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/{first}/{last}/"
             "{stat}/{cycle}/{start}/{end}/{items}")
 ECOS_PAGE = 1000                                  # 요청 1회의 최대 행 수
-ECOS_START = {"M": "199001", "D": "20000101"}     # 주기별 요청 시작. TIME 자릿수도 이와 같다(6, 8)
+ECOS_START = {"M": "199001", "D": "20000101", "Q": "1990Q1"}   # 주기별 요청 시작. TIME 꼴도 이와 같다(6자리, 8자리, YYYYQn)
 
 
 def asof(con, series_id, when="9999-12-31"):
@@ -111,12 +111,13 @@ def ecos_rows(get):
 
 
 def parse_ecos(rows, cycle):
-    """StatisticSearch 행 → {기간: 값}. 주기 M: TIME YYYYMM → 'YYYY-MM', D: YYYYMMDD → 'YYYY-MM-DD'.
-    자릿수가 주기와 다른 TIME은 예외. 빈 값은 건너뛴다."""
+    """StatisticSearch 행 → {기간: 값}. 주기 M: TIME YYYYMM → 'YYYY-MM', D: YYYYMMDD → 'YYYY-MM-DD',
+    Q: YYYYQn(n = 1~4) → 'YYYY-Qn'. 꼴이 주기와 다른 TIME은 예외. 빈 값은 건너뛴다."""
     n = len(ECOS_START[cycle])
+    form, what = ("[0-9]{4}Q[1-4]", "YYYYQn 꼴이") if cycle == "Q" else ("[0-9]{%d}" % n, "%d자리 숫자가" % n)
     for x in rows:
-        if not re.fullmatch("[0-9]{%d}" % n, x["TIME"]):
-            raise ValueError("ECOS TIME이 주기 %s의 %d자리 숫자가 아니다: %r" % (cycle, n, x["TIME"]))
+        if not re.fullmatch(form, x["TIME"]):
+            raise ValueError("ECOS TIME이 주기 %s의 %s 아니다: %r" % (cycle, what, x["TIME"]))
     return by_period((x["TIME"][:4] + "-" + x["TIME"][4:6] + ("-" + x["TIME"][6:] if n == 8 else ""),
                       float(x["DATA_VALUE"])) for x in rows if x.get("DATA_VALUE") not in (None, ""))
 
@@ -124,7 +125,8 @@ def parse_ecos(rows, cycle):
 def fetch_ecos(code, key):
     stat, cycle, items = code.split("/", 2)
     start = ECOS_START[cycle]
-    end = datetime.date.today().strftime("%Y%m%d")[:len(start)]
+    today = datetime.date.today()
+    end = "%dQ%d" % (today.year, (today.month - 1) // 3 + 1) if cycle == "Q" else today.strftime("%Y%m%d")[:len(start)]
 
     def get(first, last):
         url = ECOS_URL.format(key=key, first=first, last=last, stat=stat, cycle=cycle, start=start, end=end, items=items)
@@ -226,12 +228,17 @@ def refresh(con, ids=None, log=None):
     return out
 
 
-def main():
+def main(argv=()):
+    ids = list(argv) or list(SERIES)
+    bad = [s for s in ids if s not in SERIES]
+    if bad:
+        print("알 수 없는 시리즈: %s" % ", ".join(bad))
+        return 2
     path = os.environ.get("KECHO_DB") or os.path.join(ROOT, "data", "kecho.sqlite")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     con = sqlite3.connect(path)
     ok = True
-    for sid in SERIES:  # 한 시리즈씩: 받는 대로 한 줄 출력
+    for sid in ids:  # 한 시리즈씩: 받는 대로 한 줄 출력
         r = refresh(con, [sid], print)[0]
         if r["error"] == NO_KEY:
             print("%-12s 건너뜀: %s" % (sid, NO_KEY))
@@ -245,4 +252,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

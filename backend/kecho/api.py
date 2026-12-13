@@ -21,10 +21,10 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict
 
 from kecho import issues, refresh, schedule
-from kecho.events import TYPES
+from kecho.events import DERIVED, TYPES, groups
 from kecho.ingest import ROOT, asof
 from kecho.model import ARTIFACT_SCHEMA, models_dir, simulate
-from kecho.series import LABELS, SERIES, UNITS
+from kecho.series import INDICATORS, LABELS, RELEASE, SERIES, UNITS
 
 VERSION = r"^[0-9a-f]{12}$"  # 파일 경로를 만들기 전에 이 형식만 통과시킨다(../ 등 차단)
 EVENT_ID = r"^[0-9a-f]{16}$"  # kecho.issues.event_id
@@ -113,16 +113,52 @@ def meta(art: dict = Depends(artifact)):
     return out
 
 
+def month_of(p):
+    """분기 기간 'YYYY-Qn'은 그 분기의 마지막 달 'YYYY-MM', 그 밖은 그대로(start와 길이를 맞춰 비교하려고)."""
+    return "%s-%02d" % (p[:4], 3 * int(p[6])) if "Q" in p else p
+
+
 @app.get("/api/series/{series_id}", dependencies=[Depends(artifact)])
 def series(series_id: str, start: str = Query("2000-01", pattern=r"^\d{4}-\d{2}(-\d{2})?$")):
     """최신 vintage 원자료(변환 전) start('YYYY-MM' 또는 'YYYY-MM-DD') 이후. start는 기간 길이까지만 비교한다:
-    월간 시리즈에 일 단위 start를 주면 그 달부터. version은 다른 엔드포인트와 같은 규칙으로 확인만 한다."""
+    월간 시리즈에 일 단위 start를 주면 그 달부터, 분기 시리즈는 분기의 마지막 달이 start 이후인 분기부터. version은 다른 엔드포인트와 같은 규칙으로 확인만 한다."""
     if series_id not in SERIES:
         raise HTTPException(404, "시리즈 %s가 없다" % series_id)
     with closing(connect()) as con:
         obs = asof(con, series_id)
     return {"id": series_id, "label": LABELS[series_id], "unit": UNITS[series_id], "transform": SERIES[series_id][2],
-            "start": start, "observations": [{"period": p, "value": v} for p, v in obs.items() if p >= start[:len(p)]]}
+            "start": start, "observations": [{"period": p, "value": v} for p, v in obs.items() if month_of(p) >= start[:len(month_of(p))]]}
+
+
+RECENT = {"D": 260, "M": 120, "Q": 40}   # /api/indicators의 recent: 주기별 마지막 관측 수
+
+
+def indicator(con, group, sid):
+    """INDICATORS의 지표 한 건(/api/indicators의 항목). 파생(events.DERIVED)은 원료에서 계산하고 단위는 %p, 출처·주기는 첫 원료의 것.
+    first_seen = 그 시리즈의 가장 이른 vintage(파생은 원료들 가운데 가장 늦은 값). DB에 없으면 start·end·first_seen null, n 0, recent []."""
+    if sid in DERIVED:
+        label, transform, calc, parts = DERIVED[sid]
+        obs, unit = calc(*(asof(con, p) for p in parts)), "%p"
+    else:
+        label, transform, parts, unit = LABELS[sid], SERIES[sid][2], (sid,), UNITS[sid]
+        obs = asof(con, sid)
+    seen = [con.execute("SELECT MIN(vintage) FROM observation WHERE series_id = ?", (p,)).fetchone()[0] for p in parts]
+    source, code = SERIES[parts[0]][:2]
+    freq = code.split("/")[1]   # ponytail: ECOS 코드('통계표/주기/…')만 읽는다. INDICATORS에 FRED 시리즈가 들어오면 주기 규칙을 더한다
+    items = sorted(obs.items())
+    return {"id": sid, "group": group, "label": label, "unit": unit, "transform": transform, "freq": freq, "source": source,
+            "start": items[0][0] if items else None, "end": items[-1][0] if items else None, "n": len(items),
+            "first_seen": None if None in seen else max(seen), "release": RELEASE.get(sid),
+            "recent": [[p, v] for p, v in items[-RECENT[freq]:]]}
+
+
+@app.get("/api/indicators", dependencies=[Depends(artifact)])
+def indicators():
+    """주체별 대표 지표(series.INDICATORS) 묶음 순서대로: 최신 vintage 원자료의 첫·끝 기간·관측 수, 이 DB가 처음 받은 날(first_seen),
+    발표 시점 문구(release, 없으면 null), 끝에서 일 260·월 120·분기 40개(변환 전). 아직 수집 전인 지표도 싣는다(n 0).
+    groups는 events.groups(). version은 다른 엔드포인트와 같은 규칙으로 확인만 한다."""
+    with closing(connect()) as con:
+        return {"groups": groups(), "indicators": [indicator(con, g, s) for g, ids in INDICATORS.items() for s in ids]}
 
 
 @app.get("/api/simulate")

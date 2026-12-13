@@ -29,8 +29,8 @@ from kecho import issues, model, refresh  # noqa: E402
 from kecho.api import COLLECTING, app  # noqa: E402
 from kecho.ingest import SCHEMA, store  # noqa: E402
 from kecho.model import SPEC, build, dumps, save, simulate  # noqa: E402
-from kecho.series import LABELS, SERIES, UNITS  # noqa: E402
-from kecho.events import DERIVED, OUTCOMES  # noqa: E402
+from kecho.series import INDICATORS, LABELS, RELEASE, SERIES, UNITS  # noqa: E402
+from kecho.events import DERIVED, GROUPS, OUTCOMES  # noqa: E402
 from test_events import synth_daily  # noqa: E402
 from test_issues import stub  # noqa: E402
 
@@ -51,8 +51,8 @@ DB = os.path.join(TMP, "kecho.sqlite")
 MODELS = os.path.join(TMP, "models")
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프록시 설정을 무시하고 직접 localhost로
 ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
-             ("/api/event-studies", {}), ("/api/monthly-lp", {}))
-B, OLD, V1, V2, V3, V4, V5 = "b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0", "f" * 11 + "1"  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전), 5(BVAR 이전)
+             ("/api/event-studies", {}), ("/api/monthly-lp", {}), ("/api/indicators", {}))
+B, OLD, V1, V2, V3, V4, V5, V6 = "b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0", "f" * 11 + "1", "f" * 11 + "2"  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전), 5(BVAR 이전), 6(새 묶음 이전)
 # 합성 이슈 (출처, 하위유형, 제목, 게재 시각). kind는 issues.classify가 정한다. 최신순 = BOK, FED, ROBOT, ECB, TRQ
 BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("bok", "", "통화정책방향 관련 총재 기자간담회", "2026-11-02T01:00:00Z"),                         # other
@@ -116,7 +116,7 @@ with open(os.path.join(MODELS, ART["version"] + ".json"), encoding="utf-8") as f
 ART_B = dict(A, version=B, data_asof="2099-01-01", irf={v: {k: [2 * x for x in r[k]] for k in r} for v, r in A["irf"].items()})
 for name, art in ((B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"}), (V1, dict(A, schema=1)),
                   (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2)), (V3, dict(A, schema=3)),
-                  (V4, dict({k: x for k, x in A.items() if k != "monthly_lp"}, schema=4)), (V5, dict(A, schema=5))):
+                  (V4, dict({k: x for k, x in A.items() if k != "monthly_lp"}, schema=4)), (V5, dict(A, schema=5)), (V6, dict(A, schema=6))):
     with open(os.path.join(MODELS, name + ".json"), "w", encoding="utf-8") as f:
         f.write(dumps(art))
 with open(os.path.join(TMP, "outside.json"), "w", encoding="utf-8") as f:  # 모델 폴더 밖의 정상 아티팩트(../ 시험용)
@@ -164,7 +164,7 @@ def test_meta():
     for k in ("version", "schema", "data_asof", "sample", "n_obs", "lag_order", "stable", "warnings", "imputed",
               "periods", "spec", "assumptions", "identification"):
         assert m[k] == A[k], k
-    assert m["schema"] == 6 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
+    assert m["schema"] == 7 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
     assert m["variables"]["kr_fx"] == {"transform": "log", "unit": "percent", "label": "원·달러 환율"}
     assert m["variables"] == {v: dict(x, label=LABELS[v]) for v, x in A["variables"].items()}
     assert m["with_crisis"] == {"identification": A["with_crisis"]["identification"]}
@@ -224,6 +224,51 @@ def test_series():
                                                  if p >= "2020-01-01"] and r["observations"]
 
 
+def test_indicators():
+    """INDICATORS의 묶음·지표 순서, DB에 있는 지표는 최신 vintage 원자료, 파생(스프레드)은 원료에서 계산, 아직 없는 지표는 n 0으로 싣는다."""
+    code, r = get("/api/indicators")
+    assert code == 200 and list(r) == ["groups", "indicators"], (code, r)
+    assert r["groups"] == A["event_studies"]["groups"] and list(r["groups"]) == ["market", "household", "firm", "government", "people"]
+    assert [(x["group"], x["id"]) for x in r["indicators"]] == [(g, s) for g, ids in INDICATORS.items() for s in ids]
+    keys = ["id", "group", "label", "unit", "transform", "freq", "source", "start", "end", "n", "first_seen", "release", "recent"]
+    assert all(list(x) == keys for x in r["indicators"])
+    by = {x["id"]: x for x in r["indicators"]}
+    fx = RAW["kr_fx_d"]
+    assert by["kr_fx_d"] == {"id": "kr_fx_d", "group": "market", "label": LABELS["kr_fx_d"], "unit": "원", "transform": "log", "freq": "D",
+                             "source": "ecos", "start": min(fx), "end": max(fx), "n": len(fx), "first_seen": "2025-01-01", "release": RELEASE.get("kr_fx_d"),
+                             "recent": [[p, fx[p]] for p in sorted(fx)[-260:]]}                  # 일별은 끝에서 260개, 변환 전 값
+    cpi = by["kr_cpi"]
+    assert (cpi["freq"], cpi["n"], cpi["start"], cpi["end"], cpi["unit"], cpi["transform"]) == ("M", 300, "2000-01", "2024-12", "지수", "log")
+    assert cpi["recent"] == [[p, RAW["kr_cpi"][p]] for p in months("2015-01", 120)]            # 월간은 끝에서 120개
+    sp, x = RAW["kr_spread_aa_d"], by["kr_spread_aa_d"]                                       # 파생: 저장하지 않고 원료에서 계산
+    assert (x["label"], x["unit"], x["transform"], x["freq"], x["source"]) == (DERIVED["kr_spread_aa_d"][0], "%p", "level", "D", "ecos")
+    assert (x["n"], x["start"], x["end"], x["first_seen"]) == (len(sp), min(sp), max(sp), "2025-01-01")
+    assert x["recent"] == [[d, sp[d]] for d in sorted(sp)[-260:]]
+    for s, freq in (("kr_ccsi", "M"), ("kr_gdp", "Q"), ("kr_fxres", "M")):                    # DB에 아직 없다: 목록에서 빼지 않는다
+        x = by[s]
+        assert (x["freq"], x["n"], x["start"], x["end"], x["first_seen"], x["recent"]) == (freq, 0, None, None, None, []), s
+        assert x["label"] == LABELS[s] and x["unit"] == UNITS[s] and x["transform"] == SERIES[s][2] and x["release"] == RELEASE.get(s)
+    with closing(sqlite3.connect(DB)) as con:                                                  # 분기 시리즈: 기간 'YYYY-Qn', 끝에서 40개
+        store(con, "kr_gdp", {"%d-Q%d" % (2000 + i // 4, i % 4 + 1): 100.0 + i for i in range(50)}, "2025-03-01")
+        try:
+            x = {x["id"]: x for x in get("/api/indicators")[1]["indicators"]}["kr_gdp"]
+            assert (x["freq"], x["n"], x["start"], x["end"], x["first_seen"]) == ("Q", 50, "2000-Q1", "2012-Q2", "2025-03-01")
+            assert len(x["recent"]) == 40 and x["recent"][0] == ["2002-Q3", 110.0] and x["recent"][-1] == ["2012-Q2", 149.0]
+            for start, first in (("2000-12", "2000-Q4"), ("2001-01", "2001-Q1"), ("2000-12-15", "2000-Q4"), ("2000-01", "2000-Q1")):
+                obs = get("/api/series/kr_gdp", start=start)[1]["observations"]                # 분기는 마지막 달로 start와 비교
+                assert obs[0]["period"] == first and obs[-1]["period"] == "2012-Q2", start
+            con.execute("UPDATE observation SET vintage = '2025-02-01' WHERE series_id = 'kr_corp_aa_d'")   # 파생 first_seen = 원료 가운데 가장 늦은 값
+            con.commit()
+            x = {x["id"]: x for x in get("/api/indicators")[1]["indicators"]}["kr_spread_aa_d"]
+            assert x["first_seen"] == "2025-02-01" and x["n"] == len(sp)
+        finally:
+            con.execute("DELETE FROM observation WHERE series_id = 'kr_gdp'")
+            con.execute("UPDATE observation SET vintage = '2025-01-01' WHERE series_id = 'kr_corp_aa_d'")
+            con.commit()
+    assert get("/api/indicators", version=B)[0] == 200
+    assert set(INDICATORS) <= set(GROUPS) and all(s in SERIES or s in DERIVED for ids in INDICATORS.values() for s in ids)
+
+
 def test_simulate():
     for bp in (25, -25, 50, 0, -37.5, 100, -100):
         code, r = get("/api/simulate", shock_bp=bp)
@@ -241,7 +286,7 @@ def test_simulate():
 def test_validation():
     """아티팩트 validation 블록 그대로(BVAR 기준 전망 평가, 비교 모형에 축소하지 않은 VAR)."""
     code, v = get("/api/validation")
-    assert (code, v) == (200, A["validation"]) and A["schema"] == 6
+    assert (code, v) == (200, A["validation"]) and A["schema"] == 7
     assert set(v) == {"method", "origins", "targets", "horizons", "exclude_targets", "imputed_targets", "units", "warnings",
                       "lag_order", "unstable", "bvar", "benchmarks", "all", "ex_covid", "limits"}, set(v)
     assert v["bvar"] == SPEC["bvar"] and set(v["benchmarks"]) == {"rw", "rw_drift", "ar1", "var"}
@@ -260,10 +305,12 @@ def test_event_studies():
     assert code == 200 and r == A["event_studies"], (code, r)
     assert list(r) == ["horizons", "groups", "outcomes", "types"] and r["horizons"] == [1, 2, 5, 10, 20]
     assert list(r["outcomes"]) == OUTCOMES and len(OUTCOMES) == 12
-    assert list(r["groups"]) == ["household", "firm", "government", "external"] and r["groups"]["external"]["label"] == "국가 간"
+    assert list(r["groups"]) == ["market", "household", "firm", "government", "people"] and r["groups"]["market"]["label"] == "시장"
+    assert OUTCOMES[:9] == ["kr_fx_d", "kr_fx_jpy_d", "kr_fx_cny_d", "kr_rate3_d", "kr_rate10_d", "kr_cd_d", "kr_kospi_d", "kr_kosdaq_d", "kr_fflow_d"]
+    assert [r["outcomes"][o]["group"] for o in OUTCOMES] == ["market"] * 9 + ["firm"] * 3
     assert all(list(o) == ["label", "unit", "group", "start", "note"] and o["group"] in r["groups"] for o in r["outcomes"].values())
     code, m = get("/api/meta")                                           # 설명 블록(event_study)에도 groups와 outcome 메타가 간다
-    assert code == 200 and m["event_study"]["groups"] == r["groups"] and m["event_study"]["outcomes"]["kr_fflow_d"]["group"] == "external"
+    assert code == 200 and m["event_study"]["groups"] == r["groups"] and m["event_study"]["outcomes"]["kr_fflow_d"]["group"] == "market"
     assert list(r["types"]) == ["us_mp", "eu_mp", "jp_mp", "kr_mp", "energy", "trade", "geo"]
     u = r["types"]["us_mp"]
     assert u["available"] is True and u["method"] == "size" and u["rule"] == "next_day" and u["category"] == "us_mp"
@@ -295,6 +342,9 @@ def test_monthly_lp():
     assert u["available"] is True and u["target"] == "us_rate" and u["cells"] == 20 and [v["id"] for v in u["variants"]] == ["raw"]
     assert list(u["main"]) == ["us_rate", "kr_rate", "kr_loan_hh", "kr_loan_firm", "kr_spread_aa"]
     assert list(u["main"]["kr_rate"]) == ["mean", "se", "mde", "n", "lo", "hi", "pre_t"] and len(u["main"]["kr_rate"]["mean"]) == 13
+    assert list(u["agents"]) == ["cells", "crit", "main", "note"] and list(u["agents"]["main"]) == ["kr_cons", "kr_cpi"]   # DB에 있는 주체 지표만
+    assert u["agents"]["cells"] == 10 and u["agents"]["crit"] < u["crit"] and "agents" not in r["types"]["energy"]
+    assert r["outcomes"]["kr_ccsi"]["unit"] == "points" and r["outcomes"]["kr_cpi"]["group"] == "people"
     assert get("/api/monthly-lp", version=B) == (200, ART_B["monthly_lp"])
 
 
@@ -678,9 +728,9 @@ def test_404():
     for path, q in ENDPOINTS:
         code, r = get(path, version="f" * 12, **q)
         assert code == 404 and "없다" in r["detail"], (path, code, r)
-        for v in (OLD, V1, V2, V3, V4, V5):                              # schema가 없거나 6이 아님
+        for v in (OLD, V1, V2, V3, V4, V5, V6):                          # schema가 없거나 7이 아님
             code, r = get(path, version=v, **q)
-            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 6" in r["detail"], (path, v, code, r)
+            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 7" in r["detail"], (path, v, code, r)
     code, r = get("/api/series/nope")
     assert code == 404 and "nope" in r["detail"]
     assert get("/api/meta", method="POST")[0] == 405                     # 읽기 전용: GET만

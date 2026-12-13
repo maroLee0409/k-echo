@@ -4,10 +4,11 @@ import { byGroup, fmtDigits, fmtSigned, lpCounts, lpMark, preTMax, responseUnit 
 
 const nRange = (n: number[]) => (Math.min(...n) === Math.max(...n) ? String(n[0]) : `${Math.min(...n)}~${Math.max(...n)}`)
 
-function LpTable({ id, label, m, t, main }: { id: string; label: string; m: MonthlyLp; t: LpType; main: Record<string, LpBand> }) {
+/** family = 별 기준(칸 수, crit)을 정하는 표 묶음. 기본은 유형의 주 표, 주체 지표는 자기 칸으로 따로 센다 */
+function LpTable({ id, label, m, t, main, family = t, showN = false }: { id: string; label: string; m: MonthlyLp; t: LpType; main: Record<string, LpBand>; family?: { cells?: number; crit?: number }; showN?: boolean }) {
   const idx = m.table.map((h) => m.horizons.indexOf(h))
-  const cells = t.cells ?? 0
-  const crit = t.crit ?? Infinity
+  const cells = family.cells ?? 0
+  const crit = family.crit ?? Infinity
   const { two, one } = lpCounts(main, t.target, idx, crit)
   const ids = Object.keys(m.outcomes).filter((o) => main[o])
   const hasPre = ids.some((o) => main[o].pre_t.length > 0)
@@ -33,9 +34,10 @@ function LpTable({ id, label, m, t, main }: { id: string; label: string; m: Mont
                 const isT = o === t.target
                 const u = responseUnit(m.outcomes[o].unit)
                 const pt = preTMax(b.pre_t)
+                const ns = idx.map((i) => b.n[i]).filter((x) => x !== undefined)
                 return (
                   <tr key={o}>
-                    <th scope="row" className="wrap">{m.outcomes[o].label}{m.outcomes[o].note && <><br /><span className="dim small">{m.outcomes[o].note}</span></>}</th>
+                    <th scope="row" className="wrap">{m.outcomes[o].label}{m.outcomes[o].note && <><br /><span className="dim small">{m.outcomes[o].note}</span></>}{showN && ns.length > 0 && <><br /><span className="dim small">회귀 관측 n = {nRange(ns)}</span></>}</th>
                     {idx.map((i, k) => {
                       if (b.mean[i] === undefined) return <td key={k} className="num">—</td>
                       const d = fmtDigits(b.mean[i], b.se[i], b.mde[i])
@@ -90,6 +92,13 @@ export function MonthlyLpSection({ m, t }: { m: MonthlyLp; t: LpType }) {
         <dd>회귀 관측 n = {n.length ? nRange(n) : '—'}{t.exclude?.length ? ` (제외 ${t.exclude.map((r) => r.join(' ~ ')).join(', ')})` : ' (제외 없음)'}</dd>
       </dl>
       <LpTable id="lp-tbl" label={t.label} m={m} t={t} main={t.main} />
+      {t.agents && (
+        <>
+          <h4>주체별 대표 지표의 반응</h4>
+          <p className="small dim">{t.agents.note}</p>
+          <LpTable id="lp-tbl-agents" label="주체별 대표 지표" m={m} t={t} main={t.agents.main} family={t.agents} showN />
+        </>
+      )}
       {t.variants?.map((v) => (
         <div key={v.id}>
           <h4>{v.label}</h4>

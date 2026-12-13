@@ -28,24 +28,25 @@ from kecho.series import LABELS, SERIES
 INSTRUMENT = "ev_us_mp"
 KAPPA = "ev_us_mp_kappa"   # {마지막 발표 달: 발표 30분 창 2년물 변화 ~ INSTRUMENT 기울기}
 COMPARE = ("us_mps_fomc", "us_mps_kappa", "ev_us_mp_pure", "ev_us_mp_info")   # variants용. DB에 있을 때만 싣는다
-OUTCOMES = ["kr_cd_d", "kr_corp_aa_d", "kr_spread_aa_d", "kr_spread_bbb_d", "kr_kospi_d", "kr_kosdaq_d",
-            "kr_rate3_d", "kr_rate10_d", "kr_fx_d", "kr_fx_jpy_d", "kr_fx_cny_d", "kr_fflow_d"]   # 표시 순서
-GROUPS = {"household": ("가계", "대출 금리의 기준이 되는 시장 금리다. CD 연동 대출은 가계만의 것이 아니고, 실제 대출 금리·소비·물가는 월간 자료라 여기에 없다."),
-          "firm": ("기업", "자금 조달 금리, 신용 위험의 값(스프레드), 기업 가치(주가)다."),
-          "government": ("정부", "국채 조달 금리다."),
-          "external": ("국가 간", "환율과 외국인 주식 자금이다.")}
+OUTCOMES = ["kr_fx_d", "kr_fx_jpy_d", "kr_fx_cny_d", "kr_rate3_d", "kr_rate10_d", "kr_cd_d", "kr_kospi_d", "kr_kosdaq_d", "kr_fflow_d",
+            "kr_corp_aa_d", "kr_spread_aa_d", "kr_spread_bbb_d"]   # 표시 순서
+GROUPS = {"market": ("시장", "사건이 가장 먼저 닿는 전달 통로다. 환율, 금리, 주가, 외국인 주식 자금이 여기에 든다."),
+          "household": ("가계", "소비 심리, 대출 금리, 소비다. 일별 자료가 없어 월간 지표로 본다."),
+          "firm": ("기업", "자금 조달 금리와 신용 위험의 값(스프레드), 체감 경기, 수출이다."),
+          "government": ("정부", "기준금리 결정과 외환보유액이다. 사건에 대한 정책 대응이 여기에 나타난다."),
+          "people": ("국민", "물가, 고용, 성장이다. 월간·분기 지표라 가장 늦게 움직인다.")}
 NAMES = {"kr_rate3_d": "국고채 3년 금리", "kr_rate10_d": "국고채 10년 금리", "kr_fx_d": "원/달러 환율"}   # 사건 연구 안에서만 쓰는 이름(LABELS를 덮는다)
 META = {   # 결과 변수 → (묶음, 설명). 표시 이름은 NAMES, LABELS(저장 시리즈), DERIVED(파생) 순
-    "kr_cd_d": ("household", "변동금리 대출의 기준 금리 가운데 하나다. 관측일 넷 중 사흘은 전날과 값이 같아 하루 반응은 작게 나오고 몇 주에 걸쳐 움직인다."),
+    "kr_cd_d": ("market", "변동금리 대출의 기준 금리 가운데 하나다. 관측일 넷 중 사흘은 전날과 값이 같아 하루 반응은 작게 나오고 몇 주에 걸쳐 움직인다."),
     "kr_corp_aa_d": ("firm", "우량 기업의 3년 차입 금리다."),
     "kr_spread_aa_d": ("firm", "회사채 AA- 3년 금리에서 국고채 3년 금리를 뺀 값이다. 회사채 금리는 같은 날 국고채 금리 변화의 약 0.9배만 움직여 왔다(2003년 이후 일별). 그래서 국고채 금리가 오르는 날에는 스프레드가 조금 줄어든다."),
     "kr_spread_bbb_d": ("firm", "비우량 기업 기준이다. 계산과 읽는 법은 신용 스프레드 AA-와 같다."),
-    "kr_kospi_d": ("firm", ""), "kr_kosdaq_d": ("firm", ""),
-    "kr_rate3_d": ("government", ""), "kr_rate10_d": ("government", ""),
-    "kr_fx_d": ("external", ""),
-    "kr_fx_jpy_d": ("external", "하나은행 고시 환율이다(원/달러·원/위안은 종가)."),
-    "kr_fx_cny_d": ("external", ""),
-    "kr_fflow_d": ("external", "사건 창의 k영업일 동안 외국인이 유가증권시장에서 순매수한 금액을 날마다 직전 영업일 시가총액으로 나눠 "
+    "kr_kospi_d": ("market", ""), "kr_kosdaq_d": ("market", ""),
+    "kr_rate3_d": ("market", ""), "kr_rate10_d": ("market", ""),
+    "kr_fx_d": ("market", ""),
+    "kr_fx_jpy_d": ("market", "하나은행 고시 환율이다(원/달러·원/위안은 종가)."),
+    "kr_fx_cny_d": ("market", ""),
+    "kr_fflow_d": ("market", "사건 창의 k영업일 동안 외국인이 유가증권시장에서 순매수한 금액을 날마다 직전 영업일 시가총액으로 나눠 "
                                "더한 값이다(양수 = 순매수)."),
 }
 

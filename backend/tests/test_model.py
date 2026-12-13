@@ -248,7 +248,7 @@ def test_determinism():
     a, b = build(con), build(con)
     assert dumps(a) == dumps(b) == dumps(ART) and a["version"] == ART["version"]
     assert len(a["version"]) == 12 and int(a["version"], 16) >= 0
-    assert a["schema"] == model.ARTIFACT_SCHEMA == 6
+    assert a["schema"] == model.ARTIFACT_SCHEMA == 7
     assert a["assumptions"] == model.ASSUMPTIONS and len(a["assumptions"]) == 6 and all(isinstance(s, str) for s in a["assumptions"])
     assert a["data_asof"] == "2025-01-01" and a["sample"] == {"start": "2000-01", "end": "2024-12"}
     assert a["periods"][0] == "2025-01" and len(a["periods"]) == 13

@@ -54,7 +54,7 @@ export function TypeStudies({ data, monthly, error, type, onType }: {
   return (
     <section className="panel" aria-labelledby="types-h">
       {head}
-      <p className="note">한국의 가계·기업·정부·국가 간 일별 시장 지표가 과거 같은 유형의 사건 뒤에 평균적으로 움직인 폭이다. 전망이 아니다.</p>
+      <p className="note">한국의 일별 시장 지표(시장·기업)가 과거 같은 유형의 사건 뒤에 평균적으로 움직인 폭이다. 전망이 아니다.</p>
       <fieldset className="types">
         <legend className="dim small">유형</legend>
         {ids.map((id) => (

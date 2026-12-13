@@ -1,12 +1,12 @@
 // 순수 함수: 단위 변환, 숫자 형식, URL 상태, 구간 판정, 기준모형 비율, 이슈 묶기
-import type { Auto, Bench, CollectResult, Groups, IssueEvent, OosCell, Outcome, StabCell, Status, TargetScore, TypeBand, TypeStudy } from './api'
+import type { Auto, Bench, CollectResult, Groups, Indicator, IssueEvent, OosCell, Outcome, StabCell, Status, TargetScore, TypeBand, TypeStudy } from './api'
 
 export const MINUS = '−'
 export const UVICORN = 'cd backend && .venv/bin/uvicorn kecho.api:app --port 8000'
 
 // 화면 상태 중 URL에 담는 것
 export type View = 'change' | 'level'
-export type Tab = 'scenario' | 'validation' | 'issues' | 'calendar'
+export type Tab = 'scenario' | 'validation' | 'issues' | 'calendar' | 'indicators'
 export const COMPARISONS = ['recursive', 'with_crisis', 'pre2020'] as const
 export type Cmp = (typeof COMPARISONS)[number]
 export const CMP_LABEL: Record<Cmp, string> = { recursive: '재귀 식별', with_crisis: '위기 구간 포함', pre2020: '2019년까지 표본' }
@@ -56,7 +56,7 @@ export function parseState(search: string): UrlState {
     shock: raw === null || raw.trim() === '' ? DEFAULT_SHOCK : snapShock(Number(raw)),
     v: v?.trim() || null, // 형식 검사는 API가 한다(틀리면 422를 화면에 보여 준다)
     view: q.get('view') === 'level' ? 'level' : 'change',
-    tab: tab === 'validation' || tab === 'issues' || tab === 'calendar' ? tab : 'scenario',
+    tab: tab === 'validation' || tab === 'issues' || tab === 'calendar' || tab === 'indicators' ? tab : 'scenario',
     cmp: COMPARISONS.filter((c) => cmp.includes(c)),
     type: ID.test(q.get('type') ?? '') ? q.get('type') : null,
     issue: ID.test(q.get('issue') ?? '') ? q.get('issue') : null,
@@ -95,16 +95,19 @@ export function fmtSigned(x: number, digits = 2): string {
 
 export const fmtBand = (lo: number, hi: number, d = 2) => `[${fmtSigned(lo, d)}, ${fmtSigned(hi, d)}]`
 export const fmtShock = (bp: number) => (bp === 0 ? '0' : fmtSigned(bp, 0)) + 'bp'
-export const responseUnit = (unit: string) => (unit === 'percent' ? '%' : '%p')
+export const responseUnit = (unit: string) => (unit === 'percent' ? '%' : unit === 'points' ? 'p' : '%p')
 
 const nf = (d: number) => new Intl.NumberFormat('ko-KR', { minimumFractionDigits: d, maximumFractionDigits: d })
 const NF = [nf(0), nf(1), nf(2)]
 
-/** 원자료 값 형식(시리즈 단위별): 금리 2자리 %, 환율 천 단위 구분 2자리 원, 지수 1자리 */
+/** 원자료 값 형식(시리즈 단위별): 금리 2자리 %, 환율 천 단위 구분 2자리 원, 지수 1자리, 천달러는 억 달러, 십억원은 조 원 */
 export function fmtLevel(x: number, unit: string): string {
   if (unit === '%') return NF[2].format(x) + '%'
+  if (unit === '%p') return NF[2].format(x) + '%p'
   if (unit === '원') return NF[2].format(x) + '원'
   if (unit === '지수') return NF[1].format(x)
+  if (unit === '천달러') return NF[1].format(x / 1e5) + '억 달러'
+  if (unit === '십억원') return NF[1].format(x / 1e3) + '조 원'
   return NF[2].format(x)
 }
 
@@ -119,6 +122,30 @@ export function fmtChange(last: number | null | undefined, prev: number | null |
   const u = pp ? '%p' : '%'
   const r = Number(d.toFixed(2))
   return { text: fmtSigned(d) + u, sr: r === 0 ? '변동 없음' : `${Math.abs(r).toFixed(2)}${u} ${r > 0 ? '상승' : '하락'}` }
+}
+
+/** 지표 변화 한 칸: log 변환은 % 변화율, level은 차이(단위 %는 %p, 지수는 p, 그 밖은 단위 그대로). 비교 값이 없거나 log인데 0 이하면 null */
+function indChange(x: Indicator, last: number, base: number | undefined): string | null {
+  if (base === undefined || (x.transform === 'log' && (base <= 0 || last <= 0))) return null
+  if (x.transform === 'log') return fmtSigned((last / base - 1) * 100) + '%'
+  return fmtSigned(last - base) + (x.unit === '%' ? '%p' : x.unit === '지수' ? 'p' : x.unit)
+}
+
+/** 지표 표의 한 줄: 최근 값과 그 기간, 직전 대비, 1년 전 대비(월 12칸·분기 4칸 전, 일별은 없음). 관측이 없으면 null */
+export function indicatorRow(x: Indicator) {
+  const r = x.recent
+  if (!r.length) return null
+  const [period, last] = r[r.length - 1]
+  const ago = (k: number) => r[r.length - 1 - k]?.[1]
+  const year = x.freq === 'M' ? 12 : x.freq === 'Q' ? 4 : 0
+  return { period, value: fmtLevel(last, x.unit), prev: indChange(x, last, ago(1)), yoy: year ? indChange(x, last, ago(year)) : null }
+}
+
+/** 스파크라인 polyline의 points(0~w, 0~h 상자, 위가 큰 값). 점이 둘보다 적으면 빈 글자, 변화가 없으면 가운데 가로선 */
+export function sparkPoints(vs: number[], w: number, h: number): string {
+  if (vs.length < 2) return ''
+  const lo = Math.min(...vs), range = Math.max(...vs) - lo
+  return vs.map((v, i) => `${((i / (vs.length - 1)) * w).toFixed(1)},${(range ? h - ((v - lo) / range) * h : h / 2).toFixed(1)}`).join(' ')
 }
 
 /** 타일들의 일별 관측 중 가장 최근 날짜('YYYY-MM-DD'). 없으면 null */

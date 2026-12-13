@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, fetchMeta, type IssueEvent, type OosCell, type StabCell, type TargetScore } from './api'
+import { ApiError, fetchMeta, type Indicator, type IssueEvent, type OosCell, type StabCell, type TargetScore } from './api'
 import {
   MINUS, addMonths, autoLine, countExcl, dayAge, excludesZero, fmtBand, fmtChange, fmtLevel, fmtShock, fmtSigned,
-  byGroup, outcomeExtra, reaction, relatedCountries, sampleText, typeOfIssue, variantCell, windowText,
+  byGroup, indicatorRow, responseUnit, sparkPoints, outcomeExtra, reaction, relatedCountries, sampleText, typeOfIssue, variantCell, windowText,
   countryName, kst, newIssues, newestDaily, parseState, pollDue, relTime, reviewSummary, safeUrl, serializeState, since, isStale,
   neighbors, seriesSummary, tileSeries, tileStart,
   sourceName, lpMark, preTMax, lpCounts,
@@ -37,7 +37,13 @@ describe('숫자 형식', () => {
   it('원자료 값은 시리즈 단위별로', () => {
     expect(fmtLevel(1337.66, '원')).toBe('1,337.66원')
     expect(fmtLevel(3.861, '%')).toBe('3.86%')
+    expect(fmtLevel(0.664, '%p')).toBe('0.66%p')
     expect(fmtLevel(120.73, '지수')).toBe('120.7')
+    expect(fmtLevel(6_250_000_000, '천달러')).toBe('62,500.0억 달러')
+    expect(fmtLevel(2_500_000, '십억원')).toBe('2,500.0조 원')
+    expect(responseUnit('percent')).toBe('%')
+    expect(responseUnit('points')).toBe('p')
+    expect(responseUnit('percentage points')).toBe('%p')
   })
 })
 
@@ -50,6 +56,10 @@ describe('URL 상태', () => {
     const q = serializeState({ ...s, cmp: [...s.cmp], ...ISSUE_DEFAULTS })
     expect(q).toBe('?shock_bp=-45&v=160b90d99d29&view=level&tab=validation&cmp=recursive,pre2020')
     expect(parseState(q)).toEqual({ ...s, ...ISSUE_DEFAULTS })
+  })
+  it('지표 탭 주소', () => {
+    expect(parseState('?tab=indicators').tab).toBe('indicators')
+    expect(serializeState(parseState('?tab=indicators'))).toBe('?shock_bp=25&view=change&tab=indicators')
   })
   it('잘못된 값은 버리거나 슬라이더 값으로 맞춘다', () => {
     const s = parseState('?shock_bp=500&view=3d&tab=x&cmp=pre2020,bogus,recursive,pre2020')
@@ -455,7 +465,7 @@ describe('이슈 상세', () => {
   it('경제 주체별 묶기: groups 순서, 묶음 안은 결과 순서, 모르는 묶음은 이름 없는 마지막, groups가 없으면 하나', () => {
     const o = (group?: string) => ({ label: 'L', unit: 'percent', group })
     const outs = { a: o('firm'), b: o('household'), c: o('firm'), d: o('?'), e: o() }
-    const groups = { household: { label: '가계', note: 'n1' }, firm: { label: '기업', note: 'n2' }, external: { label: '국가 간', note: '' } }
+    const groups = { household: { label: '가계', note: 'n1' }, firm: { label: '기업', note: 'n2' }, people: { label: '국민', note: '' } }
     expect(byGroup(outs, groups).map((g) => [g.key, g.label, g.ids])).toEqual([['household', '가계', ['b']], ['firm', '기업', ['a', 'c']], ['', '', ['d', 'e']]])
     expect(byGroup(outs, groups, ['c', 'a']).map((g) => g.ids)).toEqual([['c', 'a']])
     expect(byGroup(outs, undefined).map((g) => g.ids)).toEqual([['a', 'b', 'c', 'd', 'e']])
@@ -463,15 +473,15 @@ describe('이슈 상세', () => {
   it('과거 반응 묶음: 주체별 행, 없는 지표는 자료 없음, 작은 값은 넷째 자리', () => {
     const band = (m: number, lo: number, hi: number) => ({ mean: [m], se: [], lo68: [], hi68: [], lo90: [lo], hi90: [hi], n: [90], r2: [] })
     const outs = {
-      cd: { label: 'CD', unit: 'percentage points', group: 'household' }, fx: { label: '원/달러', unit: 'percent', group: 'external' },
-      cny: { label: '원/위안', unit: 'percent', group: 'external' }, flow: { label: '순매수', unit: 'percent', group: 'external' },
+      cd: { label: 'CD', unit: 'percentage points', group: 'household' }, fx: { label: '원/달러', unit: 'percent', group: 'market' },
+      cny: { label: '원/위안', unit: 'percent', group: 'market' }, flow: { label: '순매수', unit: 'percent', group: 'market' },
     }
-    const groups = { household: { label: '가계', note: '' }, firm: { label: '기업', note: '' }, external: { label: '국가 간', note: '' } }
+    const groups = { household: { label: '가계', note: '' }, firm: { label: '기업', note: '' }, market: { label: '시장', note: '' } }
     const t = { available: true, label: 'x', category: null, main: { cd: band(0.5, 0.2, 0.8), fx: band(0.3, 0.1, 0.5), flow: band(0.02, 0.01, 0.03) } }
     const r = reaction(t, outs, groups)
     expect(r.groups.map((g) => [g.label, g.rows.map((x) => [x.id, x.value])])).toEqual([
       ['가계', [['cd', '+0.50%p']]],
-      ['국가 간', [['fx', '+0.30%'], ['cny', null], ['flow', '+0.0200%']]],
+      ['시장', [['fx', '+0.30%'], ['cny', null], ['flow', '+0.0200%']]],
     ])
     expect(reaction(t, outs).groups.length).toBe(1)
   })
@@ -569,5 +579,41 @@ describe('월간 반응 표시', () => {
     }
     expect(lpCounts(bands, 't', [0, 1, 2], 2.935)).toEqual({ two: 2, one: 2 })
     expect(lpCounts(bands, 't', [1], 2.935)).toEqual({ two: 0, one: 1 })
+  })
+})
+
+describe('지표 탭 표 도우미', () => {
+  const ind = (p: Partial<Indicator>): Indicator => ({
+    id: 'x', group: 'people', label: 'X', unit: '지수', transform: 'level', freq: 'M', source: 'ecos',
+    start: null, end: null, n: 0, first_seen: null, release: null, recent: [], ...p,
+  })
+  const run = (n: number, f: (i: number) => number): [string, number][] => Array.from({ length: n }, (_, i) => [addMonths('2025-11', i), f(i)])
+  it('수집 전이면 null', () => {
+    expect(indicatorRow(ind({}))).toBe(null)
+  })
+  it('log 변환은 % 변화율, 월은 12칸 전과 비교', () => {
+    const r = indicatorRow(ind({ transform: 'log', unit: '천달러', recent: run(13, (i) => 1e7 * (100 + i)) }))
+    expect(r).toEqual({ period: '2026-11', value: '11,200.0억 달러', prev: '+0.90%', yoy: '+12.00%' })
+  })
+  it('level은 차이: %는 %p, 지수는 p. 12칸 전이 없으면 1년 전 대비 없음', () => {
+    expect(indicatorRow(ind({ unit: '%', recent: [['2026-10', 3.5], ['2026-11', 3.25]] }))).toEqual({ period: '2026-11', value: '3.25%', prev: `${MINUS}0.25%p`, yoy: null })
+    expect(indicatorRow(ind({ recent: [['2026-10', 90], ['2026-11', 90.5]] }))?.prev).toBe('+0.50p')
+    expect(indicatorRow(ind({ unit: '%p', recent: [['2026-10', 0.5], ['2026-11', 0.7]] }))?.prev).toBe('+0.20%p')
+  })
+  it('분기는 4칸 전, 일별은 1년 전 대비 없음, 처음 값만 있으면 직전 대비 없음', () => {
+    const q = indicatorRow(ind({ freq: 'Q', transform: 'log', unit: '십억원', recent: [['2025-Q3', 1e5], ['2025-Q4', 101e3], ['2026-Q1', 102e3], ['2026-Q2', 103e3], ['2026-Q3', 105e3]] }))
+    expect(q).toEqual({ period: '2026-Q3', value: '105.0조 원', prev: '+1.94%', yoy: '+5.00%' })
+    const d = indicatorRow(ind({ freq: 'D', recent: run(300, (i) => i + 1) }))
+    expect(d?.yoy).toBe(null)
+    expect(indicatorRow(ind({ recent: [['2026-11', 5]] }))).toMatchObject({ prev: null, yoy: null })
+  })
+  it('log인데 값이 0 이하면 변화율 없음', () => {
+    expect(indicatorRow(ind({ transform: 'log', recent: [['2026-10', 0], ['2026-11', 5]] }))?.prev).toBe(null)
+  })
+  it('스파크라인 점: 위가 큰 값, 점이 둘보다 적으면 빈 글자, 변화가 없으면 가운데 가로선', () => {
+    expect(sparkPoints([1, 3, 2], 100, 20)).toBe('0.0,20.0 50.0,0.0 100.0,10.0')
+    expect(sparkPoints([5], 100, 20)).toBe('')
+    expect(sparkPoints([], 100, 20)).toBe('')
+    expect(sparkPoints([4, 4, 4], 100, 20)).toBe('0.0,10.0 50.0,10.0 100.0,10.0')
   })
 })

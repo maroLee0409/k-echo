@@ -209,6 +209,8 @@ tbody th.wrap { white-space: normal; min-width: 14em; } /* 긴 계열 이름은 
 td.nowrap { white-space: nowrap; }
 .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 td .band { font-size: 11px; color: var(--ink-3); }
+.spark { width: 96px; height: 24px; overflow: visible; vertical-align: middle; }
+.spark polyline { fill: none; stroke: var(--accent-ink); stroke-width: 1.5; stroke-linejoin: round; }
 .mark { color: var(--ink); font-weight: 700; margin-left: 2px; }
 td.lose { background: var(--lose-bg); font-weight: 700; }
 .controls-row { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-top: 10px; }

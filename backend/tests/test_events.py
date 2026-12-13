@@ -192,17 +192,19 @@ def test_block_fields():
     assert list(a) == ["method", "instrument", "window", "horizons", "outcomes", "groups", "normalization", "sample",
                        "sample_with_crisis", "limits", "warnings", "irf", "irf_with_crisis"]
     assert a["instrument"] == INSTRUMENT and a["horizons"] == HORIZONS == [1, 2, 5, 10, 20] and a["window"] == WINDOW
-    assert a["groups"] == events.groups() and list(a["groups"]) == ["household", "firm", "government", "external"]
-    assert [x["label"] for x in a["groups"].values()] == ["가계", "기업", "정부", "국가 간"] and a["horizons"] == HORIZONS
-    assert list(a["outcomes"]) == OUTCOMES and len(OUTCOMES) == 12
+    assert a["groups"] == events.groups() and list(a["groups"]) == ["market", "household", "firm", "government", "people"]
+    assert [x["label"] for x in a["groups"].values()] == ["시장", "가계", "기업", "정부", "국민"] and a["horizons"] == HORIZONS
+    assert list(a["outcomes"]) == OUTCOMES == ["kr_fx_d", "kr_fx_jpy_d", "kr_fx_cny_d", "kr_rate3_d", "kr_rate10_d", "kr_cd_d", "kr_kospi_d",
+                                              "kr_kosdaq_d", "kr_fflow_d", "kr_corp_aa_d", "kr_spread_aa_d", "kr_spread_bbb_d"]
+    assert [o["group"] for o in a["outcomes"].values()] == ["market"] * 9 + ["firm"] * 3
     assert all(list(o) == ["label", "transform", "unit", "group", "start", "note"] for o in a["outcomes"].values())
-    assert a["outcomes"]["kr_fx_d"] == {"label": "원/달러 환율", "transform": "log", "unit": "percent", "group": "external",
+    assert a["outcomes"]["kr_fx_d"] == {"label": "원/달러 환율", "transform": "log", "unit": "percent", "group": "market",
                                         "start": min(raw0["kr_fx_d"]), "note": ""}
-    assert a["outcomes"]["kr_rate3_d"]["unit"] == "percentage points" and a["outcomes"]["kr_rate3_d"]["group"] == "government"
+    assert a["outcomes"]["kr_rate3_d"]["unit"] == "percentage points" and a["outcomes"]["kr_rate3_d"]["group"] == "market"
     assert a["outcomes"]["kr_fflow_d"]["transform"] == "sum" and a["outcomes"]["kr_fflow_d"]["unit"] == "percent"
     assert a["outcomes"]["kr_spread_bbb_d"]["start"] == min(raw0["kr_spread_bbb_d"]) > min(raw0["kr_spread_aa_d"])   # 짧은 이력
     assert a["outcomes"]["kr_spread_aa_d"]["label"] == "신용 스프레드 AA-" and a["outcomes"]["kr_cd_d"]["label"] == LABELS["kr_cd_d"]
-    assert {o["group"] for o in a["outcomes"].values()} == set(a["groups"]) and all(type(o["note"]) is str for o in a["outcomes"].values())
+    assert {o["group"] for o in a["outcomes"].values()} == {"market", "firm"} <= set(a["groups"]) and all(type(o["note"]) is str for o in a["outcomes"].values())
     assert a["limits"] == us_limits(raw0) and a["limits"][:6] == LIMITS and len(LIMITS) == 6 and a["warnings"] == []
     assert LIMITS[4:] == events.OUTCOME_LIMITS
     assert a["sample"]["exclude"] == SPEC["instrument_exclude"] and a["sample_with_crisis"]["exclude"] == SPEC["with_crisis_exclude"]
@@ -560,9 +562,9 @@ def test_studies_shape():
     assert plain["horizons"] == HORIZONS
     assert list(plain) == ["horizons", "groups", "outcomes", "types"] and plain["groups"] == events.groups()
     assert list(plain["outcomes"]) == OUTCOMES and all(list(o) == ["label", "unit", "group", "start", "note"] for o in plain["outcomes"].values())
-    assert plain["outcomes"]["kr_fflow_d"] == {"label": events.DERIVED["kr_fflow_d"][0], "unit": "percent", "group": "external",
+    assert plain["outcomes"]["kr_fflow_d"] == {"label": events.DERIVED["kr_fflow_d"][0], "unit": "percent", "group": "market",
                                                "start": min(raw["kr_fflow_d"]), "note": events.META["kr_fflow_d"][1]}
-    assert plain["outcomes"]["kr_cd_d"]["group"] == "household" and plain["outcomes"]["kr_cd_d"]["unit"] == "percentage points"
+    assert plain["outcomes"]["kr_cd_d"]["group"] == "market" and plain["outcomes"]["kr_cd_d"]["unit"] == "percentage points"
     g = plain["types"]["geo"]
     assert list(g) == ENTRY and g["available"] and g["category"] is None and g["source"] is None
     assert (g["label"], g["method"], g["rule"]) == (TYPES["geo"][5], "daily", "same_day") and len(g["limits"]) == 7

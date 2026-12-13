@@ -66,7 +66,7 @@ export interface StudyBand extends Band {
   r2: number[]
 }
 export interface Outcome { label: string; unit: string; transform?: string; group?: string; start?: string; note?: string }
-/** 경제 주체 묶음(가계·기업·정부·국가 간). 키 순서가 화면 순서다. 옛 자료에는 없다 */
+/** 묶음(시장·가계·기업·정부·국민). 키 순서가 화면 순서다. 옛 자료에는 없다 */
 export type Groups = Record<string, { label: string; note: string }>
 interface StudySample { start: string; end: string; n: number; exclude: Range[] }
 export interface EventStudyMeta {
@@ -248,12 +248,21 @@ export interface LpType {
   available: boolean; label: string; reason?: string
   unit?: string; shock?: LpShock; exclude?: Range[]; target?: string; cells?: number; crit?: number
   main?: Record<string, LpBand>; all?: Record<string, LpBand>; variants?: LpVariant[]; limits?: string[]
+  agents?: { cells: number; crit: number; main: Record<string, LpBand>; note: string } // 주체별 대표 지표(주 표본만)
 }
 export interface MonthlyLp {
   horizons: number[]; table: number[]; lags: number; pre: number[]; mde_factor: number
   groups: Groups; outcomes: Record<string, Outcome>; types: Record<string, LpType>
 }
 export const fetchMonthlyLp = (signal: AbortSignal) => get<MonthlyLp>('monthly-lp', {}, signal)
+
+/** 주체별 대표 지표 한 개. recent = 끝에서 일 260·월 120·분기 40개(오름차순, 변환 전 원자료). 아직 수집 전이면 n 0, 날짜 null, recent [] */
+export interface Indicator {
+  id: string; group: string; label: string; unit: string; transform: 'log' | 'level'; freq: 'D' | 'M' | 'Q'; source: string
+  start: string | null; end: string | null; n: number; first_seen: string | null; release: string | null; recent: [string, number][]
+}
+export interface Indicators { groups: Groups; indicators: Indicator[] }
+export const fetchIndicators = (version: string | null, signal: AbortSignal) => get<Indicators>('indicators', { version }, signal)
 /** 검토: 승인·기각·자동으로 되돌리기. 404 = 모르는 id(또는 경로가 아직 없음), 422 = 잘못된 값 */
 /** 수집기 한 번 실행 결과(출처별). 409 = 이미 실행 중 */
 export interface CollectSource { source: string; fetched?: number; new?: number; decisions?: number; skipped?: number; latest?: string | null; error?: string | null }

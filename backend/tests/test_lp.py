@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import warnings
+from statistics import NormalDist
 
 import numpy as np
 import pandas as pd
@@ -167,12 +168,20 @@ def test_block():
     b = BLOCK
     json.dumps(b, allow_nan=False)                                          # NaN 없음
     assert (b["horizons"], b["table"], b["lags"], b["pre"], b["mde_factor"]) == (list(range(13)), [0, 1, 3, 6, 12], 12, [1, 3, 6], 2.8)
-    assert list(b["groups"]) == ["shock", "household", "firm", "government", "external"]
+    assert list(b["groups"]) == ["shock", "market", "household", "firm", "government", "people"]
     assert b["groups"]["household"] == {"label": "가계", "note": ""} and b["groups"]["shock"]["label"] == "충격 확인"
     assert list(b["outcomes"]) == ["kr_impp_oil", "us_rate", "kr_impp", "kr_cpi", "kr_tot", "kr_rate", "kr_loan_hh",
-                                   "kr_loan_firm", "kr_spread_aa"]
+                                   "kr_loan_firm", "kr_spread_aa", "kr_ccsi", "kr_cons", "kr_bsi", "kr_exp", "kr_base", "kr_fxres",
+                                   "kr_emp", "kr_unemp"]
     assert b["outcomes"]["kr_cpi"]["unit"] == "percent" and b["outcomes"]["kr_loan_hh"]["unit"] == "percentage points"
     assert b["outcomes"]["kr_spread_aa"]["group"] == "firm" and b["outcomes"]["us_rate"]["group"] == "shock"
+    assert {s: o["group"] for s, o in b["outcomes"].items() if s != "us_rate" and s != "kr_impp_oil"} == {   # 새 묶음
+        "kr_impp": "firm", "kr_cpi": "people", "kr_tot": "firm", "kr_rate": "market", "kr_loan_hh": "household", "kr_loan_firm": "firm",
+        "kr_spread_aa": "firm", "kr_ccsi": "household", "kr_cons": "household", "kr_bsi": "firm", "kr_exp": "firm", "kr_base": "government",
+        "kr_fxres": "government", "kr_emp": "people", "kr_unemp": "people"}
+    assert [b["outcomes"][s]["unit"] for s in ("kr_ccsi", "kr_bsi", "kr_exp", "kr_fxres", "kr_cons", "kr_base", "kr_emp", "kr_unemp")] == [
+        "points", "points", "percent", "percent", "percent", "percentage points", "percentage points", "percentage points"]
+    assert all(o["note"] for o in b["outcomes"].values())
     assert list(b["types"]) == ["energy", "us_mp"]
     for t, outs, cells, crit in (("energy", ["kr_impp_oil", "kr_impp", "kr_cpi", "kr_tot"], 15, 2.935),
                                  ("us_mp", ["us_rate", "kr_rate", "kr_loan_hh", "kr_loan_firm", "kr_spread_aa"], 20, 3.023)):
@@ -238,6 +247,38 @@ def test_unavailable():
     assert block(RAW, MON, SPEC, None)["types"]["us_mp"]["variants"] == []                   # 일별 kappa가 없어도 주 결과는 나온다
     spread = {k: v for k, v in RAW.items() if k != "kr_rate3_d"}
     assert "kr_spread_aa" in block(spread, MON, SPEC, KAPPA_D)["types"]["us_mp"]["reason"]
+
+
+def test_agents():
+    """주체 지표 가족: 유형의 결과 변수에 없는 AGENTS 가운데 원자료가 있는 것만, 칸 수·crit는 이 가족의 칸으로 따로 센다.
+    시리즈가 없으면 그 지표만 빠지고, 기존 숫자(main·all·variants·cells·crit)는 가족을 더해도 그대로다."""
+    assert "agents" not in BLOCK["types"]["energy"]                           # 기본 합성 자료: kr_cpi는 energy의 결과 변수라 겹친다
+    base = BLOCK["types"]["us_mp"]["agents"]
+    assert list(base) == ["cells", "crit", "main", "note"] and list(base["main"]) == ["kr_cpi"] and base["cells"] == len(TABLE)
+    assert base["note"].startswith("유형마다 미리 정한 전달 경로가 아니라") and "다음 달 값" in base["note"]
+    idx = lp.axis(*MON.values(), RAW["kr_corp_aa_d"])                        # 독립 계산: 주 표본, us_mp의 환산
+    c = SPEC["shock_size"] / MON["us_mps_kappa"]["2022-12"]
+    got = band(lp.series("kr_cpi", RAW, MON, idx), lp.monthly_obs(MON["us_mps"], idx), c, idx, EX)
+    assert base["main"]["kr_cpi"] == got
+    rng = np.random.default_rng(7)
+    ms = list(MON["kr_cpi"])
+    walk = lambda sd: np.cumsum(sd * rng.standard_normal(len(ms)))   # noqa: E731
+    extra = {"kr_ccsi": 100 + walk(1.0), "kr_exp": 1e6 * np.exp(walk(0.01)), "kr_unemp": 3 + walk(0.05)}
+    mon = dict(MON, **{s: dict(zip(ms, x.tolist())) for s, x in extra.items()})
+    more = block(RAW, mon, SPEC, KAPPA_D)["types"]
+    for t in ("energy", "us_mp"):
+        for k in ("cells", "crit", "main", "all", "variants", "shock", "limits"):   # 가족을 더해도 기존 숫자 그대로
+            assert more[t][k] == BLOCK["types"][t][k], (t, k)
+    en, us = more["energy"]["agents"], more["us_mp"]["agents"]
+    assert list(en["main"]) == ["kr_ccsi", "kr_exp", "kr_unemp"]               # kr_cpi는 energy의 결과 변수
+    assert list(us["main"]) == ["kr_ccsi", "kr_exp", "kr_cpi", "kr_unemp"]     # AGENTS 순서, 원자료가 없는 것은 뺀다
+    for a, n in ((en, 3), (us, 4)):
+        assert a["cells"] == n * len(TABLE) and a["crit"] == round(NormalDist().inv_cdf(1 - 0.025 / a["cells"]), 6)
+        assert all(len(r["mean"]) == 13 and len(r["pre_t"]) == len(PRE) for r in a["main"].values())
+    assert us["main"]["kr_cpi"] == base["main"]["kr_cpi"]                      # 다른 지표가 있어도 한 지표의 숫자는 같다
+    less = block(RAW, {k: v for k, v in mon.items() if k != "kr_ccsi"}, SPEC, KAPPA_D)["types"]["us_mp"]["agents"]
+    assert list(less["main"]) == ["kr_exp", "kr_cpi", "kr_unemp"] and less["cells"] == 3 * len(TABLE)   # 그 지표만 빠진다
+    assert all(less["main"][s] == us["main"][s] for s in less["main"])
 
 
 if __name__ == "__main__":
