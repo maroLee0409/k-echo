@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kecho import bvar, echo, events, lp, model  # noqa: E402
+from kecho import big, bvar, echo, events, lp, model  # noqa: E402
 from kecho.ingest import SCHEMA, store  # noqa: E402
 from kecho.model import (SPEC, bands, baseline, bootstrap, build, dummies, dumps, first_stage, fit,  # noqa: E402
                         irf, rebuild, resample, response, simulate)
@@ -248,7 +248,7 @@ def test_determinism():
     a, b = build(con), build(con)
     assert dumps(a) == dumps(b) == dumps(ART) and a["version"] == ART["version"]
     assert len(a["version"]) == 12 and int(a["version"], 16) >= 0
-    assert a["schema"] == model.ARTIFACT_SCHEMA == 8
+    assert a["schema"] == model.ARTIFACT_SCHEMA == 9
     assert a["assumptions"] == model.ASSUMPTIONS and len(a["assumptions"]) == 6 and all(isinstance(s, str) for s in a["assumptions"])
     assert a["data_asof"] == "2025-01-01" and a["sample"] == {"start": "2000-01", "end": "2024-12"}
     assert a["periods"][0] == "2025-01" and len(a["periods"]) == 13
@@ -330,7 +330,9 @@ def test_monthly_unchanged():
     mp = events.apply(raw, events.review(synth_db()))[0]
     mlp = lp.block(mp, lp.load(synth_db(), "2025-01-01"), SPEC, kd)       # 월간 국지투영: 같은 입력으로 다시 부른 것
     assert ART["monthly_lp"] == mlp and mlp["types"]["us_mp"]["available"]
-    assert ART["echo"] == echo.block(mp, lp.load(synth_db(), "2025-01-01"), echo.load(synth_db(), "2025-01-01"))   # 같은 입력으로 다시 부른 것
+    ech = echo.block(mp, lp.load(synth_db(), "2025-01-01"), echo.load(synth_db(), "2025-01-01"))   # 같은 입력으로 다시 부른 것
+    ech["big"] = big.block(ech, mp)                                       # 7단계: 빌드와 같은 순서로 big을 붙인다(사건마다 "b"도)
+    assert ART["echo"] == ech
     assert not mlp["types"]["energy"]["available"] and "ev_energy" in mlp["types"]["energy"]["reason"]   # 합성 DB에 OPEC 계열과 월간 물가 시리즈가 없다
 
 
@@ -427,11 +429,15 @@ def test_review_build():
 def test_echo_inputs():
     """echo 블록: 합성 DB에는 FOMC 사건뿐이고 분기 자료가 없다. 분기 원자료(kr_gdp)가 생기면 version과 echo의 분기 기록만 바뀐다."""
     e = ART["echo"]
-    assert ART["schema"] == 8 and list(e["types"]) == list(echo.TYPES) and e["now"]["date"] == max(events.load(synth_db(), "2025-01-01")["kr_fx_d"])
+    assert ART["schema"] == 9 and list(e["types"]) == list(echo.TYPES) and e["now"]["date"] == max(events.load(synth_db(), "2025-01-01")["kr_fx_d"])
     us = e["types"]["us_mp"]
     assert us["n"] > 100 and us["skipped"] > 0 and all(not e["types"][t]["events"] for t in echo.TYPES if t != "us_mp")
     assert all(x["q"] == {"kr_gdp": [None] * 4} for x in us["events"])
     assert e["check"]["us_mp"]["available"] and not e["check"]["eu_mp"]["available"]
+    g = e["big"]                                                       # 7단계: 큰 움직임 블록(이웃 사건마다 "b"도 붙는다)
+    assert list(g["check"]) == ["regime", "both"] and list(g["check"]["regime"]) == list(big.SERIES) and g["hs"] == [1, 5]
+    assert all(list(x["b"]) == list(big.SERIES) for x in us["events"]) and list(g["now"]) == list(big.SERIES)
+    assert echo.meta(e)["big"] == g
     con = synth_db()
     store(con, "kr_gdp", {"%d-Q%d" % (2000 + i // 4, i % 4 + 1): 1000 * float(np.exp(0.005 * i)) for i in range(100)}, "2025-02-01")
     b = build(con)

@@ -586,3 +586,9 @@ export function echoCheckLine(label: string, h: number, c: EchoCell | undefined)
   const ratio = c.ratio_zero == null ? '—' : `${fmtNum(c.ratio_zero, 2)}배`
   return `${label} ${h}영업일: 이웃의 최소~최대 범위 안에 실제 값이 든 비율 ${pct}, 이웃 평균의 제곱오차는 '변화 없음'으로 본 것의 ${ratio}(과거 사건 ${c.n}건).`
 }
+
+/** 비율 → 정수 퍼센트. 없으면 '—' */
+export const pct = (x: number | null | undefined) => (x == null ? '—' : `${Math.round(x * 100)}%`)
+
+/** 브라이어 기량 = 1 − 모형/기준. 기준이 0이거나 값이 없으면 null */
+export const bigSkill = (model: number | null | undefined, base: number | null | undefined) => (model == null || base == null || base === 0 ? null : 1 - model / base)

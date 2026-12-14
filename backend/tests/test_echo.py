@@ -504,6 +504,12 @@ def test_check_function():
     assert list(u["cells"]["kr_rate3_d"]) == ["1", "5", "20"]
 
 
+def test_meta_big():
+    """meta는 big을 그대로 싣는다(없으면 None). echo는 big을 가져오지 않는다."""
+    assert echo.meta(BLK)["big"] is None and "big" not in sys.modules["kecho.echo"].__dict__
+    assert echo.meta(dict(BLK, big={"x": 1}))["big"] == {"x": 1}
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

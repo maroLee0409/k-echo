@@ -305,6 +305,27 @@ export interface EchoMeta {
   now?: { date: string; cpi_month: string; features: Record<string, number | null> } // 없으면 '지금 일어난다면'을 못 쓴다
   check: Record<string, EchoCheck>
   limits: string[]
+  big?: EchoBigMeta | null
+}
+/** 큰 움직임(평소 기준의 몇 배): 7단계. 옛 아티팩트에는 없다 */
+export interface EchoBigScore {
+  n: number; rate: number; groups: number
+  brier: { m0: number; mc: number; e: number; m1: number; m2: number }
+  auc: Record<'m0' | 'v' | 'e' | 'm1' | 'm2', number | null>
+  t: Record<'m1_m0' | 'm2_m1' | 'm2_m0' | 'e_m0', number | null> & { m1_mc?: number | null } // m1_mc는 옛 산출물에 없다
+}
+export interface EchoBigCheck { all: EchoBigScore | null; types: Record<string, EchoBigScore | null>; verified: { vol: boolean; echo: boolean }; coef: { m1: number[]; m2: number[] } | null }
+export interface EchoBigMeta {
+  q: number; win: number; lam: number; hs: number[]; series: string[]; min_train: number; t_star: number; k: number
+  now: Record<string, { date: string; thr: (number | null)[]; v: (number | null)[] } | null> | null
+  check: Record<string, Record<string, Record<string, EchoBigCheck>>> // 기준 → 지표 → 영업일(문자열) → 칸
+  limits: string[]
+}
+export interface EchoBigCell { thr: number; ratio: number | null; base: [number, number]; nb: [number, number]; p_vol: number | null; p_echo: number | null }
+export interface EchoBig {
+  hs: number[]; q: number; win: number
+  cells: Record<string, (EchoBigCell | null)[]> // 지표 → hs마다
+  neighbors: Record<string, Record<string, (number | null)[]>>
 }
 export type EchoPaths = Record<string, (number | null)[]>
 export interface EchoSummary { n: number[]; median: (number | null)[]; min: (number | null)[]; max: (number | null)[]; up: number[] }
@@ -314,6 +335,7 @@ export interface EchoResult {
   scale: Record<string, number>
   neighbors: ({ date: string; size: number | null; distance: number | null; d_size: number | null; d_regime: number | null; features: Record<string, number | null> } & Record<Freq, EchoPaths>)[]
   summary: Record<Freq, Record<string, EchoSummary>>
+  big?: EchoBig | null
 }
 export const fetchEchoMeta = (version: string | null, signal: AbortSignal) => get<EchoMeta>('echo/meta', { version }, signal)
 export const fetchEcho = (version: string | null, p: { type: string; date: string; size: number | null; k: number }, signal: AbortSignal) =>

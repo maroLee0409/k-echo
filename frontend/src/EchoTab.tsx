@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { asError, fetchEcho, fetchEchoMeta, type ApiError, type EchoMeta, type EchoOutcome, type EchoResult, type Freq } from './api'
+import { asError, fetchEcho, fetchEchoMeta, type ApiError, type EchoBig, type EchoBigMeta, type EchoMeta, type EchoOutcome, type EchoResult, type Freq } from './api'
 import { Chart, DASH, LineKey, palette, type Option, type Palette } from './Chart'
 import { GroupRow } from './EventStudy'
 import {
-  MINUS, UVICORN, apiLine, byGroup, echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, fmtDigits, fmtNum, fmtSigned, parseSize, responseUnit, type UrlState,
+  MINUS, UVICORN, apiLine, bigSkill, byGroup, echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, fmtDigits, fmtNum, fmtSigned, parseSize, pct, responseUnit, type UrlState,
 } from './lib'
 
 const MARKET = ['kr_fx_d', 'kr_rate3_d', 'kr_kospi_d'] // 시장 작은 차트 셋(표는 일별 12개 모두)
@@ -117,6 +117,104 @@ function EchoTable({ id, title, caption, f, meta, r }: { id: string; title: stri
         </table>
       </div>
     </details>
+  )
+}
+
+const bigCount = (b: [number, number], withPct: boolean) => (b[1] ? `${b[1]}건 중 ${b[0]}건${withPct ? ` (${pct(b[0] / b[1])})` : ''}` : '—')
+
+/** 큰 움직임 표: 지표 × 영업일(6행). 실제 열은 과거 사건을 기준으로 골랐을 때만. 가능성은 검증을 통과한 칸만 */
+function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResult }) {
+  const rows = MARKET.filter((id) => big.cells[id]).flatMap((id) => big.hs.map((h, i) => ({ id, h, c: big.cells[id]?.[i] ?? null })))
+  const cut = Math.round((1 - big.q) * 100)
+  return (
+    <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-big">
+      <table>
+        <caption id="echo-big">사건 뒤 시장이 평소보다 크게 {r.query.now ? '움직일지' : '움직였는지'}. 평소 기준은 지난 {big.win}개 같은 기간 변화의 크기 가운데 상위 {cut}%의 경계다.</caption>
+        <thead>
+          <tr>
+            <th scope="col">지표, 기간</th>
+            <th scope="col" className="num">평소 기준</th>
+            {!r.query.now && <th scope="col" className="num">실제</th>}
+            <th scope="col" className="num">같은 유형 과거 사건</th>
+            <th scope="col" className="num">이웃</th>
+            <th scope="col" className="num">가능성</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ id, h, c }) => {
+            const o = meta.outcomes.daily[id]
+            const u = responseUnit(o?.unit ?? 'percent')
+            return (
+              <tr key={`${id}-${h}`}>
+                <th scope="row" className="wrap">{o?.label ?? id}, {echoH('daily', h)}</th>
+                <td className="num">{c ? `±${fmtNum(c.thr, fmtDigits(c.thr))}${u}` : '—'}</td>
+                {!r.query.now && (
+                  <td className="num">{c && c.ratio != null ? `${fmtNum(c.ratio, 2)}배, ${c.ratio > 1 ? '크게 움직임' : '평소 범위'}` : '—'}</td>
+                )}
+                <td className="num">{c ? bigCount(c.base, true) : '—'}</td>
+                <td className="num">{c ? bigCount(c.nb, false) : '—'}</td>
+                <td className="num">
+                  {c && (c.p_vol != null || c.p_echo != null) ? (
+                    <>
+                      {c.p_vol != null && <div>{pct(c.p_vol)} (최근 변동성 기준)</div>}
+                      {c.p_echo != null && <div>{pct(c.p_echo)} (이웃 반영)</div>}
+                    </>
+                  ) : '—'}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** 큰 움직임 가능성의 과거 검증: 브라이어 점수가 줄어든 비율(%)과 t. t ≤ −t_star이면 * */
+function BigCheck({ meta, bm }: { meta: EchoMeta; bm: EchoBigMeta }) {
+  const star = (t: number) => t <= -bm.t_star // 음수가 나은 쪽이라 한쪽만
+  const sk = (x: number | null) => (x == null ? '—' : `${fmtSigned(x * 100, 1)}%`)
+  const tt = (t: number | null) => (t == null ? '—' : fmtSigned(t, 2) + (star(t) ? '*' : ''))
+  const rows = MARKET.flatMap((id) => bm.hs.map((h) => ({ id, h, a: bm.check.regime?.[id]?.[String(h)]?.all ?? null })))
+  return (
+    <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-bigchk">
+      <table>
+        <caption id="echo-bigchk">
+          큰 움직임 가능성의 과거 검증. 오차는 (가능성 − 실제)²의 평균이다. '줄어든 오차 (변동성)'는 같은 유형 과거 사건의 비율만 쓴 것보다, '줄어든 오차 (이웃 추가)'는 변동성까지 쓴 것보다 오차가 얼마나 줄었는지다. 0보다 크면 낫다.
+          이웃은 사건 전에 아는 정보(국면)만으로 골라 평가했다. 사건 유형 {Object.keys(meta.types).length}개를 합쳐 평가한 값이라 어느 유형을 골라도 같다.
+          t는 분기로 묶어 구했고 오차의 차이(앞 − 뒤)로 계산해서 음수가 나은 쪽이다. t가 −{bm.t_star} 이하이면 *를 붙였다.
+          가능성은 변동성의 두 t가 모두 −{bm.t_star} 이하인 칸에만 싣는다.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">지표, 기간</th>
+            <th scope="col" className="num">평가 사건 수</th>
+            <th scope="col" className="num">큰 움직임 비율</th>
+            <th scope="col" className="num">줄어든 오차 (변동성)</th>
+            <th scope="col" className="num">t (변동성)</th>
+            <th scope="col" className="num">t (맞춘 과거 비율 대비)</th>
+            <th scope="col" className="num">줄어든 오차 (이웃 추가)</th>
+            <th scope="col" className="num">t (이웃 추가)</th>
+            <th scope="col" className="num">AUC (변동성 반영)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ id, h, a }) => (
+            <tr key={`${id}-${h}`}>
+              <th scope="row" className="wrap">{meta.outcomes.daily[id]?.label ?? id}, {echoH('daily', h)}</th>
+              <td className="num">{a ? a.n : '—'}</td>
+              <td className="num">{a ? pct(a.rate) : '—'}</td>
+              <td className="num">{a ? sk(bigSkill(a.brier.m1, a.brier.m0)) : '—'}</td>
+              <td className="num">{a ? tt(a.t.m1_m0) : '—'}</td>
+              <td className="num">{a ? tt(a.t.m1_mc ?? null) : '—'}</td>
+              <td className="num">{a ? sk(bigSkill(a.brier.m2, a.brier.m1)) : '—'}</td>
+              <td className="num">{a ? tt(a.t.m2_m1) : '—'}</td>
+              <td className="num">{a && a.auc.m1 != null ? fmtNum(a.auc.m1, 2) : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -298,6 +396,19 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
           </div>
           <EchoTable id="echo-d" title={`표 보기 (일별 ${Object.keys(meta.outcomes.daily).length}개 지표)`} caption="사건 뒤 일별 변화: 이웃 중앙값, [최소, 최대], 오른 사건 수/값이 있는 이웃 수" f="daily" meta={meta} r={res} />
 
+          {res.big && (
+            <>
+              <h3>{res.query.now ? '평소보다 크게 움직일까' : '평소보다 크게 움직였나'}</h3>
+              <BigTable meta={meta} big={res.big} r={res} />
+              <p className="dim small">
+                평소 기준은 사건 직전까지의 자료로 정한 경계이며, 변화의 크기가 이 경계를 넘으면 크게 움직인 것으로 센다.
+                가능성은 과거 자료로 잰 값이고 방향(오를지 내릴지)은 말하지 않는다.
+                가능성이 '—'인 칸은 과거 검증을 통과하지 못했거나, 과거 사건이면 그 사건 때는 같은 유형의 앞선 사건이나 모형을 맞출 기록이 모자랐던 경우다.
+                {meta.big && !Object.values(meta.big.check.regime ?? {}).some((c) => Object.values(c).some((x) => x.verified.echo)) && ' 이웃을 반영한 값은 싣지 않는다. 사건 전에 아는 정보로 고른 이웃이 검증을 통과한 칸이 없다.'}
+              </p>
+            </>
+          )}
+
           <h3>그때 주체 지표 (월간·분기)</h3>
           <p className="dim small">가로축은 사건이 난 달(0) 기준 개월 수, 실질 GDP는 분기 수다. −1은 사건 직전이며 값은 0으로 놓았다.</p>
           {byGroup(mqOuts, meta.groups, mq).map((g) => (
@@ -333,8 +444,15 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
             </>
           )}
 
+          {meta.big && (
+            <>
+              <h4 className="grp">큰 움직임 가능성의 과거 검증</h4>
+              <BigCheck meta={meta} bm={meta.big} />
+            </>
+          )}
+
           <h3>한계</h3>
-          <ul className="assumptions small">{meta.limits.map((x) => <li key={x}>{x}</li>)}</ul>
+          <ul className="assumptions small">{[...meta.limits, ...(meta.big?.limits ?? [])].map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
       )}
     </section>

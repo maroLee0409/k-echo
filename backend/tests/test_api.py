@@ -26,7 +26,7 @@ import pandas as pd
 import uvicorn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kecho import echo, issues, model, refresh  # noqa: E402
+from kecho import big, echo, issues, model, refresh  # noqa: E402
 from kecho.api import COLLECTING, app  # noqa: E402
 from kecho.ingest import SCHEMA, store  # noqa: E402
 from kecho.model import SPEC, build, dumps, save, simulate  # noqa: E402
@@ -54,8 +54,8 @@ OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프�
 ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
              ("/api/event-studies", {}), ("/api/monthly-lp", {}), ("/api/indicators", {}),
              ("/api/echo/meta", {}), ("/api/echo", {"type": "us_mp", "date": "now"}))
-B, OLD, V1, V2, V3, V4, V5, V6, V7 = ("b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0", "f" * 11 + "1", "f" * 11 + "2",
-                                      "f" * 11 + "3")  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전), 5(BVAR 이전), 6(새 묶음 이전), 7(echo 이전)
+B, OLD, V1, V2, V3, V4, V5, V6, V7, V8 = ("b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0", "f" * 11 + "1", "f" * 11 + "2",
+                                          "f" * 11 + "3", "f" * 11 + "4")  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전), 5(BVAR 이전), 6(새 묶음 이전), 7(echo 이전), 8(big 이전)
 # 합성 이슈 (출처, 하위유형, 제목, 게재 시각). kind는 issues.classify가 정한다. 최신순 = BOK, FED, ROBOT, ECB, TRQ
 BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("bok", "", "통화정책방향 관련 총재 기자간담회", "2026-11-02T01:00:00Z"),                         # other
@@ -120,7 +120,7 @@ ART_B = dict(A, version=B, data_asof="2099-01-01", irf={v: {k: [2 * x for x in r
 for name, art in ((B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"}), (V1, dict(A, schema=1)),
                   (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2)), (V3, dict(A, schema=3)),
                   (V4, dict({k: x for k, x in A.items() if k != "monthly_lp"}, schema=4)), (V5, dict(A, schema=5)), (V6, dict(A, schema=6)),
-                  (V7, dict({k: x for k, x in A.items() if k != "echo"}, schema=7))):
+                  (V7, dict({k: x for k, x in A.items() if k != "echo"}, schema=7)), (V8, dict(A, schema=8))):
     with open(os.path.join(MODELS, name + ".json"), "w", encoding="utf-8") as f:
         f.write(dumps(art))
 with open(os.path.join(TMP, "outside.json"), "w", encoding="utf-8") as f:  # 모델 폴더 밖의 정상 아티팩트(../ 시험용)
@@ -168,7 +168,7 @@ def test_meta():
     for k in ("version", "schema", "data_asof", "sample", "n_obs", "lag_order", "stable", "warnings", "imputed",
               "periods", "spec", "assumptions", "identification"):
         assert m[k] == A[k], k
-    assert m["schema"] == 8 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
+    assert m["schema"] == 9 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
     assert m["variables"]["kr_fx"] == {"transform": "log", "unit": "percent", "label": "원·달러 환율"}
     assert m["variables"] == {v: dict(x, label=LABELS[v]) for v, x in A["variables"].items()}
     assert m["with_crisis"] == {"identification": A["with_crisis"]["identification"]}
@@ -290,7 +290,7 @@ def test_simulate():
 def test_validation():
     """아티팩트 validation 블록 그대로(BVAR 기준 전망 평가, 비교 모형에 축소하지 않은 VAR)."""
     code, v = get("/api/validation")
-    assert (code, v) == (200, A["validation"]) and A["schema"] == 8
+    assert (code, v) == (200, A["validation"]) and A["schema"] == 9
     assert set(v) == {"method", "origins", "targets", "horizons", "exclude_targets", "imputed_targets", "units", "warnings",
                       "lag_order", "unstable", "bvar", "benchmarks", "all", "ex_covid", "limits"}, set(v)
     assert v["bvar"] == SPEC["bvar"] and set(v["benchmarks"]) == {"rw", "rw_drift", "ar1", "var"}
@@ -355,9 +355,9 @@ def test_monthly_lp():
 def test_echo_meta():
     """echo 블록에서 사건별 기록을 뺀 것. 사건은 날짜와 크기만. 합성 DB에는 FOMC 사건뿐이라 다른 유형은 사건 0건."""
     code, m = get("/api/echo/meta")
-    assert code == 200 and m == echo.meta(A["echo"]), (code, m)
+    assert code == 200 and m == echo.meta(A["echo"]) and m["big"] == A["echo"]["big"], (code, m)
     assert list(m) == ["k", "ks", "w_size", "look", "vol", "cpi_lag", "gap", "min_past", "features", "horizons", "outcomes", "groups", "types", "now",
-                       "check", "limits"]
+                       "check", "limits", "big"]
     assert m["ks"] == [5, 10, 20] and list(m["features"]) == list(echo.FEATURES) and len(m["limits"]) == 8
     assert list(m["types"]) == list(echo.TYPES) == ["us_mp", "eu_mp", "jp_mp", "kr_mp", "energy", "trade"]
     u = m["types"]["us_mp"]
@@ -370,20 +370,31 @@ def test_echo_meta():
     assert get("/api/echo/meta", version=B) == (200, echo.meta(ART_B["echo"]))
 
 
+def want(*a, **kw):
+    """echo.search(저장된 블록)에 big.view를 붙인 것(API 응답의 기대값)."""
+    res = echo.search(A["echo"], *a, **kw)
+    return dict(res, big=big.view(A["echo"], res))
+
+
 def test_echo():
-    """검색 응답 = echo.search(저장된 블록) 그대로. 사건 날짜·now(+크기, 크기 없이)·크기 없는 유형·k, 404, 422."""
+    """검색 응답 = echo.search(저장된 블록) + big.view 그대로. 사건 날짜·now(+크기, 크기 없이)·크기 없는 유형·k, 404, 422."""
     ev = A["echo"]["types"]["us_mp"]["events"]
     day = ev[-1]["date"]
     code, r = get("/api/echo", type="us_mp", date=day)
-    assert code == 200 and r == echo.search(A["echo"], "us_mp", day, gap_days=45), (code, r)
+    assert code == 200 and r == want("us_mp", day, gap_days=45), (code, r)
     assert r["k"] == 10 and r["criterion"] == "both" and len(r["neighbors"]) == 10 and r["query"]["now"] is False
     cut = (Date.fromisoformat(day) - timedelta(days=45)).isoformat()
     assert r["gap_days"] == 45 and r["query"]["daily"] is not None and all(n["date"] < cut for n in r["neighbors"])   # 과거 사건: 45일 넘게 앞선 것만
     assert [n["distance"] for n in r["neighbors"]] == sorted(n["distance"] for n in r["neighbors"])
+    b = r["big"]                                                                    # 큰 움직임: 3 계열 × 2 기간
+    assert list(b) == ["hs", "q", "win", "cells", "neighbors"] and b["hs"] == [1, 5] and list(b["cells"]) == list(echo.MARKET)
+    assert all(len(c) == 2 for c in b["cells"].values()) and len(b["neighbors"]) == 10
+    assert all(x is None or (x["thr"] > 0 and len(x["base"]) == 2 and len(x["nb"]) == 2) for c in b["cells"].values() for x in c)
     code, r = get("/api/echo", type="us_mp", date="now", size="0.03", k=5)
-    assert code == 200 and r == echo.search(A["echo"], "us_mp", "now", 0.03, 5) and len(r["neighbors"]) == 5 and r["gap_days"] == 0   # now는 겹침 걱정이 없다
+    assert code == 200 and r == want("us_mp", "now", 0.03, 5) and len(r["neighbors"]) == 5 and r["gap_days"] == 0   # now는 겹침 걱정이 없다
     assert r["query"] == {"date": A["echo"]["now"]["date"], "now": True, "size": 0.03, "features": r["query"]["features"],
                           "daily": None, "monthly": None, "quarterly": None} and r["criterion"] == "both" and "size" in r["scale"]
+    assert all(x["ratio"] is None for c in r["big"]["cells"].values() for x in c if x)   # now는 실제 배수가 없다
     code, r = get("/api/echo", type="us_mp", date="now", k=20)
     assert code == 200 and r["criterion"] == "regime" and r["query"]["size"] is None and "size" not in r["scale"] and len(r["neighbors"]) == 20
     code, r = get("/api/echo", type="trade", date="now", size="1")                  # 크기 없는 유형: size는 무시, 합성 DB에 사건이 없다
@@ -785,9 +796,9 @@ def test_404():
     for path, q in ENDPOINTS:
         code, r = get(path, version="f" * 12, **q)
         assert code == 404 and "없다" in r["detail"], (path, code, r)
-        for v in (OLD, V1, V2, V3, V4, V5, V6, V7):                      # schema가 없거나 8이 아님
+        for v in (OLD, V1, V2, V3, V4, V5, V6, V7, V8):                  # schema가 없거나 9가 아님
             code, r = get(path, version=v, **q)
-            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 8" in r["detail"], (path, v, code, r)
+            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 9" in r["detail"], (path, v, code, r)
     code, r = get("/api/series/nope")
     assert code == 404 and "nope" in r["detail"]
     assert get("/api/meta", method="POST")[0] == 405                     # 읽기 전용: GET만

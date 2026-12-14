@@ -192,6 +192,7 @@ def meta(blk):
                     for t, x in blk["types"].items()}
     out["now"] = {"date": blk["now"]["date"], "cpi_month": blk["now"]["cpi_month"], "features": dict(zip(FEATURES, blk["now"]["f"]))}
     out["check"], out["limits"] = blk["check"], blk["limits"]
+    out["big"] = blk.get("big")   # 7단계: model.build가 big.block을 붙인다(echo는 big을 가져오지 않는다)
     return out
 
 

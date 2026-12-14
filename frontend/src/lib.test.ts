@@ -8,7 +8,7 @@ import {
   sourceName, lpMark, preTMax, lpCounts,
   benchCells, benchCounts, cwSig, oosCounts, oosStar, oosSummary, span, stabCounts, stabSig, tSig,
   snapShock, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
-  echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, parseSize,
+  echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, parseSize, pct, bigSkill,
 } from './lib'
 
 const ISSUE_DEFAULTS = {
@@ -688,5 +688,15 @@ describe('유사 사건 화면 값', () => {
       .toBe("KOSPI 1영업일: 이웃의 최소~최대 범위 안에 실제 값이 든 비율 80%, 이웃 평균의 제곱오차는 '변화 없음'으로 본 것의 1.02배(과거 사건 190건).")
     expect(echoCheckLine('KOSPI', 1, { n: 190, ratio_zero: 1, ratio_all: 1, cover: 0.8, cover_exp: 0.82, rank: null })).toContain('비율 80%(이웃과 같은 분포라면 약 82%), ')
     expect(echoCheckLine('KOSPI', 1, { n: 5, ratio_zero: null, ratio_all: null, cover: null, rank: null })).toContain('비율 —, 이웃 평균의 제곱오차는 \'변화 없음\'으로 본 것의 —(')
+  })
+})
+
+describe('큰 움직임 숫자', () => {
+  it('퍼센트와 브라이어 기량: 값이 없거나 기준이 0이면 없음', () => {
+    expect(pct(0.256)).toBe('26%')
+    expect(pct(null)).toBe('—')
+    expect(bigSkill(0.18, 0.2)).toBeCloseTo(0.1, 10)
+    expect(bigSkill(0.18, 0)).toBe(null)
+    expect(bigSkill(null, 0.2)).toBe(null)
   })
 })
