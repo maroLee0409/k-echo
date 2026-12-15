@@ -193,18 +193,22 @@ def echo_meta(art: dict = Depends(artifact)):
 
 @app.get("/api/echo")
 def echo_search(type: str = Query(pattern="^[a-z_]+$"), date: str = Query(pattern=r"^(now|\d{4}-\d{2}-\d{2})$"),
-                size: float | None = Query(None, ge=-1000, le=1000), k: int = Query(echo.K), art: dict = Depends(artifact)):
+                size: float | None = Query(None, ge=-1000, le=1000), k: int = Query(echo.K),
+                criterion: Literal["both", "text"] = Query("both"), art: dict = Depends(artifact)):
     """유형 type의 사건 date(YYYY-MM-DD) 또는 지금(now)과 비슷한 과거 사건 k개와 그 뒤의 기록(echo.search). size는 now일 때만(없으면
-    국면만으로 찾는다; 크기가 없는 유형은 무시). 없는 유형이나 사건이 아닌 날짜는 404, size를 날짜와 함께 주거나 k가 5·10·20이 아니면 422.
+    국면만으로 찾는다; 크기가 없는 유형은 무시). criterion = both(숫자: 크기·국면, 기본) 또는 text(글: 공식 발표문의 임베딩 이웃).
+    없는 유형이나 사건이 아닌 날짜, 글이 없는 사건(text)은 404, size를 날짜와 함께 주거나 k가 5·10·20이 아니거나 date=now에 text면 422.
     응답에 big(kecho.big.view: 평소 기준, 큰 움직임 수, 검증을 통과한 칸의 가능성)이 붙는다. 아티팩트에 big이 없으면 null."""
     if k not in echo.KS:
         raise HTTPException(422, "k는 %s 가운데 하나여야 한다" % ", ".join(map(str, echo.KS)))
     if size is not None and date != "now":
         raise HTTPException(422, "size는 date=now일 때만 쓴다")
     try:
-        res = echo.search(art["echo"], type, date, size, k, gap_days=0 if date == "now" else echo.GAP["daily"])   # 과거 사건: 이웃의 20영업일 기록이 기준 사건 전에 끝나게
-    except LookupError as e:   # 없는 유형(KeyError)과 사건이 아닌 날짜
+        res = echo.search(art["echo"], type, date, size, k, criterion, gap_days=0 if date == "now" else echo.GAP["daily"])   # 과거 사건: 이웃의 20영업일 기록이 기준 사건 전에 끝나게
+    except LookupError as e:   # 없는 유형(KeyError)과 사건이 아닌 날짜, 글이 없는 사건
         raise HTTPException(404, e.args[0])
+    except ValueError as e:   # date=now에 criterion=text
+        raise HTTPException(422, e.args[0])
     res["big"] = big.view(art["echo"], res)   # 큰 움직임(7단계). 아티팩트에 big이 없으면 null
     return res
 

@@ -12,7 +12,7 @@ import {
 } from './lib'
 
 const ISSUE_DEFAULTS = {
-  type: null, issue: null, cal: null, esCrisis: false, echoType: null, echoDate: null, echoSize: null, echoK: 10,
+  type: null, issue: null, cal: null, esCrisis: false, echoType: null, echoDate: null, echoSize: null, echoK: 10, echoBasis: 'num' as const,
 }
 
 describe('단위 변환', () => {
@@ -621,13 +621,14 @@ describe('지표 탭 표 도우미', () => {
 
 describe('유사 사건 탭 URL 상태', () => {
   it('et·ed·es·ek 왕복, 기본값은 주소에서 뺀다', () => {
-    const s = { ...parseState(''), tab: 'echo' as const, echoType: 'energy', echoDate: 'now', echoSize: -2.5, echoK: 20 }
+    const s = { ...parseState(''), tab: 'echo' as const, echoType: 'energy', echoDate: 'now', echoSize: -2.5, echoK: 20, echoBasis: 'text' as const }
     const q = serializeState(s)
-    expect(q).toBe('?shock_bp=25&view=change&tab=echo&et=energy&ed=now&es=-2.5&ek=20')
+    expect(q).toBe('?shock_bp=25&view=change&tab=echo&et=energy&ed=now&es=-2.5&ek=20&eb=text')
     expect(parseState(q)).toEqual(s)
     expect(serializeState(parseState('?tab=echo&et=us_mp&ek=10'))).toBe('?shock_bp=25&view=change&tab=echo')
   })
   it('잘못된 값은 기본값으로, 크기는 ±1000으로 맞춘다', () => {
+    expect(parseState('?eb=Text').echoBasis).toBe('num')
     const s = parseState('?tab=echo&et=<b>&ed=어제&es=abc&ek=7')
     expect([s.echoType, s.echoDate, s.echoSize, s.echoK]).toEqual([null, null, null, 10])
     expect(parseState('?es=5000').echoSize).toBe(1000)

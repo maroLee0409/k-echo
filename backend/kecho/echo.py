@@ -1,6 +1,7 @@
 """유사 사건 검색: 새 사건(또는 과거 사건 하나)과 같은 유형 안에서 크기(부호 포함)와 그때의 국면이 가까운 과거 사건 k개를 찾아,
 그 사건들 뒤에 시장(일별)과 주체 지표(월간·분기)가 어떻게 움직였는지 기록으로 보여 준다. 아티팩트의 echo 블록(block)과 검색(search),
-같은 방법의 과거 검증(backtest, metrics, check). 예측이 아니라 비슷한 과거 사건 뒤의 기록이다. 사건의 글·LLM은 쓰지 않는다.
+같은 방법의 과거 검증(backtest, metrics, check). 예측이 아니라 비슷한 과거 사건 뒤의 기록이다.
+글 기준(text)은 embed.attach가 사건에 적은 글 이웃(e["tx"])을 읽을 뿐 여기서 글을 다루지 않는다. LLM은 쓰지 않는다.
 
 - 사건: 유형(TYPES)의 사건 계열(events.events_of) 가운데 표본 시작 이후. 사건 연구의 위기 구간 제외는 쓰지 않는다.
 - 국면 특징 7개(FEATURES): 사건일 D의 pre(next_day면 D 이하 마지막 관측, same_day면 D 전 마지막 관측) 이전 값만 쓴다(시간 누수 없음).
@@ -47,10 +48,11 @@ QUARTERLY = ("kr_gdp",)
 Q_HORIZONS = [0, 1, 2, 4]
 NOW_SERIES = ("kr_fx_d", "kr_kospi_d", "kr_rate3_d", "kr_spread_aa_d")
 KEY = {"daily": "d", "monthly": "m", "quarterly": "q"}   # 블록 이름 → 사건 안의 키
-CRITERIA = ("both", "size", "regime", "all")
+CRITERIA = ("both", "size", "regime", "all", "text")
 LIMITS = [
     "비슷한 과거 사건 뒤의 기록이다. 예측이 아니다. 그 뒤의 움직임에는 그 사건과 무관한 다른 일도 섞여 있다.",
-    "비슷함은 같은 유형 안에서 사건의 크기와 그때의 국면(직전 시장 상태 6개와 물가 상승률)으로만 잰다. 사건의 내용은 보지 않는다.",
+    "숫자 기준(크기·국면)은 같은 유형 안에서 사건의 크기와 그때의 국면(직전 시장 상태 6개와 물가 상승률)으로만 잰다. 사건의 내용은 보지 않는다. "
+    "글 기준은 공식 발표문이 있는 유형(연준, ECB, 일본은행, 미국 관세)에서만 쓸 수 있다.",
     "크기와 국면은 절반씩 더한다. 이 비중은 자료로 정한 값이 아니다.",
     "과거 사건의 월간·분기 지표는 지금 고쳐진 값이다. 당시에 발표된 값이 아니다.",
     "계절조정하지 않은 지표(수출액, 고용률, 실업률, 소비자물가)는 1년 전 같은 기간의 변화를 빼서 계절을 지운다. 곧 전년 같은 달과 견준 변화가 사건 직전보다 얼마나 달라졌는지다. "
@@ -188,20 +190,28 @@ def block(raw, mon, qtr):
 def meta(blk):
     """GET /api/echo/meta: echo 블록에서 사건별 기록을 뺀 것(사건은 날짜와 크기만, now의 특징은 {id: 값})."""
     out = {k: blk[k] for k in ("k", "ks", "w_size", "look", "vol", "cpi_lag", "gap", "min_past", "features", "horizons", "outcomes", "groups")}
-    out["types"] = {t: dict({k: v for k, v in x.items() if k != "events"}, events=[{"date": e["date"], "size": e["size"]} for e in x["events"]])
+    out["types"] = {t: dict({k: v for k, v in x.items() if k != "events"}, events=[{"date": e["date"], "size": e["size"], "text": e.get("tx") is not None} for e in x["events"]])
                     for t, x in blk["types"].items()}
     out["now"] = {"date": blk["now"]["date"], "cpi_month": blk["now"]["cpi_month"], "features": dict(zip(FEATURES, blk["now"]["f"]))}
     out["check"], out["limits"] = blk["check"], blk["limits"]
+    out["text"] = blk.get("text")   # 8단계: embed.attach가 적는다(없으면 None)
     out["big"] = blk.get("big")   # 7단계: model.build가 big.block을 붙인다(echo는 big을 가져오지 않는다)
     return out
 
 
-def _rank(qs, qf, cands, criterion, k):
+def _rank(qs, qf, cands, criterion, k, tx=None):
     """질의(크기 qs 또는 None, 특징 qf)에 가까운 후보(날짜순) k개. → (실제로 쓴 criterion, {차원: 표준편차}, [(후보, 거리, d_size, d_regime)] 가까운 순)
     표준편차는 후보에서 잰다(ddof=1). 후보가 2개 미만이거나 표준편차가 0인 차원은 뺀다. 동률은 날짜가 늦은 쪽 먼저.
-    크기를 쓸 수 없으면(qs None, 또는 크기 차원이 빠짐) both는 regime으로 내려간다. all은 거리 없이 후보 전부(k 무시)."""
+    크기를 쓸 수 없으면(qs None, 또는 크기 차원이 빠짐) both는 regime으로 내려간다. all은 거리 없이 후보 전부(k 무시).
+    text는 질의의 글 이웃 tx(e["tx"])의 순서대로 후보에 든 것만 앞 k개(거리 = 1 − 유사도, d_size·d_regime은 None). tx가 None이면 LookupError.
+    tx는 일별 간격(GAP["daily"])으로 미리 뽑은 앞 embed.TOP개라, 그보다 큰 간격의 후보로 부르면 그 안에서만 걸러진다."""
     if criterion not in CRITERIA:
         raise ValueError("criterion은 %s 가운데 하나여야 한다(%r)" % (", ".join(CRITERIA), criterion))
+    if criterion == "text":
+        if tx is None:
+            raise LookupError("이 사건에는 글이 없다")
+        by = {c["date"]: c for c in cands}
+        return "text", {}, [(by[d], 1 - s, None, None) for d, s in tx["nb"] if d in by][:k]
     if criterion == "all":
         return "all", {}, [(c, None, None, None) for c in cands]
     cols = {f: [c["f"][j] for c in cands] for j, f in enumerate(FEATURES)}
@@ -250,11 +260,14 @@ def _summary(nbs, key, o, n):
 
 def search(blk, t, date, size=None, k=K, criterion="both", gap_days=0):
     """유형 t에서 date("now" 또는 그 유형의 사건일)와 비슷한 과거 사건 k개와 그 뒤의 기록(계약 3.2의 응답 dict).
-    now는 blk["now"]의 국면 + 주어진 size(크기가 없는 유형은 무시). 없는 유형은 KeyError, 사건이 아니거나 특징이 모자라면 LookupError."""
+    now는 blk["now"]의 국면 + 주어진 size(크기가 없는 유형은 무시). 없는 유형은 KeyError, 사건이 아니거나 특징이 모자라면 LookupError.
+    criterion text는 과거 사건에서만 쓴다(now는 ValueError, 글이 없는 사건은 LookupError)."""
     ty = blk["types"].get(t)
     if ty is None:
         raise KeyError("유형 %s가 없다" % t)
     if date == "now":
+        if criterion == "text":
+            raise ValueError("글 기준은 과거 사건에서만 쓴다")
         f = blk["now"]["f"]
         if None in f:
             raise LookupError("지금의 국면 특징이 모자라 찾을 수 없다(기준일 %s)" % blk["now"]["date"])
@@ -265,15 +278,16 @@ def search(blk, t, date, size=None, k=K, criterion="both", gap_days=0):
             raise LookupError("유형 %s에 %s 사건이 없다(사건일이 아니거나, 국면 특징이 모자라 제외된 사건이다)" % (t, date))
         q = dict(e, now=False)
     cands = _cands(ty["events"], q["date"], gap_days)
-    used, sd, picks = _rank(q["size"], q["f"], cands, criterion, k)
+    tx = q.get("tx")
+    used, sd, picks = _rank(q["size"], q["f"], cands, criterion, k, tx)
     nbs = [p[0] for p in picks]
     return {
-        "type": t, "k": k, "criterion": used, "gap_days": gap_days, "n_candidates": len(cands),
+        "type": t, "k": k, "criterion": used, "gap_days": gap_days, "n_candidates": tx["n"] if used == "text" else len(cands),
         "query": {"date": q["date"], "now": q["now"], "size": q["size"], "features": dict(zip(FEATURES, q["f"])),
-                  "daily": q.get("d"), "monthly": q.get("m"), "quarterly": q.get("q")},
+                  "daily": q.get("d"), "monthly": q.get("m"), "quarterly": q.get("q"), "doc": q.get("doc"), "lead": q.get("lead")},
         "scale": {x: _r(s) for x, s in sd.items()},
         "neighbors": [{"date": c["date"], "size": c["size"], "distance": _r(d), "d_size": _r(ds), "d_regime": _r(dr),
-                       "features": dict(zip(FEATURES, c["f"])), "daily": c["d"], "monthly": c["m"], "quarterly": c["q"]}
+                       "sim": _r(1 - d) if used == "text" else None, "doc": c.get("doc"), "lead": c.get("lead"), "features": dict(zip(FEATURES, c["f"])), "daily": c["d"], "monthly": c["m"], "quarterly": c["q"]}
                       for c, d, ds, dr in picks],
         "summary": {name: {o: _summary(nbs, key, o, len(blk["horizons"][name])) for o in blk["outcomes"][name]}
                     for name, key in KEY.items()},
@@ -293,9 +307,10 @@ def backtest(blk, t, criterion="both", k=K, kind="daily", outcomes=None, horizon
     rows, used = [], "regime" if criterion == "both" and not ty["size"] else criterion
     for e in ty["events"]:
         cands = _cands(ty["events"], e["date"], gap)
-        if len(cands) < min_past:
+        tx = e.get("tx")
+        if (len(cands) if criterion != "text" else -1 if tx is None else tx["n"]) < min_past:   # 글 기준은 글이 있는 후보 수
             continue
-        used, _, nbs = _rank(e["size"], e["f"], cands, criterion, k)   # used = 마지막 질의에서 실제로 쓴 기준
+        used, _, nbs = _rank(e["size"], e["f"], cands, criterion, k, tx)   # used = 마지막 질의에서 실제로 쓴 기준
         cells = {}
         for o in outs:
             for h, j in zip(hs, col):

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { asError, fetchEcho, fetchEchoMeta, type ApiError, type EchoBig, type EchoBigMeta, type EchoMeta, type EchoOutcome, type EchoResult, type Freq } from './api'
+import { asError, fetchEcho, fetchEchoMeta, type ApiError, type EchoBig, type EchoBigMeta, type EchoDoc, type EchoMeta, type EchoOutcome, type EchoResult, type Freq } from './api'
 import { Chart, DASH, LineKey, palette, type Option, type Palette } from './Chart'
 import { GroupRow } from './EventStudy'
 import {
@@ -8,8 +8,27 @@ import {
 
 const MARKET = ['kr_fx_d', 'kr_rate3_d', 'kr_kospi_d'] // 시장 작은 차트 셋(표는 일별 12개 모두)
 const TABLE_DAILY_H = [1, 5, 20] // 일별 표의 열
-const CRIT: Record<string, string> = { both: '크기와 국면', regime: '국면만' }
+const CRIT: Record<string, string> = { both: '크기와 국면', regime: '국면만', text: '글' }
 const n2 = (x: number | null | undefined) => (x == null ? '—' : fmtNum(x, 2))
+const TEXT_OFF_TYPE = '이 유형에는 받아 둔 공식 발표문이 없어 글로 찾을 수 없다.'
+
+/** 발표문 링크: 제목과 원문 주소만(본문은 옮기지 않는다). https 주소만 링크로, 아니면 제목만 */
+function Docs({ docs }: { docs: EchoDoc[] | null | undefined }) {
+  if (!docs?.length) return null
+  return (
+    <>
+      {docs.map((d, i) => (
+        <span key={`${i}-${d.url}`}>
+          {i > 0 && ' · '}
+          {d.url.startsWith('https://')
+            ? <a href={d.url} target="_blank" rel="noopener noreferrer" aria-label={`발표문 원문 새 창에서 열기: ${d.title}`}>{d.title}</a>
+            : d.title}
+        </span>
+      ))}
+    </>
+  )
+}
+
 const row = (k: string, v: string) => `<div class="tt-row"><span>${k}</span><b>${v}</b></div>`
 
 /** 경로 차트: 이웃(가는 회색 실선), 이웃 중앙값(굵은 점선), 기준 사건의 실제 경로(가장 굵은 강조색 실선). 모두 사건 직전 0에서 시작, null은 선을 끊는다 */
@@ -171,19 +190,22 @@ function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResul
 }
 
 /** 큰 움직임 가능성의 과거 검증: 브라이어 점수가 줄어든 비율(%)과 t. t ≤ −t_star이면 * */
-function BigCheck({ meta, bm }: { meta: EchoMeta; bm: EchoBigMeta }) {
+function BigCheck({ meta, bm, crit }: { meta: EchoMeta; bm: EchoBigMeta; crit: string }) {
   const star = (t: number) => t <= -bm.t_star // 음수가 나은 쪽이라 한쪽만
   const sk = (x: number | null) => (x == null ? '—' : `${fmtSigned(x * 100, 1)}%`)
   const tt = (t: number | null) => (t == null ? '—' : fmtSigned(t, 2) + (star(t) ? '*' : ''))
-  const rows = MARKET.flatMap((id) => bm.hs.map((h) => ({ id, h, a: bm.check.regime?.[id]?.[String(h)]?.all ?? null })))
+  const rows = MARKET.flatMap((id) => bm.hs.map((h) => ({ id, h, a: bm.check[crit]?.[id]?.[String(h)]?.all ?? null })))
   return (
     <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-bigchk">
       <table>
         <caption id="echo-bigchk">
           큰 움직임 가능성의 과거 검증. 오차는 (가능성 − 실제)²의 평균이다. '줄어든 오차 (변동성)'는 같은 유형 과거 사건의 비율만 쓴 것보다, '줄어든 오차 (이웃 추가)'는 변동성까지 쓴 것보다 오차가 얼마나 줄었는지다. 0보다 크면 낫다.
-          이웃은 사건 전에 아는 정보(국면)만으로 골라 평가했다. 사건 유형 {Object.keys(meta.types).length}개를 합쳐 평가한 값이라 어느 유형을 골라도 같다.
+          {crit === 'text' ? '이웃은 발표문의 글 유사도로 골라 평가했다. 발표문은 사건 때 나오므로 사건 전에 아는 정보가 아니다.' : '이웃은 사건 전에 아는 정보(국면)만으로 골라 평가했다.'}{' '}
+          사건 유형 {crit === 'text' ? `${Object.values(meta.text?.types ?? {}).filter((x) => x.with_text > 0).length}개(글이 있는 유형)` : `${Object.keys(meta.types).length}개`}를 합쳐 평가한 값이라 어느 유형을 골라도 같다.
           t는 분기로 묶어 구했고 오차의 차이(앞 − 뒤)로 계산해서 음수가 나은 쪽이다. t가 −{bm.t_star} 이하이면 *를 붙였다.
-          가능성은 변동성의 두 t가 모두 −{bm.t_star} 이하인 칸에만 싣는다.
+          {crit === 'text'
+            ? `이 표는 글이 있는 사건만으로 다시 잰 값이다. 이웃을 반영한 가능성은 이 표의 t(이웃 추가)가 −${bm.t_star} 이하인 칸에만 싣는다. 변동성을 반영한 가능성은 모든 유형으로 맞춘 모형의 값이고, 그 검증은 숫자 기준으로 찾을 때의 표에 있다.`
+            : `가능성은 변동성의 두 t가 모두 −${bm.t_star} 이하인 칸에만 싣는다.`}
         </caption>
         <thead>
           <tr>
@@ -255,17 +277,25 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
   const { type, date } = meta ? echoPick(meta.types, s.echoType, s.echoDate) : { type: '', date: '' }
   const t = meta?.types[type]
   const size = date === 'now' && t?.size ? s.echoSize : null
+  // 글 기준을 쓸 수 없는 까닭(null이면 쓸 수 있다). eb=text여도 쓸 수 없으면 숫자 기준으로 찾는다
+  const tt = meta?.text?.types[type]
+  const textWhy = !meta ? null
+    : !meta.text ? '이 자료에는 공식 발표문이 없어 글로 찾을 수 없다.'
+    : !tt?.source || !tt.with_text ? TEXT_OFF_TYPE
+    : date === 'now' ? '과거 사건을 고르면 글로 찾을 수 있다.'
+    : t?.events.find((e) => e.date === date)?.text ? null : '고른 사건에는 공식 발표문이 없어 글로 찾을 수 없다.'
+  const basis = s.echoBasis === 'text' && !textWhy ? 'text' : 'num'
   useEffect(() => {
     if (!meta || !t) return
     const ctl = new AbortController()
     setBusy(true)
     setErr(null)
-    fetchEcho(version, { type, date, size, k: s.echoK }, ctl.signal).then(
+    fetchEcho(version, { type, date, size, k: s.echoK, criterion: basis === 'text' ? 'text' : 'both' }, ctl.signal).then(
       (r) => { setRes(r); setBusy(false) },
       (e) => { if ((e as Error).name === 'AbortError') return; setRes(null); setErr(asError(e)); setBusy(false) },
     )
     return () => ctl.abort()
-  }, [meta, type, date, size, s.echoK, version, retry]) // t는 meta·type에서 정해진다
+  }, [meta, type, date, size, s.echoK, basis, version, retry]) // t는 meta·type에서 정해진다
 
   if (!meta) {
     return (
@@ -285,6 +315,10 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
   const nowOk = !!meta.now && Object.values(meta.now.features).every((v) => v != null) // 지금 질의는 국면 특징이 모두 있어야 한다
   const chk = res && meta.check[res.type]
   const sd = fmtDigits(t?.size_sd ?? 1) // 크기는 유형마다 한 자릿수로 통일(사건 목록, 요약, 이웃 표)
+  const isText = res?.criterion === 'text'
+  const bcrit = isText ? 'text' : 'regime'
+  const src = meta.text?.sources[meta.text?.types[res?.type ?? '']?.source ?? ''] // 이 유형 발표문의 출처와 이용 조건
+  const hasDoc = !!res && (!!res.query.doc?.length || res.neighbors.some((n) => n.doc?.length))
   const mq = (['monthly', 'quarterly'] as const).flatMap((f) => Object.keys(meta.outcomes[f]).filter((o) => res?.summary[f][o]))
   const mqOuts = { ...meta.outcomes.monthly, ...meta.outcomes.quarterly }
 
@@ -299,7 +333,7 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
       <div className="controls-row">
         <label className="select">
           유형
-          <select value={type} onChange={(e) => update({ echoType: e.target.value === 'us_mp' ? null : e.target.value, echoDate: date === 'now' ? 'now' : null, echoSize: null })}>
+          <select value={type} onChange={(e) => update({ echoType: e.target.value === 'us_mp' ? null : e.target.value, echoDate: date === 'now' ? 'now' : null, echoSize: null, echoBasis: 'num' })}>
             {Object.keys(meta.types).map((k) => <option key={k} value={k}>{meta.types[k].label}</option>)}
           </select>
         </label>
@@ -323,6 +357,15 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
         )}
         {date === 'now' && t?.size && <span id="echo-size-hint" className="dim small">비우면 국면만으로 찾는다</span>}
         {date === 'now' && t && !t.size && <span className="dim small">이 유형은 크기가 없어 국면만으로 찾는다.</span>}
+        <fieldset className="seg" aria-describedby={textWhy ? 'echo-basis-why' : undefined}>
+          <legend>찾는 기준</legend>
+          {([['num', '숫자(크기·국면)'], ['text', '글(공식 발표문)']] as const).map(([v, name]) => (
+            <label key={v}>
+              <input type="radio" name="echo-basis" value={v} checked={basis === v} disabled={v === 'text' && !!textWhy} onChange={() => update({ echoBasis: v })} />
+              <span>{name}</span>
+            </label>
+          ))}
+        </fieldset>
         <label className="select">
           이웃 수
           <select value={s.echoK} onChange={(e) => update({ echoK: Number(e.target.value) })}>
@@ -330,6 +373,7 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
           </select>
         </label>
       </div>
+      {textWhy && <p id="echo-basis-why" className="dim small">글로 찾기: {textWhy}</p>}
       <p className="dim small" role="status">{busy ? '비슷한 사건을 찾는 중…' : ' '}</p>
 
       {err ? <Fail err={err} onRetry={again} /> : !res ? null : (
@@ -341,6 +385,8 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
             <dd>{meta.types[res.type].size ? `${res.query.size == null ? '입력 없음' : echoSize(res.query.size, meta.types[res.type].unit, sd)} · ${meta.types[res.type].meaning}` : meta.types[res.type].meaning}</dd>
             <dt>찾은 기준</dt><dd>{CRIT[res.criterion] ?? res.criterion} · {res.gap_days ? `기준 사건보다 ${res.gap_days}일 넘게 앞선 사건 ${res.n_candidates}개 가운데` : `후보 ${res.n_candidates}개 가운데`} 가까운 이웃 {res.neighbors.length}개</dd>
           </dl>
+          {res.query.doc?.length ? <p className="small">발표문: <Docs docs={res.query.doc} /></p> : null}
+          {res.query.lead && <blockquote className="dim small">{res.query.lead}</blockquote>}
           {meta.types[res.type].note && <p className="dim small">{meta.types[res.type].note}</p>}
           <h4 className="grp">그때의 국면</h4>
           <dl className="facts">
@@ -356,13 +402,14 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
           {res.neighbors.length === 0 ? <p className="dim">비교할 과거 사건이 없다.</p> : (
             <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-nb">
               <table>
-                <caption id="echo-nb">같은 유형에서 가까운 순서의 과거 사건. 거리는 후보들의 표준편차로 나눈 값이라 단위가 없고, 작을수록 가깝다.</caption>
+                <caption id="echo-nb">{isText ? '같은 유형에서 발표문의 글이 가까운 순서의 과거 사건. 글 유사도는 클수록 가깝다.' : '같은 유형에서 가까운 순서의 과거 사건. 거리는 후보들의 표준편차로 나눈 값이라 단위가 없고, 작을수록 가깝다.'}</caption>
                 <thead>
                   <tr>
                     <th scope="col" className="num">순위</th>
                     <th scope="col">날짜</th>
                     <th scope="col" className="num">크기</th>
-                    <th scope="col" className="num">거리 (합친 값, 아래 줄은 크기 · 국면)</th>
+                    {isText ? <th scope="col" className="num">글 유사도</th> : <th scope="col" className="num">거리 (합친 값, 아래 줄은 크기 · 국면)</th>}
+                    {hasDoc && <th scope="col">발표문</th>}
                     {Object.entries(meta.features).map(([k, x]) => <th scope="col" key={k} className="num">{x.label} ({x.unit})</th>)}
                   </tr>
                 </thead>
@@ -372,13 +419,26 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
                       <th scope="row" className="num">{i + 1}</th>
                       <td className="nowrap">{n.date}</td>
                       <td className="num">{echoSize(n.size, meta.types[res.type].unit, sd)}</td>
-                      <td className="num">{n2(n.distance)}<br /><span className="band">{n2(n.d_size)} · {n2(n.d_regime)}</span></td>
+                      {isText ? <td className="num">{n2(n.sim)}</td> : <td className="num">{n2(n.distance)}<br /><span className="band">{n2(n.d_size)} · {n2(n.d_regime)}</span></td>}
+                      {hasDoc && (
+                        <td className="wrap small">
+                          <Docs docs={n.doc} />
+                          {n.lead && <details><summary>첫머리<span className="sr-only"> ({n.date})</span></summary>{n.lead}</details>}
+                        </td>
+                      )}
                       {Object.entries(meta.features).map(([k, x]) => <td key={k} className="num">{echoFeat(n.features[k], x.unit)}</td>)}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          )}
+
+          {src && hasDoc && (
+            <p className="dim small">
+              발표문 출처: {src.label}. {src.note}
+              {isText && ` 글이 비슷한 사건이다. 임베딩 모델(${meta.text?.model})이 잰 유사도이고, 내용을 이해해서 고른 것이 아니다.`}
+            </p>
           )}
 
           <ul className="legend" aria-label="차트 범례 (아래 모든 차트)">
@@ -404,7 +464,7 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
                 평소 기준은 사건 직전까지의 자료로 정한 경계이며, 변화의 크기가 이 경계를 넘으면 크게 움직인 것으로 센다.
                 가능성은 과거 자료로 잰 값이고 방향(오를지 내릴지)은 말하지 않는다.
                 가능성이 '—'인 칸은 과거 검증을 통과하지 못했거나, 과거 사건이면 그 사건 때는 같은 유형의 앞선 사건이나 모형을 맞출 기록이 모자랐던 경우다.
-                {meta.big && !Object.values(meta.big.check.regime ?? {}).some((c) => Object.values(c).some((x) => x.verified.echo)) && ' 이웃을 반영한 값은 싣지 않는다. 사건 전에 아는 정보로 고른 이웃이 검증을 통과한 칸이 없다.'}
+                {meta.big && !Object.values(meta.big.check[bcrit] ?? {}).some((c) => Object.values(c).some((x) => x.verified.echo)) && ` 이웃을 반영한 값은 싣지 않는다. ${isText ? '글 유사도로 고른 이웃' : '사건 전에 아는 정보로 고른 이웃'}이 검증을 통과한 칸이 없다.`}
               </p>
             </>
           )}
@@ -444,15 +504,15 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
             </>
           )}
 
-          {meta.big && (
+          {meta.big && (!isText || meta.big.check.text) && (
             <>
               <h4 className="grp">큰 움직임 가능성의 과거 검증</h4>
-              <BigCheck meta={meta} bm={meta.big} />
+              <BigCheck meta={meta} bm={meta.big} crit={bcrit} />
             </>
           )}
 
           <h3>한계</h3>
-          <ul className="assumptions small">{[...meta.limits, ...(meta.big?.limits ?? [])].map((x) => <li key={x}>{x}</li>)}</ul>
+          <ul className="assumptions small">{[...new Set([...meta.limits, ...(meta.big?.limits ?? []), ...(meta.text?.limits ?? [])])].map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
       )}
     </section>

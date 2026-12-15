@@ -266,7 +266,25 @@ BLK = synth_blk()
 PP = big.prep(RAW)
 G = big.block(BLK, RAW)
 BLK["big"] = G
-CELLS = [(s, h) for s in big.SERIES for h in big.HS]
+
+
+def text_blk():
+    """synth_blk와 같은 사건에 글 이웃을 단 것. us_mp는 후보 가운데 20개를 무작위로 골라 유사도 순으로 달고, trade는 글이 없다."""
+    b = synth_blk()
+    rng = np.random.default_rng(5)
+    evs = b["types"]["us_mp"]["events"]
+    for e in evs:
+        cands = echo._cands(evs, e["date"], echo.GAP["daily"])
+        order = rng.permutation(len(cands))[:20]
+        e["tx"] = {"n": len(cands), "nb": [[cands[j]["date"], round(0.9 - 0.01 * r, 6)] for r, j in enumerate(order)]}
+    b["text"] = {"model": "t"}
+    return b
+
+
+TB = text_blk()
+GT = big.block(TB, RAW)
+TB["big"] = GT
+CELLS =[(s, h) for s in big.SERIES for h in big.HS]
 
 
 def walked(blk, pp, crit="regime"):
@@ -335,10 +353,11 @@ def test_no_leak_prep_and_rows():
 
 def test_block_shape():
     g = G
-    assert list(g) == ["q", "win", "lam", "hs", "series", "min_train", "t_star", "k", "now", "check", "limits"]
+    assert list(g) == ["q", "win", "lam", "hs", "series", "min_train", "t_star", "k", "now", "crits", "check", "limits"]
+    assert g["crits"] == ["regime", "both"] == list(big.crits(BLK)) and big.CRITS == ("regime", "both")   # 글이 없으면 text 기준은 없다
     assert (g["q"], g["win"], g["lam"], g["hs"], g["series"], g["min_train"], g["t_star"], g["k"]) == \
         (0.8, 250, 0.94, [1, 5], ["kr_fx_d", "kr_rate3_d", "kr_kospi_d"], 200, 1.96, echo.K)
-    assert len(g["limits"]) == 6 and g["limits"][0].startswith("방향은 말하지 않는다")
+    assert g["limits"] == big.LIMITS and len(g["limits"]) == 6 and g["limits"][0].startswith("방향은 말하지 않는다")   # 글이 없으면 글 기준 문장도 없다
     assert list(g["now"]) == list(big.SERIES) and g["now"]["kr_fx_d"]["date"] == DAYS[-1]
     assert len(g["now"]["kr_fx_d"]["thr"]) == 2 and all(x > 0 for s in big.SERIES for x in g["now"][s]["thr"])
     assert list(g["check"]) == ["regime", "both"] and all(list(g["check"][c]) == list(big.SERIES) for c in g["check"])
@@ -390,9 +409,9 @@ def test_block_events():
 
 # ---------------------------------------------------------------- view
 
-def forced(verified=True):
+def forced(verified=True, src=None):
     """검증 통과 여부를 모두 verified로 고정한 블록 복사본."""
-    b = copy.deepcopy(BLK)
+    b = copy.deepcopy(BLK if src is None else src)
     for crit in b["big"]["check"].values():
         for s in crit.values():
             for cell in s.values():
@@ -405,7 +424,7 @@ def search_like(blk, t, date, criterion="regime", k=echo.K, now=False, gap=45):
     evs = blk["types"][t]["events"]
     e = None if now else next(x for x in evs if x["date"] == date)
     cands = echo._cands(evs, blk["now"]["date"] if now else date, 0 if now else gap)
-    _, _, picks = echo._rank(None if now else e["size"], blk["now"]["f"] if now else e["f"], cands, criterion, k)
+    _, _, picks = echo._rank(None if now else e["size"], blk["now"]["f"] if now else e["f"], cands, criterion, k, None if now else e.get("tx"))
     return {"type": t, "k": k, "criterion": criterion, "gap_days": 0 if now else gap,
             "query": {"date": blk["now"]["date"] if now else date, "now": now}, "neighbors": [{"date": c["date"]} for c, *_ in picks]}
 
@@ -502,6 +521,110 @@ def test_view_edges():
     assert r0["p1"] is None and b["big"]["check"]["regime"]["kr_kospi_d"]["1"]["verified"] == {"vol": True, "echo": True}
     c = big.view(b, search_like(b, r0["type"], r0["date"]))["cells"]["kr_kospi_d"][0]
     assert c["thr"] is not None and c["p_vol"] is None and c["p_echo"] is None
+
+
+# ---------------------------------------------------------------- 글 기준(8단계)
+
+def test_walk_ekeys():
+    """기본 ekeys는 지금과 같은 숫자. 열을 더하면 M2의 계수가 늘고 손으로 맞춘 값과 같다. 빈 ekeys의 M2는 M1과 같다."""
+    a, b = hand_rows(), hand_rows()
+    big.walk(a, min_train=20)
+    _, cb = big.walk(b, min_train=20, ekeys=("e",))
+    assert [(r["p0"], r["p1"], r["p2"]) for r in a] == [(r["p0"], r["p1"], r["p2"]) for r in b]
+    rs = hand_rows()
+    for i, r in enumerate(rs):
+        r["et"] = 0.1 + 0.3 * ((i * 7) % 10) / 10
+    _, coef = big.walk(rs, min_train=20, ekeys=("e", "et"))
+    assert len(coef["m1"]) == 3 and len(coef["m2"]) == 5 and len(cb["m2"]) == 4
+    X1, X2, y = hand_X(rs)
+    X3 = np.column_stack([X2, [lg(r["et"]) for r in rs]])
+    close(rs[30]["p2"], sigmoid(float(X3[30] @ big.fit(X3[:28], y[:28]))), 1e-6)
+    close(coef["m2"], list(big.fit(X3, y)), 1e-6)
+    assert [r["p1"] for r in rs] == [r["p1"] for r in b]                      # M1은 ekeys와 무관
+    z = hand_rows()
+    big.walk(z, min_train=20, ekeys=())
+    close([r["p2"] for r in z[22:]], [r["p1"] for r in z[22:]], 1e-9)
+
+
+def test_text_rows():
+    assert big.crits(BLK) == big.CRITS and big.crits(TB) == big.CRITS + ("text",) and big.crits(dict(TB, text=None)) == big.CRITS
+    assert big.rows(TB, PP, "regime") == big.rows(BLK, PP, "regime")          # 글을 달아도 숫자 기준은 그대로
+    rs = big.rows(TB, PP, "text")
+    assert list(rs) == CELLS and all({r["type"] for r in c} == {"us_mp"} for c in rs.values())   # trade는 글이 없어 행이 없다
+    evs = TB["types"]["us_mp"]["events"]
+    e = evs[200]
+    cands = echo._cands(evs, e["date"], echo.GAP["daily"])
+    picks = echo._rank(e["size"], e["f"], cands, "text", echo.K, e["tx"])[2]
+    assert len(picks) == echo.K and [c["date"] for c, *_ in picks] == [d for d, _ in e["tx"]["nb"][:echo.K]]
+    reg = {(r["type"], r["date"]): r for r in big.rows(TB, PP, "regime")[("kr_fx_d", 1)]}
+    for (s, h) in CELLS:
+        row = next(r for r in rs[s, h] if r["date"] == e["date"])
+        ns = [a["ratio"] > 1 for a in (big.at(PP, s, h, c["date"], "next_day") for c, *_ in picks) if a and a["ratio"] is not None]
+        assert row["nb"] == (sum(ns), len(ns)), (s, h)
+        close([row["m0"], row["e"]], [(row["base"][0] + 0.5) / (row["base"][1] + 1), (sum(ns) + 0.5) / (len(ns) + 1)])
+    assert next(r for r in rs[("kr_fx_d", 1)] if r["date"] == e["date"])["base"] == reg[("us_mp", e["date"])]["base"]   # m0는 같은 유형의 앞선 사건 전부
+    few = copy.deepcopy(TB)
+    few["types"]["us_mp"]["events"][200]["tx"]["n"] = echo.MIN_PAST - 1       # 글이 있는 후보가 모자란 사건은 건너뛴다
+    none = copy.deepcopy(TB)
+    del none["types"]["us_mp"]["events"][201]["tx"]
+    for blk, d in ((few, e["date"]), (none, evs[201]["date"])):
+        assert all(r["date"] != d for r in big.rows(blk, PP, "text")[("kr_fx_d", 1)])
+    assert {e["date"], evs[201]["date"]} <= {r["date"] for r in rs[("kr_fx_d", 1)]}   # 건너뛰지 않으면 행이 있다
+
+
+def test_text_block():
+    g = GT
+    assert g["crits"] == ["regime", "both", "text"] and list(g["check"]) == ["regime", "both", "text"]
+    assert g["limits"] == big.LIMITS + [big.TEXT_LIMIT]   # 글이 있을 때만 글 기준 문장이 붙는다
+    assert json.dumps(g, allow_nan=False) and all(x == round(x, 6) and math.isfinite(x) for x in floats(g))
+    for s in big.SERIES:
+        for h, cell in g["check"]["text"][s].items():
+            assert list(cell) == ["all", "types", "verified", "coef"] and list(cell["verified"]) == ["vol", "echo"] and len(cell["coef"]["m2"]) == 4
+            assert cell["types"]["trade"] is None and cell["types"]["us_mp"] is not None and cell["all"]["n"] > 30   # 글이 있는 유형만으로 검증
+            t = cell["all"]["t"]["m2_m1"]
+            assert cell["verified"]["echo"] == (t is not None and t <= -1.96)
+    assert g["check"]["regime"] == G["check"]["regime"] and g["check"]["both"] == G["check"]["both"]   # 숫자 기준의 검증은 그대로
+    evs = TB["types"]["us_mp"]["events"]
+    assert all(list(e["b"]["kr_fx_d"]["p_echo"]) == ["regime", "both", "text"] for e in evs)
+    assert all(e["b"][s]["p_echo"]["text"] == [None, None] for e in TB["types"]["trade"]["events"] for s in big.SERIES)   # 글이 없는 유형
+    rs = big.rows(TB, PP, "text")
+    for c in rs:
+        big.walk(rs[c])
+    e = evs[300]
+    for s in big.SERIES:
+        for i, h in enumerate(big.HS):
+            row = next(r for r in rs[s, h] if r["date"] == e["date"])
+            assert e["b"][s]["p_echo"]["text"][i] == echo._r(row["p2"]) is not None
+
+
+def test_view_text():
+    b = forced(src=TB)
+    evs = b["types"]["us_mp"]["events"]
+    e = evs[300]
+    res = search_like(b, "us_mp", e["date"], "text")
+    assert res["criterion"] == "text" and len(res["neighbors"]) == echo.K
+    v = big.view(b, res)
+    nbs = [x for x in evs if x["date"] in {n["date"] for n in res["neighbors"]}]
+    cands = echo._cands(evs, e["date"], 45)
+    for s in big.SERIES:
+        for i, h in enumerate(big.HS):
+            c = v["cells"][s][i]
+            assert c["base"] == counts(cands, s, i) and c["nb"] == counts(nbs, s, i)
+            assert c["p_echo"] == e["b"][s]["p_echo"]["text"][i] is not None and c["p_vol"] == e["b"][s]["p_vol"][i]
+    r5 = big.view(b, search_like(b, "us_mp", e["date"], "text", k=5))          # k ≠ echo.K: p_echo 없음
+    assert all(c["p_echo"] is None for cs in r5["cells"].values() for c in cs)
+    half = forced(src=TB)                                                      # 글 기준의 검증만 통과 못 하면 text의 p_echo만 없다
+    for s in half["big"]["check"]["text"].values():
+        for cell in s.values():
+            cell["verified"]["echo"] = False
+    vt = big.view(half, search_like(half, "us_mp", e["date"], "text"))
+    assert all(c["p_echo"] is None and c["p_vol"] is not None for cs in vt["cells"].values() for c in cs)
+    vr = big.view(half, search_like(half, "us_mp", e["date"], "regime"))
+    assert all(c["p_echo"] is not None for cs in vr["cells"].values() for c in cs)
+    nv = forced(False, TB)
+    assert all(c["p_echo"] is None and c["p_vol"] is None for cs in big.view(nv, search_like(nv, "us_mp", e["date"], "text"))["cells"].values() for c in cs)
+    old = forced(src=BLK)                                                      # 글이 없는 블록(check에 text 없음)에 text 응답이 와도 p_echo는 없다
+    assert all(c["p_echo"] is None for cs in big.view(old, dict(search_like(old, "us_mp", e["date"]), criterion="text"))["cells"].values() for c in cs)
 
 
 # ---------------------------------------------------------------- 동률 라벨, 불변식, 음성 대조

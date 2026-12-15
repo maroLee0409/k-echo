@@ -304,10 +304,11 @@ def test_distance():
     assert list(r["scale"]) == ["size", "fx_60"]
     close(list(r["scale"].values()), [S, S], 2e-6)                            # 차원 5개(f의 나머지)는 sd 0이라 빠졌다
     n = r["neighbors"][0]
-    assert list(n) == ["date", "size", "distance", "d_size", "d_regime", "features", "daily", "monthly", "quarterly"]
+    assert list(n) == ["date", "size", "distance", "d_size", "d_regime", "sim", "doc", "lead", "features", "daily", "monthly", "quarterly"]
+    assert n["sim"] is None and n["doc"] is None and n["lead"] is None       # 옛 블록(tx·doc·lead 없음)과 숫자 기준: None
     assert n["size"] == 1.0 and n["features"] == dict(zip(FEATURES, [1.0] + TAIL)) and n["daily"] == {"x": [2.0, 4.0]} and n["monthly"] == {"y": [3.0]}
     assert r["query"] == {"date": "2020-06-01", "now": False, "size": 2.0, "features": dict(zip(FEATURES, [0.5] + TAIL)),
-                          "daily": {"x": [9.0, 9.0]}, "monthly": {"y": [7.0]}, "quarterly": {}}
+                          "daily": {"x": [9.0, 9.0]}, "monthly": {"y": [7.0]}, "quarterly": {}, "doc": None, "lead": None}
     rs = search(B1, "us_mp", "2020-06-01", k=4, criterion="size")             # 동률(C4, C2: 크기 차 1.0)은 날짜가 늦은 쪽 먼저
     assert DATES(rs) == ["2020-03-01", "2020-04-01", "2020-02-01", "2020-01-01"] and rs["criterion"] == "size" and list(rs["scale"]) == ["size"]
     close(DIST(rs), [0.0, 1 / S, 1 / S, 2 / S], 2e-6)
@@ -345,7 +346,7 @@ def test_criterion_fallback():
     q = search(B1, "us_mp", "2020-06-01", k=3)
     assert r["neighbors"] == q["neighbors"] and r["scale"] == q["scale"] and r["summary"] == q["summary"] and r["criterion"] == "both"
     assert r["query"] == {"date": "2020-05-01", "now": True, "size": 2.0, "features": dict(zip(FEATURES, [0.5] + TAIL)),
-                          "daily": None, "monthly": None, "quarterly": None}
+                          "daily": None, "monthly": None, "quarterly": None, "doc": None, "lead": None}
     r = search(B1, "us_mp", "now", k=4)                                       # 크기를 안 주면 국면만으로
     assert r["criterion"] == "regime" and r["query"]["size"] is None and "size" not in r["scale"]
     assert DATES(r) == DATES(search(B1, "us_mp", "2020-06-01", k=4, criterion="regime"))
@@ -508,6 +509,72 @@ def test_meta_big():
     """meta는 big을 그대로 싣는다(없으면 None). echo는 big을 가져오지 않는다."""
     assert echo.meta(BLK)["big"] is None and "big" not in sys.modules["kecho.echo"].__dict__
     assert echo.meta(dict(BLK, big={"x": 1}))["big"] == {"x": 1}
+
+
+# ---------------------------------------------------------------- 글 기준(8단계)
+
+def tx_blk():
+    """B1에 글 이웃을 손으로 단 것. 질의 Q(2020-06-01)의 글 이웃은 C3, C1, C2, C4 순(유사도 .9 .8 .7 .6), C2는 글 이웃이 C1 하나뿐이고 C1·C3·C4에는 tx가 없다."""
+    b = copy.deepcopy(B1)
+    evs = b["types"]["us_mp"]["events"]
+    doc = lambda t: [{"source": "fed", "kind": "statement", "title": t, "url": "https://x/" + t}]   # noqa: E731
+    evs[4]["tx"] = {"n": 4, "nb": [["2020-03-01", 0.9], ["2020-01-01", 0.8], ["2020-02-01", 0.7], ["2020-04-01", 0.6]]}
+    evs[4]["doc"], evs[4]["lead"] = doc("Q"), "lead Q"
+    evs[1]["tx"] = {"n": 1, "nb": [["2020-01-01", 0.5]]}
+    evs[1]["doc"], evs[1]["lead"] = doc("C2"), "lead C2"
+    return b
+
+
+def test_text_rank_and_search():
+    b = tx_blk()
+    evs = b["types"]["us_mp"]["events"]
+    used, sd, picks = echo._rank(2.0, evs[4]["f"], evs[:4], "text", 3, evs[4]["tx"])
+    assert used == "text" and sd == {} and [p[0]["date"] for p in picks] == ["2020-03-01", "2020-01-01", "2020-02-01"]
+    close([p[1] for p in picks], [0.1, 0.2, 0.3], 1e-9)
+    assert all(p[2] is None and p[3] is None for p in picks)
+    cut = [p[0]["date"] for p in echo._rank(2.0, evs[4]["f"], evs[:3], "text", 10, evs[4]["tx"])[2]]   # 후보에 없는 날짜는 건너뛴다
+    assert cut == ["2020-03-01", "2020-01-01", "2020-02-01"] and len(echo._rank(None, evs[4]["f"], evs[:2], "text", 10, evs[4]["tx"])[2]) == 2
+    assert "글이 없다" in raises(LookupError, echo._rank, 2.0, evs[4]["f"], evs[:4], "text", 3).args[0]
+    r = search(b, "us_mp", "2020-06-01", k=3, criterion="text", gap_days=45)
+    assert r["criterion"] == "text" and r["n_candidates"] == 4 and r["scale"] == {} and DATES(r) == ["2020-03-01", "2020-01-01", "2020-02-01"]
+    close(DIST(r), [0.1, 0.2, 0.3], 2e-6)
+    close(DIST(r, "sim"), [0.9, 0.8, 0.7], 2e-6)
+    assert DIST(r, "d_size") == [None] * 3 and DIST(r, "d_regime") == [None] * 3
+    assert r["query"]["doc"] == evs[4]["doc"] and r["query"]["lead"] == "lead Q"
+    assert [n["doc"] for n in r["neighbors"]] == [None, None, evs[1]["doc"]] and [n["lead"] for n in r["neighbors"]] == [None, None, "lead C2"]
+    assert r["summary"]["daily"]["x"]["n"] == [3, 2]                          # 이웃 C3, C1, C2의 기록: h1 −1, 1, 2 / h2 6, 4
+    assert len(search(b, "us_mp", "2020-06-01", k=2, criterion="text")["neighbors"]) == 2
+    assert DATES(search(b, "us_mp", "2020-06-01", k=4, criterion="text", gap_days=61)) == ["2020-03-01", "2020-01-01", "2020-02-01"]   # C4(04-01)는 61일 앞이라 간격 61에서 빠진다
+    assert search(b, "us_mp", "2020-06-01", k=4, criterion="text", gap_days=61)["n_candidates"] == 4                                  # 글 기준은 tx의 n
+    n = search(b, "us_mp", "2020-06-01", k=3)                                 # 숫자 기준에서도 doc·lead는 채워지고 sim은 None
+    assert n["criterion"] == "both" and DIST(n, "sim") == [None] * 3 and n["query"]["lead"] == "lead Q"
+    assert [x["doc"] for x in n["neighbors"]] == [evs[1]["doc"], None, None] and DATES(n) == DATES(search(B1, "us_mp", "2020-06-01", k=3))
+    assert "글 기준" in raises(ValueError, search, b, "us_mp", "now", criterion="text").args[0]
+    e = raises(LookupError, search, b, "us_mp", "2020-03-01", criterion="text")   # 글이 없는 사건
+    assert not isinstance(e, KeyError) and "글이 없다" in e.args[0]
+
+
+def test_text_backtest_and_meta():
+    blk = bt_blk(lambda i: 5.0 if i % 2 == 0 else -5.0)
+    evs = blk["types"]["us_mp"]["events"]
+    for i, e in enumerate(evs):
+        if i >= 5 and i != 40:                                                 # 40번째 사건은 글이 없다
+            e["tx"] = {"n": i - 4, "nb": [[evs[j]["date"], 0.9 - 0.01 * (i - j)] for j in range(i - 5, i - 10, -1) if j >= 0]}
+    bt = lambda **kw: backtest(blk, "us_mp", "text", 5, "daily", ("kr_fx_d",), (1, 5, 20), **kw)   # noqa: E731
+    res = bt(min_past=20)
+    assert res["criterion"] == "text" and len(res["rows"]) == 35 and evs[40]["date"] not in [r["date"] for r in res["rows"]]   # 글이 없는 사건과 n < 20은 건너뛴다
+    r = res["rows"][-1]                                                        # 59번째: 이웃 54, 53, 52, 51, 50 → 값 +5 −5 +5 −5 +5
+    c = r["cells"]["kr_fx_d"]["1"]
+    assert r["date"] == evs[59]["date"] and r["n_cand"] == 55 and c["n"] == 5 and abs(c["nn_mean"] - 1.0) < 1e-9 and abs(r["dist"] - 0.17) < 1e-9
+    assert len(bt(min_past=30)["rows"]) == 25                                  # i − 4 ≥ 30, 40번째 제외
+    assert backtest(blk, "us_mp", "regime", 5, "daily", ("kr_fx_d",), (1,), min_past=20)["rows"][0]["date"] == evs[24]["date"]   # 숫자 기준은 그대로
+    b2 = copy.deepcopy(BLK)
+    assert echo.meta(b2)["text"] is None and all(x == {"date": x["date"], "size": x["size"], "text": False} for x in echo.meta(b2)["types"]["us_mp"]["events"])
+    b2["types"]["us_mp"]["events"][0]["tx"] = {"n": 1, "nb": []}
+    b2["text"] = {"model": "m"}
+    m = echo.meta(b2)
+    assert m["text"] == {"model": "m"} and [x["text"] for x in m["types"]["us_mp"]["events"][:2]] == [True, False]
+    assert "text" in echo.CRITERIA and "글 기준" in echo.LIMITS[1]
 
 
 if __name__ == "__main__":

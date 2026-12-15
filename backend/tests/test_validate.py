@@ -7,13 +7,15 @@ import json
 import os
 import sqlite3
 import sys
+import tempfile
 import warnings
 
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kecho import big, bvar, echo, events, lp, model, panel, series, validate  # noqa: E402
+os.environ["KECHO_TEXTS"] = os.path.join(tempfile.mkdtemp(prefix="kecho_texts_"), "none")   # 없는 글 폴더: 실제 data/texts를 읽지 않는다
+from kecho import big, bvar, echo, embed, events, lp, model, panel, series, validate  # noqa: E402
 from kecho.ingest import SCHEMA, store  # noqa: E402
 from kecho.model import SPEC, baseline, build, dumps, fit  # noqa: E402
 from kecho.panel import assemble, load  # noqa: E402
@@ -251,7 +253,7 @@ def test_artifact():
     for part in (df.to_csv(), repr([[0.5]]), repr(kappa), repr(daily)):
         h.update(part.encode())
     for f in (panel.__file__, model.__file__, validate.__file__, events.__file__, lp.__file__, bvar.__file__,
-              echo.__file__, big.__file__, series.__file__):
+              echo.__file__, big.__file__, embed.__file__, series.__file__):
         with open(f, "rb") as fh:
             h.update(fh.read())
     assert model.version(SPEC, df, zs, kappa, daily) == h.hexdigest()[:12]

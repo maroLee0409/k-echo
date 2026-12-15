@@ -126,7 +126,7 @@ SOURCES = {
                 "0 = 전에 사건으로 저장됐지만 지금 목록에서 빠진 날(사건 아님)",
         "citation": "Federal Register (federalregister.gov) API, Presidential Documents",
         "url": FEDREG_URL,
-        "licence": "확인하지 않음",
+        "licence": "누구나 제한 없이 복제·재게재할 수 있다(1 CFR 2.6. 연방관보 누리집 About This Site의 Copyright 항목, 2026-12-14 확인)",
     },
     "ev_geo": {
         "label": "지정학 위험 지수 일별 충격",
@@ -142,14 +142,15 @@ SOURCES = {
 _last = {}  # 호스트 → 마지막 요청 시각(monotonic)
 
 
-def fetch(url):
-    """GET 1번, 재시도 없음. 같은 호스트는 GAP초 간격. MAX_BYTES를 넘는 응답은 예외."""
+def fetch(url, opener=None):
+    """GET 1번, 재시도 없음. 같은 호스트는 GAP초 간격. MAX_BYTES를 넘는 응답은 예외. opener가 있으면 urlopen 대신 opener.open."""
     host = urllib.parse.urlsplit(url).netloc
     wait = _last.get(host, 0) + GAP - time.monotonic()
     if wait > 0:
         time.sleep(wait)
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=TIMEOUT) as r:
+        with (opener.open if opener else urllib.request.urlopen)(
+                urllib.request.Request(url, headers={"User-Agent": UA}), timeout=TIMEOUT) as r:
             data = r.read(MAX_BYTES + 1)
     finally:
         _last[host] = time.monotonic()

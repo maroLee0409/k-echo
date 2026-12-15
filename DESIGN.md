@@ -551,3 +551,18 @@ cd backend && .venv/bin/python -m kecho.annotate    # LLM 요약 (ANTHROPIC_API_
 2. 그 포트의 공개 HTTPS 주소를 확인한다(세션마다 바뀐다).
 3. `~/.zshrc`에 `KECHO_LLM_BASE_URL="https://<주소>/v1"`, `KECHO_LLM_MODEL`(`/v1/models`에 나오는 이름 그대로), `KECHO_LLM_API_KEY`를 넣는다.
 4. API를 다시 시작하고 "Qwen 실험" 탭의 연결 상태를 확인한 뒤 "지금 예측 실행"을 누른다.
+
+## 15. 발표문 글의 출처와 이용 조건 (8단계, 2026-12-14 확인)
+
+유사 사건 검색의 글 기준은 과거 사건의 공식 발표문 본문을 받아 임베딩한다(`kecho/texts.py`, `kecho/embed.py`). 받은 글은 `data/texts/`(git에 넣지 않는다)에만 두고 저장소와 화면에는 싣지 않는다. 화면에는 제목, 출처, 원문 링크와 본문 첫머리 240자만 보인다.
+
+| 유형 | 받는 글 | 이용 조건 |
+|---|---|---|
+| 미국 통화정책 | 연준 FOMC 성명(federalreserve.gov) | **확인**: 공공 영역, 허락 없이 복제·배포 가능, 출처를 연준으로 표기(`/disclaimer.htm`) |
+| 유로 통화정책 | ECB 결정문과 기자회견 모두발언(질의응답 제외, ecb.europa.eu) | **확인**: 정확히 싣고 ECB를 출처로 밝히면 자유 이용(`/services/disclaimer/html/index.en.html`). robots.txt의 `Crawl-delay: 5`를 지킨다 |
+| 일본 통화정책 | 일본은행 성명(boj.or.jp, HTML과 PDF) | **확인**: 출처를 일본은행으로 밝히면 복제 가능, 상업 목적은 사전 연락(`/en/about/copyright.htm`). 로컬·비상업 용도 |
+| 관세·무역 | 미 연방관보의 관세 포고문·행정명령(API와 `raw_text_url`) | **확인**: 연방관보에 실린 자료는 누구나 제한 없이 복제·재게재 가능(1 CFR 2.6, 누리집 About This Site의 Copyright 항목). 기관 로고·인장은 쓰지 않는다 |
+| 한국 통화정책 | 받지 않는다 | 한국은행 저작권 보호방침은 공공데이터 목록에 없는 정보를 직접 링크·심층 링크로만 쓰게 하고 그 밖의 이용은 사전 승인을 요구한다. 통화정책방향 결정문 쪽에 공공누리 표시가 없어 본문을 받지 않았다 |
+| 에너지 | 받지 않는다 | **미확인**: opec.org는 자동 접근을 막아 이용 조건을 읽지 못했다. 우회하지 않았다 |
+
+임베딩 모델(가중치는 허깅페이스에서 받아 서버에서만 쓴다): `microsoft/harrier-oss-v1-0.6b`(주 모델, MIT), `microsoft/harrier-oss-v1-270m`(MIT), `nvidia/Nemotron-3-Embed-1B-BF16`(OpenMDW-1.1). 셋 다 원격 코드 실행 없이 로드된다(`trust_remote_code=False`, 2026-12-15 서버에서 확인). Nemotron은 모델 카드가 transformers 5.2 이상과 sentence-transformers 5.4.1 이상을 요구해, 임베딩은 저장소의 고정 환경과 따로 둔 환경(transformers 5.27.1, sentence-transformers 6.3.0, 이미지에 든 torch 2.10)에서 계산했다. 글은 모두 문서로 넣는다(harrier는 문서에 지시문을 붙이지 않고, Nemotron은 모델에 저장된 `passage: ` 머리말을 붙인다).

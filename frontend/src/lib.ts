@@ -32,11 +32,12 @@ export interface UrlState {
   cal: string | null // 일정 탭에서 고른 일정 id
   issue: string | null // 이슈 탭 상세로 연 이슈 id(유형과 별개)
   esCrisis: boolean // 시나리오 탭 일별 사건 연구에 위기 구간 포함 추정 겹치기
-  // 유사 사건 탭(et·ed·es·ek). null = 기본값(유형 us_mp, 그 유형의 가장 최근 사건, 크기 없음), 주소에서 뺀다
+  // 유사 사건 탭(et·ed·es·ek·eb). null = 기본값(유형 us_mp, 그 유형의 가장 최근 사건, 크기 없음), 주소에서 뺀다
   echoType: string | null
   echoDate: string | null // 'now' 또는 'YYYY-MM-DD'
   echoSize: number | null // 날짜가 now일 때만 쓴다
   echoK: number // 5·10·20
+  echoBasis: 'num' | 'text' // eb. 찾는 기준: 숫자(크기·국면) 또는 글(공식 발표문). 기본 num은 주소에서 뺀다
 }
 
 export const ECHO_TYPES = ['us_mp', 'eu_mp', 'jp_mp', 'kr_mp', 'energy', 'trade']
@@ -82,6 +83,7 @@ export function parseState(search: string): UrlState {
     echoDate: ECHO_DATE.test(q.get('ed') ?? '') ? q.get('ed') : null,
     echoSize: parseSize(q.get('es') ?? ''),
     echoK: [5, 20].includes(Number(q.get('ek'))) ? Number(q.get('ek')) : ECHO_K,
+    echoBasis: q.get('eb') === 'text' ? 'text' : 'num',
   }
 }
 
@@ -103,6 +105,7 @@ export function serializeState(s: UrlState): string {
     if (s.echoDate) parts.push(`ed=${s.echoDate}`)
     if (s.echoSize !== null && s.echoDate === 'now') parts.push(`es=${s.echoSize}`)
     if (s.echoK !== ECHO_K) parts.push(`ek=${s.echoK}`)
+    if (s.echoBasis === 'text') parts.push('eb=text')
   }
   return '?' + parts.join('&')
 }

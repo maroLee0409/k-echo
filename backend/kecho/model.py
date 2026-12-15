@@ -47,7 +47,7 @@ SPEC = {
     "split": "2014-12",          # 기간별 안정성: 이 달부터를 뒤 기간으로 본다(기준 전망 검증의 첫 원점과 같은 달)
 }
 DIGITS = 6
-ARTIFACT_SCHEMA = 9  # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과 변수 12개와 주체 묶음, 5 = 월간 국지투영 블록 monthly_lp, 6 = 기준 전망 BVAR, 검증의 DM, 사건 연구의 표본 밖 검증·기간별 안정성, 7 = 새 묶음(시장 + 가계·기업·정부·국민)과 월간 주체 지표, 8 = echo 블록(유사 사건 검색), 9 = 큰 움직임 블록). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
+ARTIFACT_SCHEMA = 10  # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과 변수 12개와 주체 묶음, 5 = 월간 국지투영 블록 monthly_lp, 6 = 기준 전망 BVAR, 검증의 DM, 사건 연구의 표본 밖 검증·기간별 안정성, 7 = 새 묶음(시장 + 가계·기업·정부·국민)과 월간 주체 지표, 8 = echo 블록(유사 사건 검색), 9 = 큰 움직임 블록, 10 = 글 이웃(text)). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
 ASSUMPTIONS = [  # 화면에 명시할 가정(아티팩트 assumptions)
     "선형·대칭: +25bp와 −25bp는 부호만 반대이고 50bp는 25bp의 2배다. 큰 충격이나 위기 국면의 비선형성은 잡지 못한다.",
     "입력은 예상 밖 성분이다: FOMC 발표 직후 30분간 2년물 금리가 움직인 폭(bp). 시장이 이미 반영한 인상은 충격 0이다.",
@@ -199,8 +199,8 @@ def instrument(zd, idx, ranges):
 
 def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
     """sha256(스펙 + 패널 값 + 블록별로 쓴 도구 값(제외 후) + (kappa 달, kappa) + 사건 연구 원자료 daily(일별 결과
-    시리즈와 모든 사건 계열) + panel.py·model.py·validate.py·events.py·lp.py·bvar.py·echo.py·big.py·series.py 소스 + 월간 국지투영이 읽은 월간 원자료 monthly(있으면) + meta(있으면: 사건 계열의 표시 이름·출처와
-    이슈 검토 반영, 유사 사건 검색이 읽은 분기 원자료 qtr)) 앞 12자리."""
+    시리즈와 모든 사건 계열) + panel.py·model.py·validate.py·events.py·lp.py·bvar.py·echo.py·big.py·embed.py·series.py 소스 + 월간 국지투영이 읽은 월간 원자료 monthly(있으면) + meta(있으면: 사건 계열의 표시 이름·출처와
+    이슈 검토 반영, 유사 사건 검색이 읽은 분기 원자료 qtr, 글 이웃이 읽은 임베딩·발표문의 해시 text)) 앞 12자리."""
     h = hashlib.sha256(json.dumps(spec, sort_keys=True).encode())
     h.update(df.to_csv().encode())
     h.update(repr([z.tolist() for z in zs]).encode())
@@ -210,7 +210,8 @@ def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
         h.update(repr(monthly).encode())
     here = os.path.dirname(__file__)
     for f in (panel_py.__file__, __file__, os.path.join(here, "validate.py"), os.path.join(here, "events.py"),
-              os.path.join(here, "lp.py"), os.path.join(here, "bvar.py"), os.path.join(here, "echo.py"), os.path.join(here, "big.py"), os.path.join(here, "series.py")):
+              os.path.join(here, "lp.py"), os.path.join(here, "bvar.py"), os.path.join(here, "echo.py"), os.path.join(here, "big.py"), os.path.join(here, "embed.py"),
+              os.path.join(here, "series.py")):
         with open(f, "rb") as fh:
             h.update(fh.read())
     if meta is not None:
@@ -220,7 +221,7 @@ def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
 
 def build(con, when=None, spec=SPEC):
     """패널·도구 → 적합 → 아티팩트 dict. when=None이면 DB의 최신 vintage. 같은 DB·코드면 같은 결과."""
-    from kecho import big, bvar, echo, events, lp  # bvar·validate·events·echo·big이 이 모듈을 가져다 쓴다: 순환 import를 피해 여기서
+    from kecho import big, bvar, echo, embed, events, lp  # bvar·validate·events·echo·big·embed가 이 모듈을 가져다 쓴다: 순환 import를 피해 여기서
     from kecho.validate import evaluate
     if when is None:
         when = con.execute("SELECT MAX(vintage) FROM observation").fetchone()[0]
@@ -251,11 +252,12 @@ def build(con, when=None, spec=SPEC):
     monthly = lp.load(con, when)  # 월간 국지투영이 읽는 월간 원자료
     qtr = echo.load(con, when)  # 유사 사건 검색이 읽는 분기 원자료
     ech = echo.block(adjusted, monthly, qtr)  # 유사 사건 검색(사건 유형 6개, 이웃 뒤의 기록과 과거 검증)
+    embed.attach(ech)  # 글 이웃(8단계): 사건마다 tx·doc·lead와 ech["text"]를 적는다. 글 폴더가 없으면 전부 None
     ech["big"] = big.block(ech, adjusted)  # 큰 움직임(7단계): 이웃 사건마다 "b"를 적고 걸어가며 맞춘 검증을 싣는다
     kappa_d = events.latest(daily)  # 일별 사건 연구의 환산 배수(JK 발표별 회귀). 월간 식별의 kd[kp]와 다르다
     return {
         "version": version(spec, df, (z, zc), (kp, kd[kp]), daily,
-                           {"sources": {t[1]: events.source(t[1]) for t in events.TYPES.values()}, "review": reviewed, "qtr": qtr}, monthly),
+                           {"sources": {t[1]: events.source(t[1]) for t in events.TYPES.values()}, "review": reviewed, "qtr": qtr, "text": embed.digest()}, monthly),
         "schema": ARTIFACT_SCHEMA,
         "spec": spec,
         "data_asof": when,

@@ -291,6 +291,14 @@ export type Freq = 'daily' | 'monthly' | 'quarterly'
 export interface EchoOutcome extends Outcome { seasonal?: boolean; release?: string | null }
 export interface EchoCell { n: number; ratio_zero: number | null; ratio_all: number | null; cover: number | null; cover_exp?: number | null; rank: number | null }
 export type EchoCheck = { available: boolean; reason?: string; n?: number; cells?: Record<string, Record<string, EchoCell>> }
+/** 발표문 한 건: 제목과 원문 주소만(본문은 싣지 않는다) */
+export interface EchoDoc { source: string; kind: string; title: string; url: string }
+export interface EchoTextMeta {
+  model: string; dim: number; max_tokens: number; masked: boolean; top: number; gap: number; created: string
+  types: Record<string, { n: number; with_text: number; source: string | null }>
+  sources: Record<string, { label: string; note: string }>
+  limits: string[]
+}
 export interface EchoMeta {
   k: number; ks: number[]; w_size: number; look: number; vol: number; cpi_lag: number
   gap?: Record<Freq, number>; min_past?: number // 믿을 만한가의 조건(예전 API에는 없을 수 있다)
@@ -300,11 +308,12 @@ export interface EchoMeta {
   groups: Groups
   types: Record<string, {
     label: string; category: string | null; series: string; rule: string; size: boolean; unit: string | null; meaning: string; note?: string | null
-    n: number; skipped: number; size_sd: number | null; events: { date: string; size: number | null }[]
+    n: number; skipped: number; size_sd: number | null; events: { date: string; size: number | null; text?: boolean }[]
   }>
   now?: { date: string; cpi_month: string; features: Record<string, number | null> } // 없으면 '지금 일어난다면'을 못 쓴다
   check: Record<string, EchoCheck>
   limits: string[]
+  text?: EchoTextMeta | null // 8단계. 옛 아티팩트에는 없다
   big?: EchoBigMeta | null
 }
 /** 큰 움직임(평소 기준의 몇 배): 7단계. 옛 아티팩트에는 없다 */
@@ -317,6 +326,7 @@ export interface EchoBigScore {
 export interface EchoBigCheck { all: EchoBigScore | null; types: Record<string, EchoBigScore | null>; verified: { vol: boolean; echo: boolean }; coef: { m1: number[]; m2: number[] } | null }
 export interface EchoBigMeta {
   q: number; win: number; lam: number; hs: number[]; series: string[]; min_train: number; t_star: number; k: number
+  crits?: string[] // regime·both·text(글이 있을 때). 옛 아티팩트에는 없다
   now: Record<string, { date: string; thr: (number | null)[]; v: (number | null)[] } | null> | null
   check: Record<string, Record<string, Record<string, EchoBigCheck>>> // 기준 → 지표 → 영업일(문자열) → 칸
   limits: string[]
@@ -331,12 +341,12 @@ export type EchoPaths = Record<string, (number | null)[]>
 export interface EchoSummary { n: number[]; median: (number | null)[]; min: (number | null)[]; max: (number | null)[]; up: number[] }
 export interface EchoResult {
   type: string; k: number; criterion: string; n_candidates: number; gap_days?: number
-  query: { date: string; now: boolean; size: number | null; features: Record<string, number | null> } & Record<Freq, EchoPaths | null>
+  query: { date: string; now: boolean; size: number | null; features: Record<string, number | null>; doc?: EchoDoc[] | null; lead?: string | null } & Record<Freq, EchoPaths | null>
   scale: Record<string, number>
-  neighbors: ({ date: string; size: number | null; distance: number | null; d_size: number | null; d_regime: number | null; features: Record<string, number | null> } & Record<Freq, EchoPaths>)[]
+  neighbors: ({ date: string; size: number | null; distance: number | null; d_size: number | null; d_regime: number | null; features: Record<string, number | null>; sim?: number | null; doc?: EchoDoc[] | null; lead?: string | null } & Record<Freq, EchoPaths>)[]
   summary: Record<Freq, Record<string, EchoSummary>>
   big?: EchoBig | null
 }
 export const fetchEchoMeta = (version: string | null, signal: AbortSignal) => get<EchoMeta>('echo/meta', { version }, signal)
-export const fetchEcho = (version: string | null, p: { type: string; date: string; size: number | null; k: number }, signal: AbortSignal) =>
-  get<EchoResult>('echo', { ...p, version }, signal)
+export const fetchEcho = (version: string | null, p: { type: string; date: string; size: number | null; k: number; criterion?: 'both' | 'text' }, signal: AbortSignal) =>
+  get<EchoResult>('echo', { type: p.type, date: p.date, size: p.size, k: p.k, criterion: p.criterion === 'text' ? 'text' : null, version }, signal)

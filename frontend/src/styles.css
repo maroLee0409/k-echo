@@ -167,6 +167,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .seg label:last-of-type span { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
 .seg input:checked + span { color: var(--ink); background: var(--surface-2); border-color: var(--ink-3); font-weight: 600; }
 .seg input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.seg input:disabled { cursor: default; }
+.seg input:disabled + span { opacity: 0.55; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding: 0; margin: 8px 0; font-size: 12px; color: var(--ink-2); }
 .legend li { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
@@ -205,10 +207,11 @@ caption { caption-side: top; text-align: left; color: var(--ink-2); font-size: 1
 th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 thead th { color: var(--ink-2); font-weight: 500; font-size: 12px; background: var(--surface-2); }
 tbody th { font-weight: 500; white-space: nowrap; }
-tbody th.wrap { white-space: normal; min-width: 14em; } /* 긴 계열 이름은 줄바꿈 */
+tbody th.wrap, td.wrap { white-space: normal; min-width: 14em; } /* 긴 계열 이름·발표문 제목은 줄바꿈 */
 td.nowrap { white-space: nowrap; }
 .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 td .band { font-size: 11px; color: var(--ink-3); }
+blockquote { margin: 6px 0 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--line); max-width: 70ch; } /* 발표문 첫머리 */
 .spark { width: 96px; height: 24px; overflow: visible; vertical-align: middle; }
 .spark polyline { fill: none; stroke: var(--accent-ink); stroke-width: 1.5; stroke-linejoin: round; }
 .mark { color: var(--ink); font-weight: 700; margin-left: 2px; }

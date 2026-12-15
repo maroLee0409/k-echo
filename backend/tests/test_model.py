@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from kecho import big, bvar, echo, events, lp, model  # noqa: E402
+from kecho import big, bvar, echo, embed, events, lp, model  # noqa: E402
 from kecho.ingest import SCHEMA, store  # noqa: E402
 from kecho.model import (SPEC, bands, baseline, bootstrap, build, dummies, dumps, first_stage, fit,  # noqa: E402
                         irf, rebuild, resample, response, simulate)
@@ -74,6 +74,8 @@ def synth_db(strength=1.0):
     return con
 
 
+NO_TEXTS = os.path.join(tempfile.mkdtemp(prefix="kecho_texts_"), "none")   # 없는 글 폴더: 실제 data/texts를 읽지 않는다
+os.environ["KECHO_TEXTS"] = NO_TEXTS
 ART = build(synth_db())
 
 
@@ -248,7 +250,7 @@ def test_determinism():
     a, b = build(con), build(con)
     assert dumps(a) == dumps(b) == dumps(ART) and a["version"] == ART["version"]
     assert len(a["version"]) == 12 and int(a["version"], 16) >= 0
-    assert a["schema"] == model.ARTIFACT_SCHEMA == 9
+    assert a["schema"] == model.ARTIFACT_SCHEMA == 10
     assert a["assumptions"] == model.ASSUMPTIONS and len(a["assumptions"]) == 6 and all(isinstance(s, str) for s in a["assumptions"])
     assert a["data_asof"] == "2025-01-01" and a["sample"] == {"start": "2000-01", "end": "2024-12"}
     assert a["periods"][0] == "2025-01" and len(a["periods"]) == 13
@@ -331,6 +333,7 @@ def test_monthly_unchanged():
     mlp = lp.block(mp, lp.load(synth_db(), "2025-01-01"), SPEC, kd)       # 월간 국지투영: 같은 입력으로 다시 부른 것
     assert ART["monthly_lp"] == mlp and mlp["types"]["us_mp"]["available"]
     ech = echo.block(mp, lp.load(synth_db(), "2025-01-01"), echo.load(synth_db(), "2025-01-01"))   # 같은 입력으로 다시 부른 것
+    embed.attach(ech)                                                     # 8단계: 글 폴더가 없으면 tx·doc·lead·text가 모두 None
     ech["big"] = big.block(ech, mp)                                       # 7단계: 빌드와 같은 순서로 big을 붙인다(사건마다 "b"도)
     assert ART["echo"] == ech
     assert not mlp["types"]["energy"]["available"] and "ev_energy" in mlp["types"]["energy"]["reason"]   # 합성 DB에 OPEC 계열과 월간 물가 시리즈가 없다
@@ -429,7 +432,7 @@ def test_review_build():
 def test_echo_inputs():
     """echo 블록: 합성 DB에는 FOMC 사건뿐이고 분기 자료가 없다. 분기 원자료(kr_gdp)가 생기면 version과 echo의 분기 기록만 바뀐다."""
     e = ART["echo"]
-    assert ART["schema"] == 9 and list(e["types"]) == list(echo.TYPES) and e["now"]["date"] == max(events.load(synth_db(), "2025-01-01")["kr_fx_d"])
+    assert ART["schema"] == 10 and list(e["types"]) == list(echo.TYPES) and e["now"]["date"] == max(events.load(synth_db(), "2025-01-01")["kr_fx_d"])
     us = e["types"]["us_mp"]
     assert us["n"] > 100 and us["skipped"] > 0 and all(not e["types"][t]["events"] for t in echo.TYPES if t != "us_mp")
     assert all(x["q"] == {"kr_gdp": [None] * 4} for x in us["events"])
@@ -447,6 +450,60 @@ def test_echo_inputs():
     assert len(ev) > 100 and all(np.allclose(x["q"]["kr_gdp"], [0.5, 1.0, 1.5, 2.5], atol=1e-5) for x in ev)       # 100·ln 변화 = 0.5·(j + 1)
     assert [{**x, "q": None} for x in b["echo"]["types"]["us_mp"]["events"]] == [{**x, "q": None} for x in us["events"]]
     assert dumps(build(con, "2025-01-01")) == dumps(ART)
+
+
+def write_texts(folder, dates, suffix=""):
+    """글 폴더에 doc 테이블(계약 2.1)과 주 모델 임베딩 파일(계약 3.2)을 us_mp의 dates로 만든다. 벡터는 무작위 4차원(정규화)."""
+    os.makedirs(folder, exist_ok=True)
+    con = sqlite3.connect(os.path.join(folder, "texts.sqlite"))
+    con.execute("DROP TABLE IF EXISTS doc")
+    con.execute("CREATE TABLE doc (type TEXT NOT NULL, date TEXT NOT NULL, seq INTEGER NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, "
+                "url TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, fetched TEXT NOT NULL, PRIMARY KEY (type, date, seq))")
+    con.executemany("INSERT INTO doc VALUES ('us_mp', ?, 0, 'fed', 'statement', ?, ?, ?, '2026-12-14')",
+                    [(d, "https://x.org/" + d, "Statement " + d, "Text of %s. %s" % (d, "word " * 60) + suffix) for d in dates])
+    con.commit()
+    con.close()
+    v = np.random.default_rng(1).standard_normal((len(dates), 4))
+    meta = {"model": embed.MAIN, "masked": False, "max_tokens": embed.MAX_TOKENS, "dim": 4, "n": len(dates), "created": "2026-12-15",
+            "versions": {}, "texts_sha256": "x"}
+    np.savez(os.path.join(folder, embed.slug(embed.MAIN) + ".npz"), keys=np.array(["us_mp|" + d for d in dates]),
+             emb=(v / np.linalg.norm(v, axis=1, keepdims=True)).astype("float32"), tokens=np.full(len(dates), 100), meta=json.dumps(meta))
+
+
+def test_text_neighbors():
+    """글 폴더가 없으면 글 이웃은 모두 None. 임시 글 폴더(KECHO_TEXTS)에 doc DB와 npz를 두면 사건에 tx·doc·lead가 붙고, big에 text 기준이 생기고,
+    version이 달라진다. 글이 바뀌어도 version이 달라진다."""
+    e = ART["echo"]
+    assert e["text"] is None and echo.meta(e)["text"] is None
+    assert all(x["tx"] is None and x["doc"] is None and x["lead"] is None for t in e["types"].values() for x in t["events"])
+    assert e["big"]["crits"] == ["regime", "both"] and embed.digest() is None
+    dates = [x["date"] for x in e["types"]["us_mp"]["events"]][-60:]
+    folder = os.path.join(os.path.dirname(NO_TEXTS), "texts")
+    old = os.environ["KECHO_TEXTS"]
+    os.environ["KECHO_TEXTS"] = folder
+    try:
+        write_texts(folder, dates)
+        a = build(synth_db())
+        write_texts(folder, dates, suffix=" changed")
+        b = build(synth_db())
+    finally:
+        os.environ["KECHO_TEXTS"] = old
+    x = a["echo"]
+    assert x["text"]["model"] == embed.MAIN and x["text"]["types"]["us_mp"]["with_text"] == 60 and x["text"]["types"]["us_mp"]["source"] == "fed"
+    assert x["text"]["types"]["kr_mp"] == {"n": 0, "with_text": 0, "source": None} and "fed" in x["text"]["sources"]
+    evs = x["types"]["us_mp"]["events"]
+    got = [v for v in evs if v["tx"] is not None]
+    assert [v["date"] for v in got] == dates and all(v["doc"][0]["url"] == "https://x.org/" + v["date"] and v["lead"].startswith("Text of") for v in got)
+    assert all(v["tx"] is None and v["doc"] is None and v["lead"] is None for v in evs[:-60])
+    last = evs[-1]["tx"]
+    assert 0 < last["n"] <= 60 and len(last["nb"]) == min(last["n"], embed.TOP) and all(d < dates[-1] for d, _ in last["nb"])
+    assert [s for _, s in last["nb"]] == sorted((s for _, s in last["nb"]), reverse=True)
+    assert echo.meta(x)["types"]["us_mp"]["events"][-1]["text"] is True and echo.meta(x)["types"]["us_mp"]["events"][0]["text"] is False
+    assert x["big"]["crits"] == ["regime", "both", "text"] and list(x["big"]["check"]) == ["regime", "both", "text"]
+    r = echo.search(x, "us_mp", dates[-1], criterion="text", gap_days=echo.GAP["daily"])
+    assert r["criterion"] == "text" and r["n_candidates"] == last["n"] and [n["date"] for n in r["neighbors"]] == [d for d, _ in last["nb"]][:echo.K]
+    assert a["version"] != ART["version"] and b["version"] != a["version"]           # 글이 생기면, 글이 바뀌면 version이 달라진다
+    assert a["schema"] == 10 and json.loads(dumps(a))["echo"]["text"]["model"] == embed.MAIN        # JSON으로 쓸 수 있다
 
 
 def test_instrument_exclude():

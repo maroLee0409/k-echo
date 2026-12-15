@@ -2,7 +2,7 @@
 평소 기준 = 지난 WIN개 h영업일 |변화|의 Q분위. 크게 움직임 = 사건 뒤 |변화|가 그 기준을 넘음. 방향은 보지 않는다.
 점수를 걸어가며(walk-forward) 견준다: M0 = 같은 유형 과거 사건의 비율, M0′ = M0만 보정한 로지스틱, M1 = M0와 최근 변동성(EWMA)의 로지스틱,
 M2 = M1 + 이웃의 비율. 변동성이 쓸모 있다는 판정(verified.vol)은 M1이 M0와 M0′ 둘 다 이길 때만 선다.
-이웃은 echo의 것을 그대로 쓴다(echo는 이 모듈을 가져다 쓰지 않는다). 사건 글·LLM은 쓰지 않는다.
+이웃은 echo의 것을 그대로 쓴다(echo는 이 모듈을 가져다 쓰지 않는다). 글 기준 이웃은 embed.attach가 사건에 적은 것(e["tx"])을 읽는다. LLM은 쓰지 않는다.
 
 시간 누수 없음: thr[h][p]와 sig[p]는 y[..p]만 쓰고, 행 i의 학습 표본은 창이 pre_i 이전에 끝난 행뿐이다.
 """
@@ -19,7 +19,7 @@ INIT = 20                        # EWMA 분산의 첫 값 = 처음 INIT개 일�
 HS = (1, 5)                      # 영업일. events.HORIZONS의 부분집합
 SERIES = echo.MARKET             # ("kr_fx_d", "kr_rate3_d", "kr_kospi_d")
 MIN_TRAIN = 200                  # 결합 모형을 맞추는 데 필요한 과거 행 수(유형을 합쳐서). 자료로 고른 값이 아니다
-CRITS = ("regime", "both")       # 이웃을 고르는 기준. regime = 사건 전에 아는 정보만, both = 크기를 안다고 가정
+CRITS = ("regime", "both")       # 이웃을 고르는 기준. regime = 사건 전에 아는 정보만, both = 크기를 안다고 가정. 글이 있으면 text가 더해진다(crits)
 T_STAR = 1.96
 MIN_GROUPS = 10                  # 분기 묶음이 이보다 적으면 t는 None
 LIMITS = [
@@ -30,6 +30,12 @@ LIMITS = [
     "일본·한국 통화정책의 크기는 결정일 시장의 움직임이라, 크기를 쓰는 기준(both)의 결과는 미리 한 추정이 아니다.",
     "t는 분기로 묶어 구했다. 칸 수(여러 칸을 한꺼번에 본 것)를 감안한 기준은 쓰지 않았다.",
 ]
+TEXT_LIMIT = "글 기준의 검증은 공식 발표문이 있는 유형의 사건만으로 한다. 발표문은 사건 때 나오므로 글 기준은 사건 전에 미리 한 추정이 아니다."   # 글이 있을 때만 블록의 limits에 붙인다
+
+
+def crits(blk):
+    """이웃을 고르는 기준들. 블록에 글 이웃(blk["text"])이 있으면 text가 더해진다."""
+    return CRITS + (("text",) if blk.get("text") else ())
 
 
 def prep(raw, q=Q, win=WIN, lam=LAM):
@@ -97,9 +103,10 @@ def rows(blk, pp, criterion="regime", k=echo.K):
         idx = {e["date"]: i for i, e in enumerate(evs)}
         for i, e in enumerate(evs):
             cands = echo._cands(evs, e["date"], echo.GAP["daily"])
-            if len(cands) < echo.MIN_PAST:
+            tx = e.get("tx")
+            if len(cands) < echo.MIN_PAST or (criterion == "text" and (tx is None or tx["n"] < echo.MIN_PAST)):
                 continue
-            _, _, picks = echo._rank(e["size"], e["f"], cands, criterion, k)
+            _, _, picks = echo._rank(e["size"], e["f"], cands, criterion, k, tx)
             js = [idx[c["date"]] for c, *_ in picks]
             for c in cells:
                 a = ats[c][i]
@@ -141,13 +148,15 @@ def fit(X, y, ridge=1e-6, iters=25, b0=None):
     return b
 
 
-def walk(rows, min_train=MIN_TRAIN):
+def walk(rows, min_train=MIN_TRAIN, ekeys=("e",)):
     """걸어가며 맞추기. rows = 한 칸의 행((pre, 유형) 순). 행마다 p0(M0′ = [1, logit(m0)] 로지스틱), p1(M1), p2(M2)를 적는다
+    (M2의 이웃 열 = logit(r[k]) for k in ekeys. 기본은 "e"뿐이고, 분석에서 열을 더해 쓸 수 있다)
     (학습 표본이 min_train 미만이면 None). M0′는 보정만 한 모형이라 coef에는 넣지 않는다.
     행 i의 학습 표본 = y가 있고 post ≤ pre_i인 행. 표본은 post 순 포인터로 늘려 간다. → (rows, coef): coef = y 있는 모든 행으로 맞춘
     {"m1", "m2"} 마지막 계수(질의용), 행이 min_train 미만이면 None."""
-    lm, lv, le = (np.array([f(r) for r in rows], float) for f in (lambda r: _lg(r["m0"]), lambda r: r["v"], lambda r: _lg(r["e"])))
-    X0, X1, X2 = (np.column_stack([np.ones(len(rows)), *c]) for c in ((lm,), (lm, lv), (lm, lv, le)))
+    lm, lv = (np.array([f(r) for r in rows], float) for f in (lambda r: _lg(r["m0"]), lambda r: r["v"]))
+    le = [np.array([_lg(r[k]) for r in rows], float) for k in ekeys]
+    X0, X1, X2 = (np.column_stack([np.ones(len(rows)), *c]) for c in ((lm,), (lm, lv), (lm, lv, *le)))
     y = np.array([np.nan if r["y"] is None else r["y"] for r in rows], float)
     order = sorted((i for i, r in enumerate(rows) if r["y"] is not None), key=lambda i: rows[i]["post"])
     ptr, done, b0, b1, b2 = 0, -1, None, None, None
@@ -232,12 +241,12 @@ def _ok(t):
 def block(blk, raw):
     """아티팩트 big 블록. blk = echo 블록, raw = events.apply를 거친 일별 원자료. blk의 사건마다 "b"를 적는다."""
     pp = prep(raw)
-    R, coef = {}, {}
-    for crit in CRITS:
+    R, coef, cr = {}, {}, crits(blk)
+    for crit in cr:
         for c, rs in rows(blk, pp, crit).items():
             R[crit, c], coef[crit, c] = walk(rs)
     check = {}
-    for crit in CRITS:
+    for crit in cr:
         check[crit] = {s: {} for s in SERIES}
         for s in SERIES:
             for h in HS:
@@ -258,7 +267,7 @@ def block(blk, raw):
                 ats = [at(pp, s, h, e["date"], ty["rule"]) for h in HS]
                 pv = lambda crit, h, k: (look[crit, (s, h)].get((t, e["date"])) or {}).get(k)   # noqa: E731
                 b[s] = {"thr": [a and a["thr"] for a in ats], "ratio": [a and a["ratio"] for a in ats],
-                        "p_vol": [pv("regime", h, "p1") for h in HS], "p_echo": {crit: [pv(crit, h, "p2") for h in HS] for crit in CRITS}}
+                        "p_vol": [pv("regime", h, "p1") for h in HS], "p_echo": {crit: [pv(crit, h, "p2") for h in HS] for crit in cr}}
             e["b"] = _rr(b)
     now = {}
     for s in SERIES:
@@ -266,7 +275,7 @@ def block(blk, raw):
         ok = next((c for c in cs if c), None)
         now[s] = None if ok is None else {"date": ok["pre"], "thr": [c and c["thr"] for c in cs], "v": [c and c["v"] for c in cs]}
     return _rr({"q": Q, "win": WIN, "lam": LAM, "hs": list(HS), "series": list(SERIES), "min_train": MIN_TRAIN, "t_star": T_STAR, "k": echo.K,
-                "now": now, "check": check, "limits": list(LIMITS)})
+                "now": now, "crits": list(cr), "check": check, "limits": list(LIMITS) + ([TEXT_LIMIT] if "text" in cr else [])})
 
 
 def _count(evs, s, i):
@@ -277,7 +286,7 @@ def _count(evs, s, i):
 
 def view(blk, res):
     """검색 응답 res(echo.search)에 붙일 큰 움직임 요약(계약 2.8). blk에 big이 없으면 None.
-    검증을 통과하지 못한 칸의 확률(p_vol, p_echo)은 None이다. p_echo는 찾은 기준이 regime이고 k가 echo.K일 때만 싣는다."""
+    검증을 통과하지 못한 칸의 확률(p_vol, p_echo)은 None이다. p_echo는 찾은 기준이 regime 또는 text이고 k가 echo.K일 때만 싣는다(그 기준의 검증을 쓴다)."""
     big = blk.get("big")
     if big is None:
         return None
@@ -306,9 +315,11 @@ def view(blk, res):
                 pv = (float(_sig(np.dot([1, _lg(m0), nw["v"][i]], c))) if c else None) if now else q[s]["p_vol"][i]
             # 이웃을 반영한 값은 국면만으로 고른 이웃(regime)일 때만 싣는다. 크기를 쓰는 기준(both)의 검증에는 결정일 시장에서 잰
             # 크기(한국·일본 통화정책)가 섞여 있어 미리 한 추정이 아니다. both의 평가는 check와 사건의 p_echo["both"]에 기록으로만 남는다.
-            if crit == "regime" and ck["verified"]["echo"] and res["k"] == echo.K and m0 is not None and e_ is not None:
-                c = ck["coef"]["m2"] if ck["coef"] else None
-                pe = (float(_sig(np.dot([1, _lg(m0), nw["v"][i], _lg(e_)], c))) if c else None) if now else q[s]["p_echo"]["regime"][i]
+            # 글 기준(text)도 같은 조건이다. 그 기준의 검증(check[crit])과 사건의 p_echo[crit]을 쓴다.
+            ce = big["check"].get(crit) if crit in ("regime", "text") else None
+            if ce and ce[s][str(h)]["verified"]["echo"] and res["k"] == echo.K and m0 is not None and e_ is not None:
+                c = ce[s][str(h)]["coef"]["m2"] if ce[s][str(h)]["coef"] else None
+                pe = (float(_sig(np.dot([1, _lg(m0), nw["v"][i], _lg(e_)], c))) if c else None) if now else q[s]["p_echo"][crit][i]
             row.append({"thr": echo._r(thr), "ratio": None if now else echo._r(q[s]["ratio"][i]), "base": base, "nb": nb,
                         "p_vol": echo._r(pv), "p_echo": echo._r(pe)})
         cells[s] = row

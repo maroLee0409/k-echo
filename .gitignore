@@ -12,3 +12,4 @@ __pycache__/
 data/kecho.sqlite*
 data/models/
 data/external/
+data/texts/
