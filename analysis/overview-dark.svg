@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 752" width="880" height="752" role="img" aria-labelledby="t d">
+<title id="t">K-Echo 9단계 분석에서 통한 것과 안 통한 것</title>
+<desc id="d">시험한 것마다, 시험한 칸 가운데 기준을 넘은 칸의 비율을 막대로 그렸다. 같은 내용이 README의 표에 있다.</desc>
+<style>
+  text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; fill: #f0f6fc; font-variant-numeric: tabular-nums; }
+  .m { fill: #9198a1; }
+  .big { font-size: 24px; font-weight: 600; }
+  .lab { font-size: 13px; }
+  .h { font-size: 15px; font-weight: 600; }
+  .r { font-size: 14px; }
+  .v { font-size: 13px; }
+  .s { font-size: 12px; }
+  .c { text-anchor: middle; }
+  .tile { fill: #151b23; stroke: #3d444d; }
+  .track { fill: #2a313c; }
+  .bar { fill: #4493f8; }
+  .pill { fill: #212830; }
+  .rule { stroke: #3d444d; }
+</style>
+
+<!-- 숫자 네 개 -->
+<rect class="tile" x="0.5" y="0.5" width="210" height="75" rx="8"/>
+<text class="big" x="16" y="35">9단계</text><text class="lab m" x="16" y="58">분석</text>
+<rect class="tile" x="223.5" y="0.5" width="210" height="75" rx="8"/>
+<text class="big" x="239" y="35">1,306건</text><text class="lab m" x="239" y="58">사건 · 6유형</text>
+<rect class="tile" x="446.5" y="0.5" width="210" height="75" rx="8"/>
+<text class="big" x="462" y="35">1,224건</text><text class="lab m" x="462" y="58">공식 발표문</text>
+<rect class="tile" x="669.5" y="0.5" width="210" height="75" rx="8"/>
+<text class="big" x="685" y="35">6칸 중 5칸</text><text class="lab m" x="685" y="58">가능성으로 화면에 실린 칸</text>
+
+<text class="s m" x="42" y="110">시험한 것</text>
+<text class="s m" x="410" y="110">시험한 칸 가운데 기준을 넘은 칸</text>
+
+<!-- 통한 것 -->
+<text class="h" x="0" y="144">통한 것</text>
+<line class="rule" x1="0" y1="154" x2="880" y2="154"/>
+
+<rect class="pill" x="0" y="165" width="30" height="20" rx="4"/><text class="s m c" x="15" y="179">01</text>
+<text class="r" x="42" y="180">연준 서프라이즈 뒤 다음 날의 반응</text>
+<text class="v" x="410" y="180">+25bp당 원/달러 +1.40% · 국고채 3년 +0.124%p · KOSPI −3.22%</text>
+
+<rect class="pill" x="0" y="197" width="30" height="20" rx="4"/><text class="s m c" x="15" y="211">04</text>
+<text class="r" x="42" y="212">그 평균 반응으로 다음 발표를 미리 예측</text>
+<rect class="track" x="410" y="203" width="270" height="8" rx="4"/><rect class="bar" x="410" y="203" width="94.5" height="8" rx="4"/>
+<text class="v" x="694" y="212">60칸 중 21칸</text>
+
+<rect class="pill" x="0" y="229" width="30" height="20" rx="4"/><text class="s m c" x="15" y="243">07</text>
+<text class="r" x="42" y="244">최근 변동성으로 사건 뒤 큰 움직임의 가능성</text>
+<rect class="track" x="410" y="235" width="270" height="8" rx="4"/><rect class="bar" x="410" y="235" width="225" height="8" rx="4"/>
+<text class="v" x="694" y="244">6칸 중 5칸</text>
+
+<!-- 통했지만 사건의 것이 아닌 것 -->
+<text class="h" x="0" y="290">통했지만 사건의 것이 아닌 것</text>
+<line class="rule" x1="0" y1="300" x2="880" y2="300"/>
+
+<rect class="pill" x="0" y="311" width="30" height="20" rx="4"/><text class="s m c" x="15" y="325">09</text>
+<text class="r" x="42" y="326">변동성은 사건이 없는 날에도 통하나</text>
+<rect class="track" x="410" y="317" width="270" height="8" rx="4"/><rect class="bar" x="410" y="317" width="270" height="8" rx="4"/>
+<text class="v" x="694" y="326">6칸 중 6칸</text>
+
+<rect class="pill" x="0" y="343" width="30" height="20" rx="4"/><text class="s m c" x="15" y="357">09</text>
+<text class="r" x="42" y="358">사건 날이 더 크게 움직이는 것이 미리 확인되나</text>
+<rect class="track" x="410" y="349" width="270" height="8" rx="4"/><rect class="bar" x="410" y="349" width="15" height="8" rx="4"/>
+<text class="v" x="694" y="358">36칸 중 2칸</text>
+
+<!-- 안 통한 것 -->
+<text class="h" x="0" y="404">안 통한 것</text>
+<line class="rule" x1="0" y1="414" x2="880" y2="414"/>
+
+<rect class="pill" x="0" y="425" width="30" height="20" rx="4"/><text class="s m c" x="15" y="439">03</text>
+<text class="r" x="42" y="440">월간 반응: 유가 → 물가</text>
+<rect class="track" x="410" y="431" width="270" height="8" rx="4"/>
+<text class="v" x="694" y="440">15칸 중 0칸</text>
+
+<rect class="pill" x="0" y="457" width="30" height="20" rx="4"/><text class="s m c" x="15" y="471">03</text>
+<text class="r" x="42" y="472">월간 반응: 미국 통화정책 → 금리</text>
+<rect class="track" x="410" y="463" width="270" height="8" rx="4"/>
+<text class="v" x="694" y="472">20칸 중 0칸</text>
+
+<rect class="pill" x="0" y="489" width="30" height="20" rx="4"/><text class="s m c" x="15" y="503">04</text>
+<text class="r" x="42" y="504">미리 한 예측: 유럽 통화정책</text>
+<rect class="track" x="410" y="495" width="270" height="8" rx="4"/>
+<text class="v" x="694" y="504">60칸 중 0칸</text>
+
+<rect class="pill" x="0" y="521" width="30" height="20" rx="4"/><text class="s m c" x="15" y="535">04</text>
+<text class="r" x="42" y="536">미리 한 예측: 유가</text>
+<rect class="track" x="410" y="527" width="270" height="8" rx="4"/><rect class="bar" x="410" y="527" width="4.9" height="8" rx="2.4"/>
+<text class="v" x="694" y="536">55칸 중 1칸</text>
+
+<rect class="pill" x="0" y="553" width="30" height="20" rx="4"/><text class="s m c" x="15" y="567">04</text>
+<text class="r" x="42" y="568">충격이 없을 때의 월간 기준 전망</text>
+<text class="v" x="410" y="568">오차가 “지금 값 그대로”의 0.97배</text>
+
+<rect class="pill" x="0" y="585" width="30" height="20" rx="4"/><text class="s m c" x="15" y="599">05</text>
+<text class="r" x="42" y="600">월간 반응: 가계·기업·정부·국민의 지표</text>
+<rect class="track" x="410" y="591" width="270" height="8" rx="4"/>
+<text class="v" x="694" y="600">85칸 중 0칸</text>
+
+<rect class="pill" x="0" y="617" width="30" height="20" rx="4"/><text class="s m c" x="15" y="631">06</text>
+<text class="r" x="42" y="632">비슷한 과거 사건 10건의 평균으로 예측</text>
+<rect class="track" x="410" y="623" width="270" height="8" rx="4"/><rect class="bar" x="410" y="623" width="12" height="8" rx="4"/>
+<text class="v" x="694" y="632">45칸 중 2칸</text>
+
+<rect class="pill" x="0" y="649" width="30" height="20" rx="4"/><text class="s m c" x="15" y="663">07</text>
+<text class="r" x="42" y="664">변동성 위에 숫자로 고른 이웃을 더하면</text>
+<rect class="track" x="410" y="655" width="270" height="8" rx="4"/>
+<text class="v" x="694" y="664">6칸 중 0칸</text>
+
+<rect class="pill" x="0" y="681" width="30" height="20" rx="4"/><text class="s m c" x="15" y="695">08</text>
+<text class="r" x="42" y="696">변동성 위에 발표문이 비슷한 이웃을 더하면</text>
+<rect class="track" x="410" y="687" width="270" height="8" rx="4"/>
+<text class="v" x="694" y="696">6칸 중 0칸</text>
+
+<text class="s m" x="0" y="728">왼쪽 숫자는 분석 단계다. 막대는 시험한 칸 가운데 기준을 넘은 칸의 비율이다.</text>
+<text class="s m" x="0" y="746">칸은 결과 변수 하나와 기간 하나의 조합이고, 기준은 단계마다 다르다.</text>
+</svg>
