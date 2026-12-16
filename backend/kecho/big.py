@@ -4,8 +4,11 @@
 M2 = M1 + 이웃의 비율. 변동성이 쓸모 있다는 판정(verified.vol)은 M1이 M0와 M0′ 둘 다 이길 때만 선다.
 이웃은 echo의 것을 그대로 쓴다(echo는 이 모듈을 가져다 쓰지 않는다). 글 기준 이웃은 embed.attach가 사건에 적은 것(e["tx"])을 읽는다. LLM은 쓰지 않는다.
 
+9단계(아무 날과 견주기): 같은 변동성의 아무 날(사건이 있든 없든 모든 관측일)에도 큰 움직임이 그만큼 잦은지 본다(days, walk_x, plain).
+
 시간 누수 없음: thr[h][p]와 sig[p]는 y[..p]만 쓰고, 행 i의 학습 표본은 창이 pre_i 이전에 끝난 행뿐이다.
 """
+import bisect
 import itertools
 import math
 
@@ -21,6 +24,9 @@ SERIES = echo.MARKET             # ("kr_fx_d", "kr_rate3_d", "kr_kospi_d")
 MIN_TRAIN = 200                  # 결합 모형을 맞추는 데 필요한 과거 행 수(유형을 합쳐서). 자료로 고른 값이 아니다
 CRITS = ("regime", "both")       # 이웃을 고르는 기준. regime = 사건 전에 아는 정보만, both = 크기를 안다고 가정. 글이 있으면 text가 더해진다(crits)
 T_STAR = 1.96
+MIN_DAYS = 250                   # 아무 날 모형을 맞추는 데 필요한 과거 날 수. 자료로 고른 값이 아니다
+RIDGE_EV = 1.0                   # 사건 표시 계수를 0 쪽으로 당기는 세기(로그 오즈에 분산 1의 사전 분포를 둔 것과 같다). 자료로 고른 값이 아니다
+STEP = 20                        # 아무 날 모형은 학습 행이 이만큼 늘 때마다 다시 맞춘다(한 달쯤)
 MIN_GROUPS = 10                  # 분기 묶음이 이보다 적으면 t는 None
 LIMITS = [
     "방향은 말하지 않는다. 크게 움직일지만 본다.",
@@ -29,6 +35,8 @@ LIMITS = [
     "결합 모형은 유형을 합쳐 맞춘다. 유형마다 다른 관계는 반영하지 못한다.",
     "일본·한국 통화정책의 크기는 결정일 시장의 움직임이라, 크기를 쓰는 기준(both)의 결과는 미리 한 추정이 아니다.",
     "t는 분기로 묶어 구했다. 칸 수(여러 칸을 한꺼번에 본 것)를 감안한 기준은 쓰지 않았다.",
+    "\"아무 날이라면\"은 사건이 있든 없든 모든 관측일로 맞춘 값이다. 사건이 없는 날만 고른 것이 아니고, 5영업일 창에는 다른 사건이 들어 있는 날이 많다.",
+    "다루지 않는 발표(미국 고용·물가 등)가 있는 날도 아무 날에 들어 있다.",
 ]
 TEXT_LIMIT = "글 기준의 검증은 공식 발표문이 있는 유형의 사건만으로 한다. 발표문은 사건 때 나오므로 글 기준은 사건 전에 미리 한 추정이 아니다."   # 글이 있을 때만 블록의 limits에 붙인다
 
@@ -238,6 +246,130 @@ def _ok(t):
     return t is not None and t <= -T_STAR
 
 
+def days(blk, pp):
+    """{(s, h): [행]} 모든 관측일의 행(날짜순). 계열이 pp에 없으면 그 칸은 없다. 기준(thr)·변동성(sig)이 없는 날은 뺀다(at과 같은 조건).
+    행 = {"pre", "post"(자료 끝이면 None), "y", "ratio"(at과 같은 값), "v", "ev": 그날이 직전 관측일인 사건의 유형들(blk["types"] 순), "mid": 창 안에서 다른 사건이 시작하는가}."""
+    out = {}
+    for s in SERIES:
+        x = pp.get(s)
+        if x is None:
+            continue
+        dates = x["dates"]
+        n, evd = len(dates), {}
+        for t, ty in blk["types"].items():
+            for e in ty["events"]:
+                p = events.first_post(dates, e["date"], ty["rule"]) - 1
+                if p >= 0:
+                    evd.setdefault(p, set()).add(t)
+        qs, sg = sorted(evd), x["sig"].tolist()
+        for h in HS:
+            thr, a, rs = x["thr"][h].tolist(), x["a"][h].tolist(), []
+            for p in range(n):
+                if not (thr[p] > 0 and sg[p] > 0):   # NaN도 걸러진다
+                    continue
+                ratio = echo._r(a[p] / thr[p]) if p + h < n else None
+                i = bisect.bisect_right(qs, p)   # qs[i] = p 다음 첫 사건 직전 관측
+                rs.append({"pre": dates[p], "post": dates[p + h] if p + h < n else None, "y": None if ratio is None else int(ratio > 1), "ratio": ratio,
+                           "v": math.log(sg[p] * math.sqrt(h) / thr[p]), "ev": tuple(t for t in blk["types"] if t in evd.get(p, ())),
+                           "mid": i < len(qs) and qs[i] < p + h})
+            out[s, h] = rs
+    return out
+
+
+def past_share(y, pre, post):
+    """행마다 평소 비율: post_j ≤ pre_i이고 y_j가 있는 행 j에서 (큰 수 + 0.5) ÷ (행 수 + 1). 그런 행이 없으면 None.
+    행은 pre 순이라 post 순이기도 하다(post가 None인 행은 끝에만 있다). 포인터 하나로 센다."""
+    out, ptr, nb, n = [], 0, 0, 0
+    for i in range(len(pre)):
+        while ptr < len(pre) and post[ptr] is not None and post[ptr] <= pre[i]:
+            if y[ptr] is not None:
+                nb, n = nb + y[ptr], n + 1
+            ptr += 1
+        out.append((nb + 0.5) / (n + 1) if n else None)
+    return out
+
+
+def walk_x(X, y, pre, post, min_train=MIN_DAYS, step=STEP, ridge=1e-6):
+    """아무 날 모형의 걸어가며 맞추기. X = 설계 행렬(상수항 포함), y = 0/1 또는 NaN, pre·post = 날짜 문자열(post는 None 가능), 행은 pre 순.
+    p[i] = post_j ≤ pre_i이고 y_j가 있는 행으로 맞춘 로지스틱의 확률(그런 행이 min_train 미만이면 None). 학습 행이 앞 맞춤보다 step 이상 늘 때만
+    다시 맞추고(앞 계수에서 이어 시작) 그 사이 행은 앞 계수를 쓴다. ridge = fit의 ridge(열마다 다른 배열도 된다). → (p, coef): coef = y 있는 모든 행으로 맞춘 계수, min_train 미만이면 None."""
+    X, y = np.asarray(X, float), np.asarray(y, float)
+    ok = ~np.isnan(y)
+    order = sorted((i for i in range(len(y)) if ok[i] and post[i] is not None), key=lambda i: post[i])
+    p, ptr, done, b = [None] * len(y), 0, 0, None
+    for i in range(len(y)):
+        while ptr < len(order) and post[order[ptr]] <= pre[i]:
+            ptr += 1
+        if ptr < min_train:
+            continue
+        if b is None or ptr - done >= step:
+            tr = order[:ptr]
+            b, done = fit(X[tr], y[tr], ridge=ridge, b0=b), ptr
+        p[i] = float(_sig(X[i] @ b))
+    return p, (fit(X[ok], y[ok], ridge=ridge).tolist() if ok.sum() >= min_train else None)
+
+
+def _use(rows, keys):
+    return [r for r in rows if r["y"] is not None and all(r.get(k) is not None for k in keys)]
+
+
+def score_x(rows, keys, pairs):
+    """y와 keys(싣는 이름 → 행의 키)의 값이 모두 있는 행에서 {"n", "rate", "groups", "brier": 평균 (p − y)², "t": {"a_b": 브라이어 차 a − b의 분기 묶음 t}}.
+    음수 = a가 낫다. pairs = [(a, b)]. 행이 없으면 None."""
+    rs = _use(rows, keys.values())
+    if not rs:
+        return None
+    y = np.array([r["y"] for r in rs], float)
+    br = {m: (np.array([r[k] for r in rs], float) - y) ** 2 for m, k in keys.items()}
+    qs = [_quarter(r["pre"]) for r in rs]
+    return {"n": len(rs), "rate": float(y.mean()), "groups": len(set(qs)), "brier": {m: float(x.mean()) for m, x in br.items()},
+            "t": {"%s_%s" % (a, b): cluster_t(br[a] - br[b], qs) for a, b in pairs}}
+
+
+def plain(blk, pp, reg):
+    """아무 날 모형(변동성만)과 사건 표시를 더한 모형을 모든 날로 걸어가며 맞추고 7단계 M1과 견준다. reg = {(s, h): walk를 거친 regime 행}.
+    → (아티팩트 블록, look). look[s, h] = {pre: 행}(행에 pc·pa·px). 행의 pre 이후 자료는 쓰지 않는다(past_share, walk_x)."""
+    types, D = list(blk["types"]), days(blk, pp)
+    look, check = {}, {}
+    for (s, h), d in D.items():
+        v = np.array([r["v"] for r in d], float)
+        XA = np.column_stack([np.ones(len(d)), v])
+        XX = np.column_stack([XA, *[np.array([float(t in r["ev"]) for r in d]) for t in types]])
+        y, pre, post = [r["y"] for r in d], [r["pre"] for r in d], [r["post"] for r in d]
+        pa, ca = walk_x(XA, y, pre, post)
+        px, cx = walk_x(XX, y, pre, post, ridge=np.array([1e-6, 1e-6] + [RIDGE_EV] * len(types)))   # 표시 열은 한쪽 라벨뿐이어도 계수가 날아가지 않게 당긴다
+        for r, c, a, x in zip(d, past_share(y, pre, post), pa, px):
+            r["pc"], r["pa"], r["px"] = c, a, x
+        look[s, h] = by = {r["pre"]: r for r in d}
+        dsc = score_x(d, {"c": "pc", "a": "pa"}, [("a", "c")])
+        if dsc:
+            u = _use(d, ("pc", "pa"))
+            dsc["auc"] = {"v": auc([r["v"] for r in u], [r["y"] for r in u])}
+
+        def ev(rs):
+            sc = score_x(rs, {"a": "pa", "x": "px"}, [("x", "a")])
+            if sc is None or sc["n"] < events.MIN_EVENTS:
+                return None
+            u = _use(rs, ("pa", "px"))
+            ex = np.array([r["y"] - r["pa"] for r in u], float)
+            sc["excess"], sc["t_excess"] = float(ex.mean()), cluster_t(ex, [_quarter(r["pre"]) for r in u])
+            return sc
+
+        def m1(rs):
+            sc = score_x([dict(r, pa=(by.get(r["pre"]) or {}).get("pa")) for r in rs], {"m1": "p1", "a": "pa"}, [("a", "m1")])
+            return sc if sc and sc["n"] >= events.MIN_EVENTS else None
+
+        evt = {t: ev([r for r in d if t in r["ev"]]) for t in types}
+        rg = reg.get((s, h), [])
+        check.setdefault(s, {})[str(h)] = {
+            "days": dsc,
+            "events": {"all": ev([r for r in d if r["ev"]]), "types": evt},
+            "m1": {"all": m1(rg), "types": {t: m1([r for r in rg if r["type"] == t]) for t in types}},
+            "verified": {"plain": _ok(dsc["t"]["a_c"]) if dsc else False, "event": {t: evt[t] is not None and _ok(evt[t]["t"]["x_a"]) for t in types}},
+            "coef": {"a": ca, "x": cx} if ca is not None and cx is not None else None}
+    return {"min_days": MIN_DAYS, "step": STEP, "ridge_ev": RIDGE_EV, "types": types, "check": check}, look
+
+
 def block(blk, raw):
     """아티팩트 big 블록. blk = echo 블록, raw = events.apply를 거친 일별 원자료. blk의 사건마다 "b"를 적는다."""
     pp = prep(raw)
@@ -259,6 +391,7 @@ def block(blk, raw):
                 tt = al["t"] if al else {}
                 check[crit][s][str(h)] = {"all": al, "types": types, "verified": {"vol": _ok(tt.get("m1_m0")) and _ok(tt.get("m1_mc")), "echo": _ok(tt.get("m2_m1"))},
                                           "coef": coef[crit, (s, h)]}
+    pl, plook = plain(blk, pp, {c: R["regime", c] for c in itertools.product(SERIES, HS)})
     look = {(crit, c): {(r["type"], r["date"]): r for r in rs} for (crit, c), rs in R.items()}
     for t, ty in blk["types"].items():
         for e in ty["events"]:
@@ -267,7 +400,8 @@ def block(blk, raw):
                 ats = [at(pp, s, h, e["date"], ty["rule"]) for h in HS]
                 pv = lambda crit, h, k: (look[crit, (s, h)].get((t, e["date"])) or {}).get(k)   # noqa: E731
                 b[s] = {"thr": [a and a["thr"] for a in ats], "ratio": [a and a["ratio"] for a in ats],
-                        "p_vol": [pv("regime", h, "p1") for h in HS], "p_echo": {crit: [pv(crit, h, "p2") for h in HS] for crit in cr}}
+                        "p_vol": [pv("regime", h, "p1") for h in HS], "p_echo": {crit: [pv(crit, h, "p2") for h in HS] for crit in cr},
+                        "p_plain": [a and (plook.get((s, h), {}).get(a["pre"]) or {}).get("pa") for a, h in zip(ats, HS)]}
             e["b"] = _rr(b)
     now = {}
     for s in SERIES:
@@ -275,7 +409,7 @@ def block(blk, raw):
         ok = next((c for c in cs if c), None)
         now[s] = None if ok is None else {"date": ok["pre"], "thr": [c and c["thr"] for c in cs], "v": [c and c["v"] for c in cs]}
     return _rr({"q": Q, "win": WIN, "lam": LAM, "hs": list(HS), "series": list(SERIES), "min_train": MIN_TRAIN, "t_star": T_STAR, "k": echo.K,
-                "now": now, "crits": list(cr), "check": check, "limits": list(LIMITS) + ([TEXT_LIMIT] if "text" in cr else [])})
+                "now": now, "crits": list(cr), "check": check, "limits": list(LIMITS) + ([TEXT_LIMIT] if "text" in cr else []), "plain": pl})
 
 
 def _count(evs, s, i):
@@ -320,8 +454,15 @@ def view(blk, res):
             if ce and ce[s][str(h)]["verified"]["echo"] and res["k"] == echo.K and m0 is not None and e_ is not None:
                 c = ce[s][str(h)]["coef"]["m2"] if ce[s][str(h)]["coef"] else None
                 pe = (float(_sig(np.dot([1, _lg(m0), nw["v"][i], _lg(e_)], c))) if c else None) if now else q[s]["p_echo"][crit][i]
+            # 아무 날 모형(9단계): 그 칸의 검증을 통과했을 때만 싣는다. 옛 산출물에는 plain이 없다.
+            pk = (((big.get("plain") or {}).get("check") or {}).get(s) or {}).get(str(h))
+            pa = None
+            if pk and pk["verified"]["plain"]:
+                c = pk["coef"]["a"] if pk["coef"] else None
+                pa = (float(_sig(np.dot([1, nw["v"][i]], c))) if c else None) if now else (q[s].get("p_plain") or [None] * len(HS))[i]
             row.append({"thr": echo._r(thr), "ratio": None if now else echo._r(q[s]["ratio"][i]), "base": base, "nb": nb,
-                        "p_vol": echo._r(pv), "p_echo": echo._r(pe)})
+                        "p_vol": echo._r(pv), "p_echo": echo._r(pe), "p_plain": echo._r(pa),
+                        "ev_diff": bool(pk and pk["verified"]["event"].get(res["type"]))})
         cells[s] = row
     return {"hs": list(HS), "q": Q, "win": WIN, "cells": cells,
             "neighbors": {e["date"]: {s: list(e["b"][s]["ratio"]) for s in SERIES} for e in nbs}}

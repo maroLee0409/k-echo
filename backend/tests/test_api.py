@@ -56,8 +56,8 @@ OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프�
 ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
              ("/api/event-studies", {}), ("/api/monthly-lp", {}), ("/api/indicators", {}),
              ("/api/echo/meta", {}), ("/api/echo", {"type": "us_mp", "date": "now"}))
-B, OLD, V1, V2, V3, V4, V5, V6, V7, V8, V9, T = ("b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0", "f" * 11 + "1", "f" * 11 + "2",
-                                                 "f" * 11 + "3", "f" * 11 + "4", "f" * 11 + "5", "9" * 12)  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전), 5(BVAR 이전), 6(새 묶음 이전), 7(echo 이전), 8(big 이전), 9(글 이웃 이전), T(마지막 FOMC에 글 이웃을 단 아티팩트)
+B, OLD, V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, T = ("b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0", "f" * 11 + "1", "f" * 11 + "2",
+                                                 "f" * 11 + "3", "f" * 11 + "4", "f" * 11 + "5", "f" * 11 + "6", "9" * 12)  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전), 5(BVAR 이전), 6(새 묶음 이전), 7(echo 이전), 8(big 이전), 9(글 이웃 이전), 10(아무 날 모형 이전), T(마지막 FOMC에 글 이웃을 단 아티팩트)
 # 합성 이슈 (출처, 하위유형, 제목, 게재 시각). kind는 issues.classify가 정한다. 최신순 = BOK, FED, ROBOT, ECB, TRQ
 BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("bok", "", "통화정책방향 관련 총재 기자간담회", "2026-11-02T01:00:00Z"),                         # other
@@ -128,7 +128,7 @@ _ev[-1]["lead"] = "lead text"
 TXT["echo"]["text"] = {"model": "m", "dim": 2, "max_tokens": 4096, "masked": False, "top": 20, "gap": 45, "created": "2026-12-15",
                        "types": {"us_mp": {"n": len(_ev), "with_text": 1, "source": "fed"}}, "sources": {"fed": {"label": "Federal Reserve Board", "note": "n"}},
                        "limits": ["l"]}
-for name, art in ((T, TXT), (V9, dict(A, schema=9)), (B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"}), (V1, dict(A, schema=1)),
+for name, art in ((T, TXT), (V10, dict(A, schema=10)), (V9, dict(A, schema=9)), (B, ART_B), (OLD, {k: x for k, x in A.items() if k != "schema"}), (V1, dict(A, schema=1)),
                   (V2, dict({k: x for k, x in A.items() if k != "event_studies"}, schema=2)), (V3, dict(A, schema=3)),
                   (V4, dict({k: x for k, x in A.items() if k != "monthly_lp"}, schema=4)), (V5, dict(A, schema=5)), (V6, dict(A, schema=6)),
                   (V7, dict({k: x for k, x in A.items() if k != "echo"}, schema=7)), (V8, dict(A, schema=8))):
@@ -179,7 +179,7 @@ def test_meta():
     for k in ("version", "schema", "data_asof", "sample", "n_obs", "lag_order", "stable", "warnings", "imputed",
               "periods", "spec", "assumptions", "identification"):
         assert m[k] == A[k], k
-    assert m["schema"] == 10 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
+    assert m["schema"] == 11 and m["assumptions"] == model.ASSUMPTIONS and m["data_asof"] == "2025-02-01"
     assert m["variables"]["kr_fx"] == {"transform": "log", "unit": "percent", "label": "원·달러 환율"}
     assert m["variables"] == {v: dict(x, label=LABELS[v]) for v, x in A["variables"].items()}
     assert m["with_crisis"] == {"identification": A["with_crisis"]["identification"]}
@@ -301,7 +301,7 @@ def test_simulate():
 def test_validation():
     """아티팩트 validation 블록 그대로(BVAR 기준 전망 평가, 비교 모형에 축소하지 않은 VAR)."""
     code, v = get("/api/validation")
-    assert (code, v) == (200, A["validation"]) and A["schema"] == 10
+    assert (code, v) == (200, A["validation"]) and A["schema"] == 11
     assert set(v) == {"method", "origins", "targets", "horizons", "exclude_targets", "imputed_targets", "units", "warnings",
                       "lag_order", "unstable", "bvar", "benchmarks", "all", "ex_covid", "limits"}, set(v)
     assert v["bvar"] == SPEC["bvar"] and set(v["benchmarks"]) == {"rw", "rw_drift", "ar1", "var"}
@@ -836,9 +836,9 @@ def test_404():
     for path, q in ENDPOINTS:
         code, r = get(path, version="f" * 12, **q)
         assert code == 404 and "없다" in r["detail"], (path, code, r)
-        for v in (OLD, V1, V2, V3, V4, V5, V6, V7, V8, V9):              # schema가 없거나 10이 아님
+        for v in (OLD, V1, V2, V3, V4, V5, V6, V7, V8, V9, V10):         # schema가 없거나 11이 아님
             code, r = get(path, version=v, **q)
-            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 10" in r["detail"], (path, v, code, r)
+            assert code == 404 and "지원하지 않는 아티팩트 형식" in r["detail"] and "지원 11" in r["detail"], (path, v, code, r)
     code, r = get("/api/series/nope")
     assert code == 404 and "nope" in r["detail"]
     assert get("/api/meta", method="POST")[0] == 405                     # 읽기 전용: GET만

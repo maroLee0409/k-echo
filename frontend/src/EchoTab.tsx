@@ -3,7 +3,7 @@ import { asError, fetchEcho, fetchEchoMeta, type ApiError, type EchoBig, type Ec
 import { Chart, DASH, LineKey, palette, type Option, type Palette } from './Chart'
 import { GroupRow } from './EventStudy'
 import {
-  MINUS, UVICORN, apiLine, bigSkill, byGroup, echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, fmtDigits, fmtNum, fmtSigned, parseSize, pct, responseUnit, type UrlState,
+  MINUS, UVICORN, apiLine, bigSkill, byGroup, echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, fmtDigits, fmtNum, fmtSigned, parseSize, pct, plainDiffLine, ppDiff, responseUnit, tMark, type UrlState,
 } from './lib'
 
 const MARKET = ['kr_fx_d', 'kr_rate3_d', 'kr_kospi_d'] // 시장 작은 차트 셋(표는 일별 12개 모두)
@@ -145,10 +145,11 @@ const bigCount = (b: [number, number], withPct: boolean) => (b[1] ? `${b[1]}건 
 function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResult }) {
   const rows = MARKET.filter((id) => big.cells[id]).flatMap((id) => big.hs.map((h, i) => ({ id, h, c: big.cells[id]?.[i] ?? null })))
   const cut = Math.round((1 - big.q) * 100)
+  const showPlain = rows.some((x) => x.c?.p_plain != null || x.c?.ev_diff)
   return (
     <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-big">
       <table>
-        <caption id="echo-big">사건 뒤 시장이 평소보다 크게 {r.query.now ? '움직일지' : '움직였는지'}. 평소 기준은 지난 {big.win}개 같은 기간 변화의 크기 가운데 상위 {cut}%의 경계다.</caption>
+        <caption id="echo-big">사건 뒤 시장이 평소보다 크게 {r.query.now ? '움직일지' : '움직였는지'}. 평소 기준은 지난 {big.win}개 같은 기간 변화의 크기 가운데 상위 {cut}%의 경계다.{showPlain && " '아무 날이라면'은 사건이 있든 없든 모든 날로 맞춘 값이다. 변동성이 이만할 때 아무 날에나 평소보다 크게 움직인 비율을 말한다."}</caption>
         <thead>
           <tr>
             <th scope="col">지표, 기간</th>
@@ -157,6 +158,7 @@ function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResul
             <th scope="col" className="num">같은 유형 과거 사건</th>
             <th scope="col" className="num">이웃</th>
             <th scope="col" className="num">가능성</th>
+            {showPlain && <th scope="col" className="num">아무 날이라면</th>}
           </tr>
         </thead>
         <tbody>
@@ -180,6 +182,11 @@ function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResul
                     </>
                   ) : '—'}
                 </td>
+                {showPlain && (
+                  <td className="num">
+                    {c?.p_plain != null ? pct(c.p_plain) : '—'}{c?.ev_diff && <div className="small">{plainDiffLine(c.ev_diff)}</div>}
+                  </td>
+                )}
               </tr>
             )
           })}
@@ -234,6 +241,65 @@ function BigCheck({ meta, bm, crit }: { meta: EchoMeta; bm: EchoBigMeta; crit: s
               <td className="num">{a && a.auc.m1 != null ? fmtNum(a.auc.m1, 2) : '—'}</td>
             </tr>
           ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** 아무 날과 견준 과거 검증: 아무 날 모형 대 평소 비율, 고른 유형의 사건 날 대 아무 날 모형. 값이 없으면 — */
+function PlainCheck({ meta, bm, type }: { meta: EchoMeta; bm: EchoBigMeta; type: string }) {
+  const pm = bm.plain
+  if (!pm) return null
+  const ts = bm.t_star
+  const label = meta.types[type]?.label ?? type
+  const rows = MARKET.flatMap((id) => bm.hs.map((h) => ({ id, h, c: pm.check[id]?.[String(h)] ?? null })))
+  return (
+    <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-plainchk">
+      <table>
+        <caption id="echo-plainchk">
+          아무 날과 견준 과거 검증. '아무 날'은 사건이 있든 없든 모든 관측일이다. '아무 날 모형'은 모든 날로 맞춘, 변동성만 쓰는 모형이다. '사건 표시 추가'는 여기에 그날이 어느 유형의 사건 날인지를 더한 모형이다(표시의 계수는 0 쪽으로 당겨 맞춘다). '평소 비율'은 그날까지 창이 끝난 모든 날 가운데 크게 움직인 비율이다.
+          앞의 네 열은 모든 날을 평가한 값으로, 줄어든 오차는 아무 날 모형이 평소 비율보다 오차(제곱오차 평균)가 얼마나 줄었는지다. 0보다 크면 낫다.
+          뒤의 다섯 열은 '{label}' 사건 날만 본 값이다. 사건 날은 사건의 창이 시작하는 직전 관측일이다.
+          차이는 사건 날의 실제 큰 움직임 비율에서 아무 날 모형이 말한 비율을 뺀 값이다(%p).
+          t는 분기로 묶어 구했다. 앞의 t와 t(사건 표시 추가)는 오차의 차이(앞 − 뒤)라 음수가 나은 쪽이고 −{ts} 이하이면 *를 붙였다. t(차이)는 양쪽 방향이라 절댓값이 {ts} 이상이면 *를 붙였다.
+          큰 움직임 표의 '이 유형은 과거에 사건 뒤가 아무 날과 달랐다'는 이 표의 t(사건 표시 추가)가 −{ts} 이하인 칸에만 적는다. 그 사건 하나가 달랐다는 뜻이 아니라 이 유형의 과거 사건 날 전체에서 그랬다는 뜻이다.
+          유형 {pm.types.length}개 × {rows.filter((x) => x.c).length}칸을 한꺼번에 본 것이라 우연으로도 한 칸쯤은 통과할 수 있다.
+          5영업일 창에는 다른 사건이 들어 있는 날이 많다. 이 사이트가 다루지 않는 발표(미국 고용·물가 등)가 있는 날도 아무 날에 들어 있다.
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">지표, 기간</th>
+            <th scope="col" className="num">평가한 날 수</th>
+            <th scope="col" className="num">큰 움직임 비율</th>
+            <th scope="col" className="num">줄어든 오차 (아무 날 모형, 평소 비율 대비)</th>
+            <th scope="col" className="num">t (아무 날 모형)</th>
+            <th scope="col" className="num">사건 날 수 ({label})</th>
+            <th scope="col" className="num">사건 날의 큰 움직임 비율</th>
+            <th scope="col" className="num">아무 날 모형과의 차이</th>
+            <th scope="col" className="num">t (차이)</th>
+            <th scope="col" className="num">t (사건 표시 추가)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ id, h, c }) => {
+            const d = c?.days ?? null
+            const e = c?.events.types[type] ?? null
+            return (
+              <tr key={`${id}-${h}`}>
+                <th scope="row" className="wrap">{meta.outcomes.daily[id]?.label ?? id}, {echoH('daily', h)}</th>
+                <td className="num">{d ? d.n : '—'}</td>
+                <td className="num">{d ? pct(d.rate) : '—'}</td>
+                <td className="num">{d ? (() => { const k = bigSkill(d.brier.a, d.brier.c); return k == null ? '—' : `${fmtSigned(k * 100, 1)}%` })() : '—'}</td>
+                <td className="num">{d ? tMark(d.t.a_c, ts) : '—'}</td>
+                <td className="num">{e ? e.n : '—'}</td>
+                <td className="num">{e ? pct(e.rate) : '—'}</td>
+                <td className="num">{ppDiff(e?.excess)}</td>
+                <td className="num">{tMark(e?.t_excess, ts, true)}</td>
+                <td className="num">{tMark(e?.t.x_a, ts)}</td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -508,6 +574,12 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
             <>
               <h4 className="grp">큰 움직임 가능성의 과거 검증</h4>
               <BigCheck meta={meta} bm={meta.big} crit={bcrit} />
+              {meta.big.plain && (
+                <>
+                  <h4 className="grp">아무 날과 견준 과거 검증</h4>
+                  <PlainCheck meta={meta} bm={meta.big} type={res.type} />
+                </>
+              )}
             </>
           )}
 

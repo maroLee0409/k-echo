@@ -595,3 +595,13 @@ export const pct = (x: number | null | undefined) => (x == null ? '—' : `${Mat
 
 /** 브라이어 기량 = 1 − 모형/기준. 기준이 0이거나 값이 없으면 null */
 export const bigSkill = (model: number | null | undefined, base: number | null | undefined) => (model == null || base == null || base === 0 ? null : 1 - model / base)
+
+/** t 표시: 부호 있게 2자리. 한쪽이면 t ≤ −t*, 양쪽이면 |t| ≥ t*에 *을 붙인다. 값이 없으면 — */
+export const tMark = (t: number | null | undefined, tStar: number, twoSided = false) =>
+  t == null ? '—' : fmtSigned(t, 2) + ((twoSided ? Math.abs(t) >= tStar : t <= -tStar) ? '*' : '')
+
+/** 비율 차이(0.032 → +3.2%p). 값이 없으면 — */
+export const ppDiff = (x: number | null | undefined) => (x == null ? '—' : `${fmtSigned(x * 100, 1)}%p`)
+
+/** 큰 움직임 표의 '아무 날이라면' 칸 둘째 줄: 유형 × 칸 단위의 과거 검증을 통과한 칸에만. 이 사건 하나에 대한 말이 아니다. 방향은 말하지 않는다 */
+export const plainDiffLine = (diff: boolean | null | undefined) => (diff ? '이 유형은 과거에 사건 뒤가 아무 날과 달랐다' : '')

@@ -250,7 +250,7 @@ def test_determinism():
     a, b = build(con), build(con)
     assert dumps(a) == dumps(b) == dumps(ART) and a["version"] == ART["version"]
     assert len(a["version"]) == 12 and int(a["version"], 16) >= 0
-    assert a["schema"] == model.ARTIFACT_SCHEMA == 10
+    assert a["schema"] == model.ARTIFACT_SCHEMA == 11
     assert a["assumptions"] == model.ASSUMPTIONS and len(a["assumptions"]) == 6 and all(isinstance(s, str) for s in a["assumptions"])
     assert a["data_asof"] == "2025-01-01" and a["sample"] == {"start": "2000-01", "end": "2024-12"}
     assert a["periods"][0] == "2025-01" and len(a["periods"]) == 13
@@ -432,7 +432,7 @@ def test_review_build():
 def test_echo_inputs():
     """echo 블록: 합성 DB에는 FOMC 사건뿐이고 분기 자료가 없다. 분기 원자료(kr_gdp)가 생기면 version과 echo의 분기 기록만 바뀐다."""
     e = ART["echo"]
-    assert ART["schema"] == 10 and list(e["types"]) == list(echo.TYPES) and e["now"]["date"] == max(events.load(synth_db(), "2025-01-01")["kr_fx_d"])
+    assert ART["schema"] == 11 and list(e["types"]) == list(echo.TYPES) and e["now"]["date"] == max(events.load(synth_db(), "2025-01-01")["kr_fx_d"])
     us = e["types"]["us_mp"]
     assert us["n"] > 100 and us["skipped"] > 0 and all(not e["types"][t]["events"] for t in echo.TYPES if t != "us_mp")
     assert all(x["q"] == {"kr_gdp": [None] * 4} for x in us["events"])
@@ -503,7 +503,7 @@ def test_text_neighbors():
     r = echo.search(x, "us_mp", dates[-1], criterion="text", gap_days=echo.GAP["daily"])
     assert r["criterion"] == "text" and r["n_candidates"] == last["n"] and [n["date"] for n in r["neighbors"]] == [d for d, _ in last["nb"]][:echo.K]
     assert a["version"] != ART["version"] and b["version"] != a["version"]           # 글이 생기면, 글이 바뀌면 version이 달라진다
-    assert a["schema"] == 10 and json.loads(dumps(a))["echo"]["text"]["model"] == embed.MAIN        # JSON으로 쓸 수 있다
+    assert a["schema"] == 11 and json.loads(dumps(a))["echo"]["text"]["model"] == embed.MAIN        # JSON으로 쓸 수 있다
 
 
 def test_instrument_exclude():

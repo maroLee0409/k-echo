@@ -330,8 +330,18 @@ export interface EchoBigMeta {
   now: Record<string, { date: string; thr: (number | null)[]; v: (number | null)[] } | null> | null
   check: Record<string, Record<string, Record<string, EchoBigCheck>>> // 기준 → 지표 → 영업일(문자열) → 칸
   limits: string[]
+  plain?: { min_days: number; step: number; types: string[]; check: Record<string, Record<string, EchoPlainCheck>> } | null // 9단계. 옛 산출물에는 없다
 }
-export interface EchoBigCell { thr: number; ratio: number | null; base: [number, number]; nb: [number, number]; p_vol: number | null; p_echo: number | null }
+/** 아무 날 모형과 견준 검증: 9단계 */
+export interface EchoPlainScore { n: number; rate: number; groups: number; brier: Record<string, number>; t: Record<string, number | null>; auc?: Record<string, number | null>; excess?: number; t_excess?: number | null }
+export interface EchoPlainCheck {
+  days: EchoPlainScore | null
+  events: { all: EchoPlainScore | null; types: Record<string, EchoPlainScore | null> }
+  m1: { all: EchoPlainScore | null; types: Record<string, EchoPlainScore | null> }
+  verified: { plain: boolean; event: Record<string, boolean> }
+  coef: { a: number[]; x: number[] } | null
+}
+export interface EchoBigCell { thr: number; ratio: number | null; base: [number, number]; nb: [number, number]; p_vol: number | null; p_echo: number | null; p_plain?: number | null; ev_diff?: boolean }
 export interface EchoBig {
   hs: number[]; q: number; win: number
   cells: Record<string, (EchoBigCell | null)[]> // 지표 → hs마다

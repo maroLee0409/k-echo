@@ -8,7 +8,7 @@ import {
   sourceName, lpMark, preTMax, lpCounts,
   benchCells, benchCounts, cwSig, oosCounts, oosStar, oosSummary, span, stabCounts, stabSig, tSig,
   snapShock, sourceList, statusActions, statusName, summarizeCollect, toLevel, typeForCategory, withStatus,
-  echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, parseSize, pct, bigSkill,
+  echoCell, echoCheckLine, echoFeat, echoH, echoPick, echoSize, echoSummary, echoWhen, echoX, parseSize, pct, bigSkill, tMark, ppDiff, plainDiffLine,
 } from './lib'
 
 const ISSUE_DEFAULTS = {
@@ -699,5 +699,25 @@ describe('큰 움직임 숫자', () => {
     expect(bigSkill(0.18, 0.2)).toBeCloseTo(0.1, 10)
     expect(bigSkill(0.18, 0)).toBe(null)
     expect(bigSkill(null, 0.2)).toBe(null)
+  })
+})
+
+describe('아무 날과 견주기 표시', () => {
+  it('t에 별표: 한쪽은 t ≤ −t*, 양쪽은 |t| ≥ t*', () => {
+    expect(tMark(-2.5, 1.96)).toBe(`${MINUS}2.50*`)
+    expect(tMark(2.5, 1.96)).toBe('+2.50')
+    expect(tMark(2.5, 1.96, true)).toBe('+2.50*')
+    expect(tMark(-1.0, 1.96, true)).toBe(`${MINUS}1.00`)
+    expect(tMark(null, 1.96)).toBe('—')
+  })
+  it('비율 차이는 %p, 없으면 —', () => {
+    expect(ppDiff(0.032)).toBe('+3.2%p')
+    expect(ppDiff(-0.05)).toBe(`${MINUS}5.0%p`)
+    expect(ppDiff(undefined)).toBe('—')
+  })
+  it('사건 뒤가 달랐다는 말은 ev_diff가 참일 때만', () => {
+    expect(plainDiffLine(true)).toBe('이 유형은 과거에 사건 뒤가 아무 날과 달랐다')
+    expect(plainDiffLine(false)).toBe('')
+    expect(plainDiffLine(undefined)).toBe('')
   })
 })
