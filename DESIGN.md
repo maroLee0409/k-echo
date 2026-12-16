@@ -536,7 +536,7 @@ cd backend && .venv/bin/python -m kecho.annotate    # LLM 요약 (ANTHROPIC_API_
 
 ### Qwen 실험 예측
 
-- **위치.** 사용자의 GPU 서버(KT Cloud AI Nexus, vLLM)에서 도는 Qwen을 OpenAI 호환 API로 부른다. 이 Mac에는 모델을 설치하지 않는다. 주소가 세션마다 바뀌므로 환경변수로 연결한다: `KECHO_LLM_BASE_URL`, `KECHO_LLM_MODEL`, `KECHO_LLM_API_KEY`(선택).
+- **위치.** 별도의 GPU 서버(vLLM)에서 도는 Qwen을 OpenAI 호환 API로 부른다. 이 Mac에는 모델을 설치하지 않는다. 주소가 세션마다 바뀌므로 환경변수로 연결한다: `KECHO_LLM_BASE_URL`, `KECHO_LLM_MODEL`, `KECHO_LLM_API_KEY`(선택).
 - **실험인 이유.** 사전학습된 모형은 과거 시장 자료를 이미 봤다. 과거 구간으로 채점하면 예측인지 기억인지 가릴 수 없다. 그래서 과거 검증은 하지 않고, 지금부터 기록한 예측만 실제값이 나온 뒤에 무변화 예측과 나란히 채점한다. 시나리오 탭의 숫자는 통계 모형이 내며 Qwen은 관여하지 않는다.
 - **대상.** 원·달러 환율, 국고채 3년·10년, KOSPI의 1·5영업일 뒤 값. 점추정, 68%·90% 구간, 상승 확률, 한 문장 이유를 받는다.
 - **입력.** 대상 4개와 미국 2년물·연방기금금리·한국 기준금리의 최근 30개 관측, 최근 7일의 공식 발표 제목(최대 40건), 사건 연구 평균. 프롬프트는 결정적으로 만들고 해시를 저장한다.
@@ -547,7 +547,7 @@ cd backend && .venv/bin/python -m kecho.annotate    # LLM 요약 (ANTHROPIC_API_
 
 ### 연결 절차
 
-1. 넥서스 세션에서 vLLM으로 모델을 띄운다. 예: `vllm serve Qwen/Qwen3-32B --api-key <키>`. 구조화 출력(json_schema)과 `chat_template_kwargs`를 받아야 한다.
+1. GPU 서버에서 vLLM으로 모델을 띄운다. 예: `vllm serve Qwen/Qwen3-32B --api-key <키>`. 구조화 출력(json_schema)과 `chat_template_kwargs`를 받아야 한다.
 2. 그 포트의 공개 HTTPS 주소를 확인한다(세션마다 바뀐다).
 3. `~/.zshrc`에 `KECHO_LLM_BASE_URL="https://<주소>/v1"`, `KECHO_LLM_MODEL`(`/v1/models`에 나오는 이름 그대로), `KECHO_LLM_API_KEY`를 넣는다.
 4. API를 다시 시작하고 "Qwen 실험" 탭의 연결 상태를 확인한 뒤 "지금 예측 실행"을 누른다.
