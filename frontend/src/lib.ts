@@ -496,7 +496,7 @@ export function summarizeCollect(r: CollectResult, label: (source: string) => st
     error: !!x.error,
     text: x.error
       ? `오류: ${x.error}`
-      : `새 ${x.new ?? 0}건${x.decisions ? `(정책 결정 ${x.decisions}건)` : ''} · 수집 ${x.fetched ?? 0}건${x.skipped ? ` · 건너뜀 ${x.skipped}건` : ''}`,
+      : `새 ${x.new ?? 0}건 · 수집 ${x.fetched ?? 0}건${x.decisions ? `(정책 결정 ${x.decisions}건)` : ''}${x.skipped ? ` · 건너뜀 ${x.skipped}건` : ''}`,
   }))
   const added = (r.sources ?? []).reduce((n, x) => n + (x.error ? 0 : x.new ?? 0), 0)
   const failed = lines.filter((l) => l.error).length
