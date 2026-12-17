@@ -177,8 +177,8 @@ def test_block_shape():
                                          "release": RELEASE.get("kr_gdp")}}
     assert list(b["groups"]) == list(events.GROUPS)
     assert list(b["types"]) == list(echo.TYPES) == ["us_mp", "eu_mp", "jp_mp", "kr_mp", "energy", "trade"]
-    assert len(b["limits"]) == 8 and b["limits"][0].startswith("비슷한 과거 사건 뒤의 기록이다. 예측이 아니다.")
-    assert "45일 넘게 앞선" in b["limits"][7] and "12개월 뒤 값은 사건이 난 달과 견주므로" in b["limits"][4]
+    assert len(b["limits"]) == 8 and b["limits"][0].startswith("유사한 과거 사건 후의 기록이다. 예측이 아니다.")
+    assert "45일 넘게 앞선" in b["limits"][7] and "12개월 뒤 값은 사건이 난 달과 비교하므로" in b["limits"][4]
     assert o["monthly"]["kr_base"]["release"] == RELEASE["kr_base_d"] is not None   # 월간 kr_base는 kr_base_d의 발표 시점
     assert [b["types"][t]["label"] for t in echo.TYPES] == [events.TYPES[t][5] for t in echo.TYPES]   # 계열 이름이 아니라 유형 이름
     assert [t for t in echo.TYPES if b["types"][t]["note"]] == ["jp_mp", "kr_mp"] and b["types"]["us_mp"]["note"] is None
@@ -534,7 +534,7 @@ def test_text_rank_and_search():
     assert all(p[2] is None and p[3] is None for p in picks)
     cut = [p[0]["date"] for p in echo._rank(2.0, evs[4]["f"], evs[:3], "text", 10, evs[4]["tx"])[2]]   # 후보에 없는 날짜는 건너뛴다
     assert cut == ["2020-03-01", "2020-01-01", "2020-02-01"] and len(echo._rank(None, evs[4]["f"], evs[:2], "text", 10, evs[4]["tx"])[2]) == 2
-    assert "글이 없다" in raises(LookupError, echo._rank, 2.0, evs[4]["f"], evs[:4], "text", 3).args[0]
+    assert "텍스트가 없다" in raises(LookupError, echo._rank, 2.0, evs[4]["f"], evs[:4], "text", 3).args[0]
     r = search(b, "us_mp", "2020-06-01", k=3, criterion="text", gap_days=45)
     assert r["criterion"] == "text" and r["n_candidates"] == 4 and r["scale"] == {} and DATES(r) == ["2020-03-01", "2020-01-01", "2020-02-01"]
     close(DIST(r), [0.1, 0.2, 0.3], 2e-6)
@@ -549,9 +549,9 @@ def test_text_rank_and_search():
     n = search(b, "us_mp", "2020-06-01", k=3)                                 # 숫자 기준에서도 doc·lead는 채워지고 sim은 None
     assert n["criterion"] == "both" and DIST(n, "sim") == [None] * 3 and n["query"]["lead"] == "lead Q"
     assert [x["doc"] for x in n["neighbors"]] == [evs[1]["doc"], None, None] and DATES(n) == DATES(search(B1, "us_mp", "2020-06-01", k=3))
-    assert "글 기준" in raises(ValueError, search, b, "us_mp", "now", criterion="text").args[0]
+    assert "텍스트 기준" in raises(ValueError, search, b, "us_mp", "now", criterion="text").args[0]
     e = raises(LookupError, search, b, "us_mp", "2020-03-01", criterion="text")   # 글이 없는 사건
-    assert not isinstance(e, KeyError) and "글이 없다" in e.args[0]
+    assert not isinstance(e, KeyError) and "텍스트가 없다" in e.args[0]
 
 
 def test_text_backtest_and_meta():
@@ -574,7 +574,7 @@ def test_text_backtest_and_meta():
     b2["text"] = {"model": "m"}
     m = echo.meta(b2)
     assert m["text"] == {"model": "m"} and [x["text"] for x in m["types"]["us_mp"]["events"][:2]] == [True, False]
-    assert "text" in echo.CRITERIA and "글 기준" in echo.LIMITS[1]
+    assert "text" in echo.CRITERIA and "텍스트 기준" in echo.LIMITS[1]
 
 
 if __name__ == "__main__":

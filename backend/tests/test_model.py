@@ -25,7 +25,8 @@ from test_events import ANN, synth_daily  # noqa: E402
 # 월간 모형을 일부러 바꾸면 이 값도 다시 잰다.
 # 4단계(BVAR 기준 전망)에서 baseline·validation·spec을 해시 대상에서 뺐다. 아래 값은 4단계 이전 코드(05f2de0)의
 # 아티팩트를 이 범위로 잰 것이고, 4단계 코드의 값과 같았다(충격 반응·식별 등 나머지 월간 부분은 그대로).
-MONTHLY_SHA256 = "c657d6efc841b78ecc5ae80cb057a781872025dbded7de72ad475ee2104a448c"
+# 정규화 방법 문장의 "창"을 "윈도우"로 바꾸면서 다시 쟀다. 그 문장만 되돌리면 그전 값(c657d6ef…a448c)과 같다.
+MONTHLY_SHA256 = "7747d90ed957bb83900a57a1e2cf774da13a7fc5ed22dd436d84cde48a9ebfb7"
 
 
 def db():

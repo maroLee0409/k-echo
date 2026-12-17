@@ -150,7 +150,7 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
         공식 출처({data ? sourceList(data.labels.source) : '중앙은행·정부 공보'})에서 제목과 링크만 모은다. 범주·국가·방향·중요도는
         규칙(키워드)으로 자동 분류했고, 승인·기각은 아래에서 사람이 한다.
         검토는 다음 모형 실행 때 유형별 과거 반응 추정에 반영된다: 기각한 이슈의 날짜는 그 유형의 사건에서 빠진다. 승인한 이슈의 날짜는 날짜만 있으면 되는 관세·무역 유형에만 더해지고,
-        크기 자료가 필요한 유형에는 더할 수 없다.
+        크기 데이터가 필요한 유형에는 더할 수 없다.
       </p>
       {data?.labels.source_note && Object.keys(data.labels.source_note).length > 0 && (
         <details className="small">

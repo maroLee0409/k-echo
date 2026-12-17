@@ -8,9 +8,9 @@ import {
 
 const MARKET = ['kr_fx_d', 'kr_rate3_d', 'kr_kospi_d'] // 시장 작은 차트 셋(표는 일별 12개 모두)
 const TABLE_DAILY_H = [1, 5, 20] // 일별 표의 열
-const CRIT: Record<string, string> = { both: '크기와 국면', regime: '국면만', text: '글' }
+const CRIT: Record<string, string> = { both: '크기와 국면', regime: '국면만', text: '텍스트' }
 const n2 = (x: number | null | undefined) => (x == null ? '—' : fmtNum(x, 2))
-const TEXT_OFF_TYPE = '이 유형에는 받아 둔 공식 발표문이 없어 글로 찾을 수 없다.'
+const TEXT_OFF_TYPE = '이 유형에는 수집해 둔 공식 발표문이 없어 텍스트로 찾을 수 없다.'
 
 /** 발표문 링크: 제목과 원문 주소만(본문은 옮기지 않는다). https 주소만 링크로, 아니면 제목만 */
 function Docs({ docs }: { docs: EchoDoc[] | null | undefined }) {
@@ -48,8 +48,8 @@ function echoOption(P: Palette, f: Freq, hs: number[], u: string, r: EchoResult,
         const i = ((Array.isArray(ps) ? ps[0] : ps) as { dataIndex: number }).dataIndex
         if (i === 0) return '<div class="tt-head">사건 직전 (값 0)</div>'
         const c = echoCell(r.summary[f][id], i - 1, u) // 말풍선은 상자(높이 180px)에 들어가게 이웃별 줄은 빼고 요약만(이웃별 값은 표에 있다)
-        return `<div class="tt-head">${echoWhen(f, hs[i - 1])}</div>` + row('이웃 중앙값', val(med[i])) + (act.length ? row('기준 사건', val(act[i])) : '') +
-          (c ? row('이웃 최소~최대', c.band) + row('값이 있는 이웃', `${r.summary[f][id].n[i - 1]}개`) : '')
+        return `<div class="tt-head">${echoWhen(f, hs[i - 1])}</div>` + row('유사 사건 중앙값', val(med[i])) + (act.length ? row('기준 사건', val(act[i])) : '') +
+          (c ? row('유사 사건 최소~최대', c.band) + row('값이 있는 유사 사건', `${r.summary[f][id].n[i - 1]}개`) : '')
       },
     },
     xAxis: {
@@ -80,7 +80,7 @@ function EchoCard({ P, f, id, o, hs, r }: { P: Palette; f: Freq; id: string; o: 
   const s = r.summary[f][id]
   const option = useMemo(() => echoOption(P, f, hs, u, r, id), [P, f, hs, u, r, id])
   const label = [0, hs.length - 1].map((i) => echoSummary(o.label, u, echoWhen(f, hs[i]), s, i)).join(' ')
-  const note = [o.seasonal ? '1년 전 같은 기간의 변화를 뺀 값' : '', o.release ? `발표: ${o.release}` : ''].filter(Boolean).join(' · ')
+  const note = [o.seasonal ? '전년 동기 변화를 뺀 값' : '', o.release ? `공표: ${o.release}` : ''].filter(Boolean).join(' · ')
   return (
     <figure className="card">
       <figcaption>
@@ -118,7 +118,7 @@ function EchoTable({ id, title, caption, f, meta, r }: { id: string; title: stri
                   <tr key={o}>
                     <th scope="row" className="wrap">
                       {outs[o].label} <span className="dim">({u})</span>
-                      {outs[o].seasonal && <><br /><span className="dim small">1년 전 같은 기간의 변화를 뺀 값</span></>}
+                      {outs[o].seasonal && <><br /><span className="dim small">전년 동기 변화를 뺀 값</span></>}
                     </th>
                     {cols.map((c) => {
                       const x = echoCell(r.summary[f][o], c.i, u)
@@ -149,16 +149,16 @@ function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResul
   return (
     <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-big">
       <table>
-        <caption id="echo-big">사건 뒤 시장이 평소보다 크게 {r.query.now ? '움직일지' : '움직였는지'}. 평소 기준은 지난 {big.win}개 같은 기간 변화의 크기 가운데 상위 {cut}%의 경계다.{showPlain && " '아무 날이라면'은 사건이 있든 없든 모든 날로 맞춘 값이다. 변동성이 이만할 때 아무 날에나 평소보다 크게 움직인 비율을 말한다."}</caption>
+        <caption id="echo-big">사건 후 시장이 평소보다 크게 {r.query.now ? '움직일지' : '움직였는지'}. 임계값은 지난 {big.win}개 동일 시계 변화 크기 가운데 상위 {cut}%의 경계다.{showPlain && " '전체 관측일 기준'은 사건이 있든 없든 모든 관측일로 추정한 값이다. 변동성이 이만할 때 전체 관측일에서 큰 폭 변동이 나타난 비율을 말한다."}</caption>
         <thead>
           <tr>
-            <th scope="col">지표, 기간</th>
-            <th scope="col" className="num">평소 기준</th>
+            <th scope="col">지표, 시계</th>
+            <th scope="col" className="num">임계값</th>
             {!r.query.now && <th scope="col" className="num">실제</th>}
             <th scope="col" className="num">같은 유형 과거 사건</th>
-            <th scope="col" className="num">이웃</th>
-            <th scope="col" className="num">가능성</th>
-            {showPlain && <th scope="col" className="num">아무 날이라면</th>}
+            <th scope="col" className="num">유사 사건</th>
+            <th scope="col" className="num">확률</th>
+            {showPlain && <th scope="col" className="num">전체 관측일 기준</th>}
           </tr>
         </thead>
         <tbody>
@@ -170,7 +170,7 @@ function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResul
                 <th scope="row" className="wrap">{o?.label ?? id}, {echoH('daily', h)}</th>
                 <td className="num">{c ? `±${fmtNum(c.thr, fmtDigits(c.thr))}${u}` : '—'}</td>
                 {!r.query.now && (
-                  <td className="num">{c && c.ratio != null ? `${fmtNum(c.ratio, 2)}배, ${c.ratio > 1 ? '크게 움직임' : '평소 범위'}` : '—'}</td>
+                  <td className="num">{c && c.ratio != null ? `${fmtNum(c.ratio, 2)}배, ${c.ratio > 1 ? '큰 폭 변동' : '평소 범위'}` : '—'}</td>
                 )}
                 <td className="num">{c ? bigCount(c.base, true) : '—'}</td>
                 <td className="num">{c ? bigCount(c.nb, false) : '—'}</td>
@@ -178,7 +178,7 @@ function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResul
                   {c && (c.p_vol != null || c.p_echo != null) ? (
                     <>
                       {c.p_vol != null && <div>{pct(c.p_vol)} (최근 변동성 기준)</div>}
-                      {c.p_echo != null && <div>{pct(c.p_echo)} (이웃 반영)</div>}
+                      {c.p_echo != null && <div>{pct(c.p_echo)} (유사 사건 반영)</div>}
                     </>
                   ) : '—'}
                 </td>
@@ -206,24 +206,24 @@ function BigCheck({ meta, bm, crit }: { meta: EchoMeta; bm: EchoBigMeta; crit: s
     <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-bigchk">
       <table>
         <caption id="echo-bigchk">
-          큰 움직임 가능성의 과거 검증. 오차는 (가능성 − 실제)²의 평균이다. '줄어든 오차 (변동성)'는 같은 유형 과거 사건의 비율만 쓴 것보다, '줄어든 오차 (이웃 추가)'는 변동성까지 쓴 것보다 오차가 얼마나 줄었는지다. 0보다 크면 낫다.
-          {crit === 'text' ? '이웃은 발표문의 글 유사도로 골라 평가했다. 발표문은 사건 때 나오므로 사건 전에 아는 정보가 아니다.' : '이웃은 사건 전에 아는 정보(국면)만으로 골라 평가했다.'}{' '}
-          사건 유형 {crit === 'text' ? `${Object.values(meta.text?.types ?? {}).filter((x) => x.with_text > 0).length}개(글이 있는 유형)` : `${Object.keys(meta.types).length}개`}를 합쳐 평가한 값이라 어느 유형을 골라도 같다.
-          t는 분기로 묶어 구했고 오차의 차이(앞 − 뒤)로 계산해서 음수가 나은 쪽이다. t가 −{bm.t_star} 이하이면 *를 붙였다.
+          큰 폭 변동 확률의 표본 외 검증. 브라이어 점수는 (확률 − 실현값)²의 평균이다. '브라이어 점수 감소율 (변동성)'은 같은 유형 과거 사건의 기저율만 쓴 것보다, '브라이어 점수 감소율 (유사 사건 추가)'는 변동성까지 쓴 것보다 브라이어 점수가 얼마나 낮아졌는지다. 0보다 크면 낫다.
+          {crit === 'text' ? '유사 사건은 발표문의 텍스트 유사도로 골라 평가했다. 발표문은 사건 때 나오므로 사전에 알 수 있는 정보가 아니다.' : '유사 사건은 사건 전에 아는 정보(국면)만으로 골라 평가했다.'}{' '}
+          사건 유형 {crit === 'text' ? `${Object.values(meta.text?.types ?? {}).filter((x) => x.with_text > 0).length}개(텍스트가 있는 유형)` : `${Object.keys(meta.types).length}개`}를 합쳐 평가한 값이라 어느 유형을 골라도 같다.
+          t는 분기 단위 군집으로 구했고 브라이어 점수의 차이(앞 − 뒤)로 계산해서 음수가 나은 쪽이다. t가 −{bm.t_star} 이하이면 *를 붙였다.
           {crit === 'text'
-            ? `이 표는 글이 있는 사건만으로 다시 잰 값이다. 이웃을 반영한 가능성은 이 표의 t(이웃 추가)가 −${bm.t_star} 이하인 칸에만 싣는다. 변동성을 반영한 가능성은 모든 유형으로 맞춘 모형의 값이고, 그 검증은 숫자 기준으로 찾을 때의 표에 있다.`
-            : `가능성은 변동성의 두 t가 모두 −${bm.t_star} 이하인 칸에만 싣는다.`}
+            ? `이 표는 텍스트가 있는 사건만으로 다시 계산한 값이다. 유사 사건을 반영한 확률은 이 표의 t(유사 사건 추가)가 −${bm.t_star} 이하인 조합에만 표시한다. 변동성을 반영한 확률은 모든 유형으로 추정한 모형의 값이고, 그 표본 외 검증은 수치 기준으로 검색할 때의 표에 있다.`
+            : `확률은 변동성의 두 t가 모두 −${bm.t_star} 이하인 조합에만 표시한다.`}
         </caption>
         <thead>
           <tr>
-            <th scope="col">지표, 기간</th>
+            <th scope="col">지표, 시계</th>
             <th scope="col" className="num">평가 사건 수</th>
-            <th scope="col" className="num">큰 움직임 비율</th>
-            <th scope="col" className="num">줄어든 오차 (변동성)</th>
+            <th scope="col" className="num">큰 폭 변동 비율</th>
+            <th scope="col" className="num">브라이어 점수 감소율 (변동성)</th>
             <th scope="col" className="num">t (변동성)</th>
-            <th scope="col" className="num">t (맞춘 과거 비율 대비)</th>
-            <th scope="col" className="num">줄어든 오차 (이웃 추가)</th>
-            <th scope="col" className="num">t (이웃 추가)</th>
+            <th scope="col" className="num">t (적합한 기저율 대비)</th>
+            <th scope="col" className="num">브라이어 점수 감소율 (유사 사건 추가)</th>
+            <th scope="col" className="num">t (유사 사건 추가)</th>
             <th scope="col" className="num">AUC (변동성 반영)</th>
           </tr>
         </thead>
@@ -258,27 +258,27 @@ function PlainCheck({ meta, bm, type }: { meta: EchoMeta; bm: EchoBigMeta; type:
     <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-plainchk">
       <table>
         <caption id="echo-plainchk">
-          아무 날과 견준 과거 검증. '아무 날'은 사건이 있든 없든 모든 관측일이다. '아무 날 모형'은 모든 날로 맞춘, 변동성만 쓰는 모형이다. '사건 표시 추가'는 여기에 그날이 어느 유형의 사건 날인지를 더한 모형이다(표시의 계수는 0 쪽으로 당겨 맞춘다). '평소 비율'은 그날까지 창이 끝난 모든 날 가운데 크게 움직인 비율이다.
-          앞의 네 열은 모든 날을 평가한 값으로, 줄어든 오차는 아무 날 모형이 평소 비율보다 오차(제곱오차 평균)가 얼마나 줄었는지다. 0보다 크면 낫다.
-          뒤의 다섯 열은 '{label}' 사건 날만 본 값이다. 사건 날은 사건의 창이 시작하는 직전 관측일이다.
-          차이는 사건 날의 실제 큰 움직임 비율에서 아무 날 모형이 말한 비율을 뺀 값이다(%p).
-          t는 분기로 묶어 구했다. 앞의 t와 t(사건 표시 추가)는 오차의 차이(앞 − 뒤)라 음수가 나은 쪽이고 −{ts} 이하이면 *를 붙였다. t(차이)는 양쪽 방향이라 절댓값이 {ts} 이상이면 *를 붙였다.
-          큰 움직임 표의 '이 유형은 과거에 사건 뒤가 아무 날과 달랐다'는 이 표의 t(사건 표시 추가)가 −{ts} 이하인 칸에만 적는다. 그 사건 하나가 달랐다는 뜻이 아니라 이 유형의 과거 사건 날 전체에서 그랬다는 뜻이다.
-          유형 {pm.types.length}개 × {rows.filter((x) => x.c).length}칸을 한꺼번에 본 것이라 우연으로도 한 칸쯤은 통과할 수 있다.
-          5영업일 창에는 다른 사건이 들어 있는 날이 많다. 이 사이트가 다루지 않는 발표(미국 고용·물가 등)가 있는 날도 아무 날에 들어 있다.
+          전체 관측일 대비 표본 외 검증. '전체 관측일'은 사건이 있든 없든 모든 관측일이다. '전체 관측일 모형'은 전체 관측일로 추정한, 변동성만 쓰는 모형이다. '사건 더미 추가'는 여기에 그날이 어느 유형의 사건일인지를 더한 모형이다(더미의 계수는 0 쪽으로 축소해 추정한다). '기저율'은 그날까지 윈도우가 끝난 모든 관측일 가운데 큰 폭 변동 비율이다.
+          앞의 네 열은 전체 관측일을 평가한 값으로, 브라이어 점수 감소율은 전체 관측일 모형이 기저율보다 브라이어 점수가 얼마나 낮아졌는지다. 0보다 크면 낫다.
+          뒤의 다섯 열은 '{label}' 사건일만 본 값이다. 사건일은 사건 윈도우가 시작하는 직전 관측일이다.
+          차이는 사건일의 실제 큰 폭 변동 비율에서 전체 관측일 모형이 예측한 비율을 뺀 값이다(%p).
+          t는 분기 단위 군집으로 구했다. 앞의 t와 t(사건 더미 추가)는 브라이어 점수의 차이(앞 − 뒤)라 음수가 나은 쪽이고 −{ts} 이하이면 *를 붙였다. t(차이)는 양쪽 방향이라 절댓값이 {ts} 이상이면 *를 붙였다.
+          큰 폭 변동 표의 '이 유형은 과거에 사건 후가 전체 관측일과 유의하게 달랐다'는 이 표의 t(사건 더미 추가)가 −{ts} 이하인 조합에만 적는다. 그 사건 하나가 달랐다는 뜻이 아니라 이 유형의 과거 사건일 전체에서 그랬다는 뜻이다.
+          유형 {pm.types.length}개 × {rows.filter((x) => x.c).length}개 조합을 한꺼번에 본 것이라 우연으로도 한 조합쯤은 통과할 수 있다.
+          5영업일 윈도우에는 다른 사건이 들어 있는 날이 많다. 이 사이트가 다루지 않는 발표(미국 고용·물가 등)가 있는 날도 전체 관측일에 들어 있다.
         </caption>
         <thead>
           <tr>
-            <th scope="col">지표, 기간</th>
+            <th scope="col">지표, 시계</th>
             <th scope="col" className="num">평가한 날 수</th>
-            <th scope="col" className="num">큰 움직임 비율</th>
-            <th scope="col" className="num">줄어든 오차 (아무 날 모형, 평소 비율 대비)</th>
-            <th scope="col" className="num">t (아무 날 모형)</th>
-            <th scope="col" className="num">사건 날 수 ({label})</th>
-            <th scope="col" className="num">사건 날의 큰 움직임 비율</th>
-            <th scope="col" className="num">아무 날 모형과의 차이</th>
+            <th scope="col" className="num">큰 폭 변동 비율</th>
+            <th scope="col" className="num">브라이어 점수 감소율 (전체 관측일 모형, 기저율 대비)</th>
+            <th scope="col" className="num">t (전체 관측일 모형)</th>
+            <th scope="col" className="num">사건일 수 ({label})</th>
+            <th scope="col" className="num">사건일의 큰 폭 변동 비율</th>
+            <th scope="col" className="num">전체 관측일 모형과의 차이</th>
             <th scope="col" className="num">t (차이)</th>
-            <th scope="col" className="num">t (사건 표시 추가)</th>
+            <th scope="col" className="num">t (사건 더미 추가)</th>
           </tr>
         </thead>
         <tbody>
@@ -346,10 +346,10 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
   // 글 기준을 쓸 수 없는 까닭(null이면 쓸 수 있다). eb=text여도 쓸 수 없으면 숫자 기준으로 찾는다
   const tt = meta?.text?.types[type]
   const textWhy = !meta ? null
-    : !meta.text ? '이 자료에는 공식 발표문이 없어 글로 찾을 수 없다.'
+    : !meta.text ? '이 데이터에는 공식 발표문이 없어 텍스트로 찾을 수 없다.'
     : !tt?.source || !tt.with_text ? TEXT_OFF_TYPE
-    : date === 'now' ? '과거 사건을 고르면 글로 찾을 수 있다.'
-    : t?.events.find((e) => e.date === date)?.text ? null : '고른 사건에는 공식 발표문이 없어 글로 찾을 수 없다.'
+    : date === 'now' ? '과거 사건을 고르면 텍스트로 찾을 수 있다.'
+    : t?.events.find((e) => e.date === date)?.text ? null : '고른 사건에는 공식 발표문이 없어 텍스트로 찾을 수 없다.'
   const basis = s.echoBasis === 'text' && !textWhy ? 'text' : 'num'
   useEffect(() => {
     if (!meta || !t) return
@@ -367,7 +367,7 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
     return (
       <section className="panel" aria-labelledby="echo-h">
         <h2 id="echo-h" ref={top} tabIndex={-1}>유사 사건</h2>
-        {metaErr ? <Fail err={metaErr} onRetry={() => { setMetaErr(null); again() }} /> : <p className="dim" role="status">유사 사건 자료를 불러오는 중…</p>}
+        {metaErr ? <Fail err={metaErr} onRetry={() => { setMetaErr(null); again() }} /> : <p className="dim" role="status">유사 사건 데이터를 불러오는 중…</p>}
       </section>
     )
   }
@@ -392,8 +392,8 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
     <section className="panel" aria-labelledby="echo-h">
       <h2 id="echo-h" ref={top} tabIndex={-1}>유사 사건</h2>
       <p className="note">
-        기준 사건과 같은 유형의 과거 사건 가운데 크기와 그때의 국면이 가까운 것을 찾아, 그 뒤에 시장과 가계·기업·정부·국민의 지표가 어떻게 움직였는지 기록으로 보여 준다.
-        예측이 아니며 투자 판단의 근거도 아니다. 과거 사건의 월간·분기 지표는 지금 고쳐진 값이고 당시에 발표된 값이 아니다.
+        기준 사건과 같은 유형의 과거 사건 가운데 크기와 당시의 국면이 가까운 것을 찾아, 그 후에 시장과 가계·기업·정부·국민의 지표가 어떻게 움직였는지 기록으로 보여 준다.
+        예측이 아니며 투자 판단의 근거도 아니다. 과거 사건의 월간·분기 지표는 개정된 현재 값이고 당시에 공표된 값이 아니다.
       </p>
 
       <div className="controls-row">
@@ -406,7 +406,7 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
         <label className="select">
           기준 사건
           <select value={date} onChange={(e) => update({ echoDate: e.target.value === latest ? null : e.target.value })}>
-            <option value="now" disabled={!nowOk}>{nowOk ? `지금 일어난다면(국면 = ${meta.now?.date})` : '지금 일어난다면 (최근 시장 자료가 모자라 쓸 수 없다)'}</option>
+            <option value="now" disabled={!nowOk}>{nowOk ? `지금 일어난다면(국면 = ${meta.now?.date})` : '지금 일어난다면 (최근 시장 데이터가 모자라 쓸 수 없다)'}</option>
             {[...(t?.events ?? [])].reverse().map((e) => (
               <option key={e.date} value={e.date}>{t?.size && e.size != null ? `${e.date} · ${echoSize(e.size, t.unit, sd)}` : e.date}</option>
             ))}
@@ -424,8 +424,8 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
         {date === 'now' && t?.size && <span id="echo-size-hint" className="dim small">비우면 국면만으로 찾는다</span>}
         {date === 'now' && t && !t.size && <span className="dim small">이 유형은 크기가 없어 국면만으로 찾는다.</span>}
         <fieldset className="seg" aria-describedby={textWhy ? 'echo-basis-why' : undefined}>
-          <legend>찾는 기준</legend>
-          {([['num', '숫자(크기·국면)'], ['text', '글(공식 발표문)']] as const).map(([v, name]) => (
+          <legend>검색 기준</legend>
+          {([['num', '수치(크기·국면)'], ['text', '텍스트(공식 발표문)']] as const).map(([v, name]) => (
             <label key={v}>
               <input type="radio" name="echo-basis" value={v} checked={basis === v} disabled={v === 'text' && !!textWhy} onChange={() => update({ echoBasis: v })} />
               <span>{name}</span>
@@ -433,14 +433,14 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
           ))}
         </fieldset>
         <label className="select">
-          이웃 수
+          유사 사건 수(k)
           <select value={s.echoK} onChange={(e) => update({ echoK: Number(e.target.value) })}>
             {meta.ks.map((k) => <option key={k} value={k}>{k}</option>)}
           </select>
         </label>
       </div>
-      {textWhy && <p id="echo-basis-why" className="dim small">글로 찾기: {textWhy}</p>}
-      <p className="dim small" role="status">{busy ? '비슷한 사건을 찾는 중…' : ' '}</p>
+      {textWhy && <p id="echo-basis-why" className="dim small">텍스트로 찾기: {textWhy}</p>}
+      <p className="dim small" role="status">{busy ? '유사 사건을 찾는 중…' : ' '}</p>
 
       {err ? <Fail err={err} onRetry={again} /> : !res ? null : (
         <div className={busy ? 'is-busy' : undefined} aria-busy={busy}>
@@ -449,12 +449,12 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
             <dt>날짜</dt><dd>{res.query.now ? `지금 (국면 기준일 ${meta.now?.date ?? '—'})` : res.query.date}</dd>
             <dt>크기</dt>
             <dd>{meta.types[res.type].size ? `${res.query.size == null ? '입력 없음' : echoSize(res.query.size, meta.types[res.type].unit, sd)} · ${meta.types[res.type].meaning}` : meta.types[res.type].meaning}</dd>
-            <dt>찾은 기준</dt><dd>{CRIT[res.criterion] ?? res.criterion} · {res.gap_days ? `기준 사건보다 ${res.gap_days}일 넘게 앞선 사건 ${res.n_candidates}개 가운데` : `후보 ${res.n_candidates}개 가운데`} 가까운 이웃 {res.neighbors.length}개</dd>
+            <dt>검색 기준</dt><dd>{CRIT[res.criterion] ?? res.criterion} · {res.gap_days ? `기준 사건보다 ${res.gap_days}일 넘게 앞선 사건 ${res.n_candidates}개 가운데` : `후보 ${res.n_candidates}개 가운데`} 가까운 유사 사건 {res.neighbors.length}개</dd>
           </dl>
           {res.query.doc?.length ? <p className="small">발표문: <Docs docs={res.query.doc} /></p> : null}
           {res.query.lead && <blockquote className="dim small">{res.query.lead}</blockquote>}
           {meta.types[res.type].note && <p className="dim small">{meta.types[res.type].note}</p>}
-          <h4 className="grp">그때의 국면</h4>
+          <h4 className="grp">당시의 국면</h4>
           <dl className="facts">
             {Object.entries(meta.features).map(([k, x]) => (
               <div key={k} className="contents">
@@ -464,17 +464,17 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
             ))}
           </dl>
 
-          <h3>비슷한 과거 사건</h3>
+          <h3>유사한 과거 사건</h3>
           {res.neighbors.length === 0 ? <p className="dim">비교할 과거 사건이 없다.</p> : (
             <div className="scroll" tabIndex={0} role="region" aria-labelledby="echo-nb">
               <table>
-                <caption id="echo-nb">{isText ? '같은 유형에서 발표문의 글이 가까운 순서의 과거 사건. 글 유사도는 클수록 가깝다.' : '같은 유형에서 가까운 순서의 과거 사건. 거리는 후보들의 표준편차로 나눈 값이라 단위가 없고, 작을수록 가깝다.'}</caption>
+                <caption id="echo-nb">{isText ? '같은 유형에서 발표문의 텍스트가 가까운 순서의 과거 사건. 텍스트 유사도는 클수록 가깝다.' : '같은 유형에서 가까운 순서의 과거 사건. 거리는 후보들의 표준편차로 나눈 값이라 단위가 없고, 작을수록 가깝다.'}</caption>
                 <thead>
                   <tr>
                     <th scope="col" className="num">순위</th>
                     <th scope="col">날짜</th>
                     <th scope="col" className="num">크기</th>
-                    {isText ? <th scope="col" className="num">글 유사도</th> : <th scope="col" className="num">거리 (합친 값, 아래 줄은 크기 · 국면)</th>}
+                    {isText ? <th scope="col" className="num">텍스트 유사도</th> : <th scope="col" className="num">거리 (합친 값, 아래 줄은 크기 · 국면)</th>}
                     {hasDoc && <th scope="col">발표문</th>}
                     {Object.entries(meta.features).map(([k, x]) => <th scope="col" key={k} className="num">{x.label} ({x.unit})</th>)}
                   </tr>
@@ -503,39 +503,39 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
           {src && hasDoc && (
             <p className="dim small">
               발표문 출처: {src.label}. {src.note}
-              {isText && ` 글이 비슷한 사건이다. 임베딩 모델(${meta.text?.model})이 잰 유사도이고, 내용을 이해해서 고른 것이 아니다.`}
+              {isText && ` 텍스트가 유사한 사건이다. 임베딩 모델(${meta.text?.model})이 측정한 유사도이고, 내용을 이해해서 고른 것이 아니다.`}
             </p>
           )}
 
           <ul className="legend" aria-label="차트 범례 (아래 모든 차트)">
-            <li><LineKey color="var(--ink-3)" width={1} /> 이웃 사건 하나하나 (가는 선)</li>
-            <li><LineKey color="var(--ink)" dash={DASH.recursive} width={2.5} /> 이웃 중앙값 (굵은 점선)</li>
+            <li><LineKey color="var(--ink-3)" width={1} /> 유사 사건 하나하나 (가는 선)</li>
+            <li><LineKey color="var(--ink)" dash={DASH.recursive} width={2.5} /> 유사 사건 중앙값 (굵은 점선)</li>
             {res.query.daily && <li><LineKey color="var(--accent)" width={3.5} /> 기준 사건의 실제 경로 (가장 굵은 실선)</li>}
           </ul>
 
-          <h3>그때 시장 (일별)</h3>
-          <p className="dim small">가로축은 사건 뒤 영업일이다. 0은 사건 직전이며 값은 0으로 놓았다.</p>
+          <h3>당시 시장 (일별)</h3>
+          <p className="dim small">가로축은 사건 후 영업일이다. 0은 사건 직전이며 값은 0으로 놓았다.</p>
           <div className="grid">
             {MARKET.filter((id) => res.summary.daily[id]).map((id) => (
               <EchoCard key={id} P={P} f="daily" id={id} o={meta.outcomes.daily[id]} hs={meta.horizons.daily} r={res} />
             ))}
           </div>
-          <EchoTable id="echo-d" title={`표 보기 (일별 ${Object.keys(meta.outcomes.daily).length}개 지표)`} caption="사건 뒤 일별 변화: 이웃 중앙값, [최소, 최대], 오른 사건 수/값이 있는 이웃 수" f="daily" meta={meta} r={res} />
+          <EchoTable id="echo-d" title={`표 보기 (일별 ${Object.keys(meta.outcomes.daily).length}개 지표)`} caption="사건 후 일별 변화: 유사 사건 중앙값, [최소, 최대], 오른 사건 수/값이 있는 유사 사건 수" f="daily" meta={meta} r={res} />
 
           {res.big && (
             <>
-              <h3>{res.query.now ? '평소보다 크게 움직일까' : '평소보다 크게 움직였나'}</h3>
+              <h3>{res.query.now ? '큰 폭 변동 확률' : '큰 폭 변동 여부'}</h3>
               <BigTable meta={meta} big={res.big} r={res} />
               <p className="dim small">
-                평소 기준은 사건 직전까지의 자료로 정한 경계이며, 변화의 크기가 이 경계를 넘으면 크게 움직인 것으로 센다.
-                가능성은 과거 자료로 잰 값이고 방향(오를지 내릴지)은 말하지 않는다.
-                가능성이 '—'인 칸은 과거 검증을 통과하지 못했거나, 과거 사건이면 그 사건 때는 같은 유형의 앞선 사건이나 모형을 맞출 기록이 모자랐던 경우다.
-                {meta.big && !Object.values(meta.big.check[bcrit] ?? {}).some((c) => Object.values(c).some((x) => x.verified.echo)) && ` 이웃을 반영한 값은 싣지 않는다. ${isText ? '글 유사도로 고른 이웃' : '사건 전에 아는 정보로 고른 이웃'}이 검증을 통과한 칸이 없다.`}
+                임계값은 사건 직전까지의 데이터로 정한 경계이며, 변화의 크기가 이 경계를 넘으면 큰 폭 변동으로 센다.
+                확률은 과거 데이터로 계산한 값이고 방향(오를지 내릴지)은 말하지 않는다.
+                확률이 '—'인 조합은 표본 외 검증을 통과하지 못했거나, 과거 사건이면 그 사건 때는 같은 유형의 이전 사건이나 모형을 추정할 기록이 모자랐던 경우다.
+                {meta.big && !Object.values(meta.big.check[bcrit] ?? {}).some((c) => Object.values(c).some((x) => x.verified.echo)) && ` 유사 사건을 반영한 값은 표시하지 않는다. ${isText ? '텍스트 유사도로 고른 유사 사건' : '사건 전에 아는 정보로 고른 유사 사건'}이 검증을 통과한 조합이 없다.`}
               </p>
             </>
           )}
 
-          <h3>그때 주체 지표 (월간·분기)</h3>
+          <h3>당시 경제주체 지표 (월간·분기)</h3>
           <p className="dim small">가로축은 사건이 난 달(0) 기준 개월 수, 실질 GDP는 분기 수다. −1은 사건 직전이며 값은 0으로 놓았다.</p>
           {byGroup(mqOuts, meta.groups, mq).map((g) => (
             <div key={g.key}>
@@ -548,20 +548,20 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
               </div>
             </div>
           ))}
-          <EchoTable id="echo-m" title="표 보기 (월간 지표)" caption="사건 뒤 월간 변화: 이웃 중앙값, [최소, 최대], 오른 사건 수/값이 있는 이웃 수" f="monthly" meta={meta} r={res} />
-          <EchoTable id="echo-q" title="표 보기 (분기 지표)" caption="사건 뒤 분기 변화: 이웃 중앙값, [최소, 최대], 오른 사건 수/값이 있는 이웃 수" f="quarterly" meta={meta} r={res} />
+          <EchoTable id="echo-m" title="표 보기 (월간 지표)" caption="사건 후 월간 변화: 유사 사건 중앙값, [최소, 최대], 오른 사건 수/값이 있는 유사 사건 수" f="monthly" meta={meta} r={res} />
+          <EchoTable id="echo-q" title="표 보기 (분기 지표)" caption="사건 후 분기 변화: 유사 사건 중앙값, [최소, 최대], 오른 사건 수/값이 있는 유사 사건 수" f="quarterly" meta={meta} r={res} />
 
-          <h3>얼마나 믿을 만한가</h3>
+          <h3>표본 외 검증 결과</h3>
           {!chk ? <p className="dim">이 유형의 검증 결과가 없다.</p> : !chk.available ? <p className="dim">{chk.reason ?? '검증할 사건이 부족하다.'}</p> : (
             <>
               <p className="small">
-                {meta.types[res.type].size ? '크기와 국면' : '국면'}을 기준으로{meta.types[res.type].size ? '' : '(이 유형은 크기가 없다)'} 이웃 {meta.k}개를 찾아 실제 값과 견준 결과다.
+                {meta.types[res.type].size ? '크기와 국면' : '국면'}을 기준으로{meta.types[res.type].size ? '' : '(이 유형은 크기가 없다)'} 유사 사건 {meta.k}개를 찾아 실현값과 비교한 결과다.
                 {meta.gap && ` 질의 사건보다 ${meta.gap.daily}일 넘게 앞선 사건만 후보로 썼고,`}
                 {meta.min_past != null && ` 후보가 ${meta.min_past}건 이상인 질의만 평가했다.`} 평가한 과거 사건은 {chk.n}건이다.{' '}
-                제곱오차 비율이 1보다 크면 이웃의 평균이 '변화 없음'보다 오차가 컸다는 뜻이다.
+                제곱오차 비율이 1보다 크면 유사 사건의 평균이 '무변화 예측'보다 오차가 컸다는 뜻이다.
               </p>
               {(res.criterion !== (meta.types[res.type].size ? 'both' : 'regime') || res.k !== meta.k) && (
-                <p className="small">지금 화면은 찾은 기준이 '{CRIT[res.criterion] ?? res.criterion}', 이웃 {res.k}개라서 아래 숫자의 조건과 다르다.</p>
+                <p className="small">지금 화면은 검색 기준이 '{CRIT[res.criterion] ?? res.criterion}', 유사 사건 {res.k}개라서 아래 숫자의 조건과 다르다.</p>
               )}
               {meta.types[res.type].note && <p className="dim small">{meta.types[res.type].note}</p>}
               <ul className="assumptions small">
@@ -572,11 +572,11 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
 
           {meta.big && (!isText || meta.big.check.text) && (
             <>
-              <h4 className="grp">큰 움직임 가능성의 과거 검증</h4>
+              <h4 className="grp">큰 폭 변동 확률의 표본 외 검증</h4>
               <BigCheck meta={meta} bm={meta.big} crit={bcrit} />
               {meta.big.plain && (
                 <>
-                  <h4 className="grp">아무 날과 견준 과거 검증</h4>
+                  <h4 className="grp">전체 관측일 대비 표본 외 검증</h4>
                   <PlainCheck meta={meta} bm={meta.big} type={res.type} />
                 </>
               )}

@@ -46,15 +46,15 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
         <p>
           아래 표는 <strong>기준 전망</strong>(충격이 없을 때의 전망, 축소 추정 VAR인 BVAR)의 표본 외 예측력이다. 충격 반응은 축소하지 않은 VAR에서 나오고,
           그 반응이 인과적으로 맞는지는 이 오차로 검증되지 않는다. 반응은 비교 블록(재귀 식별, 위기 구간 포함, 2019년까지 표본)과의 비교로만 뒷받침된다.
-          사건 반응의 표본 밖 검증은 이슈 탭의 유형별 과거 반응에 있다.
+          사건 반응의 표본 외 검증은 이슈 탭의 유형별 과거 반응에 있다.
         </p>
         {meta.warnings.length > 0 && (
           <>
             <h3 id="weak-h" tabIndex={-1}>약한 도구변수</h3>
             <p>
               월평균 2년물 금리의 VAR 잔차를 FOMC 서프라이즈에 회귀한 월간 1단계의 robust F가 {fmtNum(main.first_stage.F_robust, 2)}(R² {fmtNum(main.first_stage.r2, 3)})로
-              통상 기준 10에 못 미친다. 그래서 충격 크기는 월간 1단계가 아니라 발표 직후 30분 창에서 잰 기울기 κ = {main.normalization.kappa}로 맞췄다.
-              반응의 방향은 잡히지만 구간이 넓다. 시나리오 탭 표의 * 표시가 90% 구간이 0을 벗어난 칸이다. 경고 원문은 아래 &lsquo;모형 경고&rsquo;에 있다.
+              통상 기준 10에 못 미친다. 그래서 충격 크기는 월간 1단계가 아니라 발표 직후 30분 윈도우에서 잰 기울기 κ = {main.normalization.kappa}로 맞췄다.
+              반응의 방향은 잡히지만 구간이 넓다. 시나리오 탭 표의 * 표시가 90% 구간이 0을 벗어난 조합이다. 경고 원문은 아래 &lsquo;모형 경고&rsquo;에 있다.
             </p>
           </>
         )}
@@ -95,9 +95,9 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
             <div className="scroll" tabIndex={0} role="region" aria-labelledby="rmse-h">
               <table>
                 <caption>
-                  1보다 크면 BVAR이 진다(<span aria-hidden="true">▲</span> 표시와 굵은 글씨). <span className="mark">*</span> = 그 칸만 볼 때 차이가 0과 구별되는 칸(Diebold–Mariano 검정, |t| ≥ 1.96).
-                  지금 지는 칸 {cnt.lose}칸(그중 * {cnt.loseStar}칸), 이기는 칸 {cnt.win}칸(그중 * {cnt.winStar}칸) / {cnt.total}칸. 칸이 많아 차이가 없어도 20칸에 1칸쯤은 *가 붙는다. {scope}.
-                  {bench === 'best' && ' 가장 좋은 단순 모형 = 칸마다 무변화·추세 포함 무변화·AR(1) 중 RMSE가 가장 작은 것(비율이 가장 큰 것). 그 모형의 검정을 쓴다.'}
+                  1보다 크면 BVAR이 진다(<span aria-hidden="true">▲</span> 표시와 굵은 글씨). <span className="mark">*</span> = 개별 기준으로 차이가 유의한 조합(Diebold–Mariano 검정, |t| ≥ 1.96).
+                  지금 지는 조합 {cnt.lose}개(그중 * {cnt.loseStar}개), 이기는 조합 {cnt.win}개(그중 * {cnt.winStar}개) / {cnt.total}개 조합. 조합이 많아 차이가 없어도 20개에 1개쯤은 *가 붙는다. {scope}.
+                  {bench === 'best' && ' 가장 좋은 단순 모형 = 조합마다 무변화·추세 포함 무변화·AR(1) 중 RMSE가 가장 작은 것(비율이 가장 큰 것). 그 모형의 검정을 쓴다.'}
                 </caption>
                 <thead>
                   <tr>
@@ -115,7 +115,7 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
                           {fmtNum(x, 2)}
                           {tSig(dm) && <span className="mark" aria-hidden="true">*</span>}
                           {x > 1 && <span className="sr-only"> (BVAR이 짐)</span>}
-                          {tSig(dm) && <span className="sr-only"> (차이가 0과 구별됨)</span>}
+                          {tSig(dm) && <span className="sr-only"> (차이가 유의함)</span>}
                         </td>
                       ))}
                     </tr>
@@ -126,11 +126,11 @@ export function ValidationTab({ meta, val }: { meta: Meta; val: Validation | nul
           </section>
 
           <section className="panel" aria-labelledby="cov-h">
-            <h2 id="cov-h">전망 구간 적중률</h2>
+            <h2 id="cov-h">예측구간 포함률</h2>
             <div className="scroll" tabIndex={0} role="region" aria-labelledby="cov-h">
               <table>
                 <caption>
-                  실제값이 기준 전망(BVAR)의 구간 안에 들어간 비율. 명목값은 68% 구간 68%, 90% 구간 90%이고, 이보다 낮으면 구간이 너무 좁다. {scope}.
+                  실현값이 기준 전망(BVAR)의 구간 안에 들어간 비율. 명목값은 68% 구간 68%, 90% 구간 90%이고, 이보다 낮으면 구간이 너무 좁다. {scope}.
                 </caption>
                 <thead>
                   <tr>

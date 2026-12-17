@@ -135,7 +135,7 @@ export function ScenarioTab({ meta, sim, series, busy, s, update, goto }: Props)
         }
       }
       const obs = series?.[id]
-      if (!obs || !obs.observations.length) return { id, label, unit: meta.series[id].unit, option: null, summary: '관측 자료 불러오는 중', aria: '' }
+      if (!obs || !obs.observations.length) return { id, label, unit: meta.series[id].unit, option: null, summary: '관측 데이터 불러오는 중', aria: '' }
       const tf = meta.variables[id].transform
       const su = meta.series[id].unit
       const lo = obs.observations[obs.observations.length - 1]
@@ -244,8 +244,8 @@ export function ScenarioTab({ meta, sim, series, busy, s, update, goto }: Props)
           <div className="scroll" tabIndex={0} role="region" aria-labelledby="tbl-h">
             <table className={busy ? 'is-busy' : undefined}>
               <caption>
-                충격 {fmtShock(sim.shock_bp)}에 대한 기준 대비 변화: 점추정과 [68% 구간]. <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 칸
-                (지금 {marked}칸 / {GRID.length * TABLE_H.length}칸). 표시가 없으면 그 칸의 반응은 90% 수준에서 0과 구별되지 않는다.
+                충격 {fmtShock(sim.shock_bp)}에 대한 기준 대비 변화: 점추정과 [68% 구간]. <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 조합
+                (지금 {marked}개 / {GRID.length * TABLE_H.length}개 조합). 표시가 없으면 그 조합의 반응은 90% 수준에서 유의하지 않다.
               </caption>
               <thead>
                 <tr>

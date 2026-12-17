@@ -193,8 +193,8 @@ export function EventStudySection({ meta, sim, busy, s, update, monthlyMarked, m
       {es && (
         <ul className="notes">
           {shock !== 0 && <li>
-            {sharper ? '일별 추정은 월간 모형보다 훨씬 또렷하다' : '일별 추정이 월간 모형보다 또렷하지 않다'}: 일별 표 {cells}칸 중 {marked}칸(1영업일은 {outs.length}개 중 {firstDay}개)에서
-            90% 구간이 0을 벗어난다. 아래 월간 표는 {monthlyCells}칸 중 {monthlyMarked}칸이다.
+            {sharper ? '일별 추정은 월간 모형보다 훨씬 또렷하다' : '일별 추정이 월간 모형보다 또렷하지 않다'}: 일별 표 {cells}개 조합 중 {marked}개(1영업일은 {outs.length}개 중 {firstDay}개)에서
+            90% 구간이 0을 벗어난다. 아래 월간 표는 {monthlyCells}개 조합 중 {monthlyMarked}개다.
           </li>}
           <li>
             {shock === 0
@@ -232,11 +232,11 @@ export function EventStudySection({ meta, sim, busy, s, update, monthlyMarked, m
             bands={es.main}
             hs={hs}
             busy={busy}
-            caption={<>충격 {fmtShock(shock)}에 대한 일별 반응: 점추정과 [68% 구간], n = 발표 수. <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 칸 (지금 {marked}칸 / {cells}칸).</>}
+            caption={<>충격 {fmtShock(shock)}에 대한 일별 반응: 점추정과 [68% 구간], n = 발표 수. <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 조합 (지금 {marked}개 / {cells}개 조합).</>}
           />
         </>
       )}
-      <h3>창 규칙</h3>
+      <h3>윈도우 규칙</h3>
       <p className="small">{em.window}</p>
       <h3>한계</h3>
       <ul className="assumptions small">

@@ -219,7 +219,7 @@ export function App() {
         </ul>
         <div className="stamp">
           <dl>
-            <dt>모형 자료 기준일</dt>
+            <dt>모형 데이터 기준일</dt>
             <dd>{meta?.data_asof ?? '—'}</dd>
             {newest && <><dt>시장 관측일(일별 최신)</dt><dd>{newest} ({dayAge(newest, Date.now())})</dd></>}
             <dt>모형 버전</dt>
@@ -341,7 +341,7 @@ export function App() {
                 <dt>식별 표본</dt><dd>{meta.identification.sample.start} ~ {meta.identification.sample.end}</dd>
                 <dt>n</dt><dd>{meta.identification.n}개월 (도구 ≠ 0: {meta.identification.n_nonzero})</dd>
                 <dt>제외 구간</dt><dd>{meta.identification.instrument_exclude.map((r) => r.join('~')).join(', ')}</dd>
-                <dt>κ</dt><dd>{meta.identification.normalization.kappa} (발표 30분 창, {meta.identification.normalization.period})</dd>
+                <dt>κ</dt><dd>{meta.identification.normalization.kappa} (발표 30분 윈도우, {meta.identification.normalization.period})</dd>
                 <dt>월간 1단계 robust F</dt><dd>{fmtNum(meta.identification.first_stage.F_robust, 2)} (10 미만 = 약함)</dd>
               </dl>
             </>

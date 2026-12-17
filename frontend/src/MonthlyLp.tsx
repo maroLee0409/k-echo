@@ -17,7 +17,7 @@ function LpTable({ id, label, m, t, main, family = t, showN = false }: { id: str
       <div className="scroll" tabIndex={0} role="region" aria-labelledby={id}>
         <table>
           <caption id={id}>
-            {label}, 충격 1단위당 반응: 점추정 (표준오차)와 탐지 한계. <span className="mark">*</span> = 0과 구별되는 칸(|t| ≥ 1.96), <span className="mark">**</span> = 칸 {cells}개를 한꺼번에 보는 기준(|t| ≥ {crit.toFixed(2)})도 넘는 칸. 결과 변수 {cells}칸 가운데 ** {two}칸, * {one}칸.
+            {label}, 충격 1단위당 반응: 점추정 (표준오차)와 최소 탐지 효과. <span className="mark">*</span> = 유의한 조합(|t| ≥ 1.96), <span className="mark">**</span> = 조합 {cells}개에 대한 다중검정 보정 기준(|t| ≥ {crit.toFixed(2)})도 넘는 조합. 결과변수·시계 조합 {cells}개 가운데 ** {two}개, * {one}개.
           </caption>
           <thead>
             <tr>
@@ -45,7 +45,7 @@ function LpTable({ id, label, m, t, main, family = t, showN = false }: { id: str
                       return (
                         <td key={k} className="num">
                           <span className="est">{fmtSigned(b.mean[i], d)}{u} ({b.se[i].toFixed(d)})</span>
-                          {mk && <><span className="mark" aria-hidden="true">{mk}</span><span className="sr-only">{mk === '**' ? '(칸 수를 감안해도 0과 구별됨)' : '(0과 구별됨)'}</span></>}
+                          {mk && <><span className="mark" aria-hidden="true">{mk}</span><span className="sr-only">{mk === '**' ? '(다중검정 보정 기준에서도 유의함)' : '(유의함)'}</span></>}
                           <br />
                           <span className="band">한계 {b.mde[i].toFixed(d)}</span>
                         </td>
@@ -65,7 +65,7 @@ function LpTable({ id, label, m, t, main, family = t, showN = false }: { id: str
         </table>
       </div>
       <p className="small dim">
-        탐지 한계 = 참 반응이 이 크기일 때 80% 확률로 0과 구별되는 크기(양측 5%, 표준오차 × {m.mde_factor}). 이보다 작은 반응은 있어도 놓치기 쉽다.
+        최소 탐지 효과 = 참 반응이 이 크기일 때 80% 확률로 유의하게 나오는 크기(양측 5%, 표준오차 × {m.mde_factor}). 이보다 작은 반응은 있어도 놓치기 쉽다.
         {hasPre && <> 사전 추세 t = 충격 전 {m.pre.join('·')}개월 변화를 그 달 충격에 회귀한 t값 가운데 절댓값이 가장 큰 것. ! = |t| ≥ 1.96(충격 전부터 움직이고 있었다).</>}
         {' '}이 표의 * 는 일별 표(90% 구간)보다 엄격한 |t| ≥ 1.96 기준이다.
       </p>
@@ -75,28 +75,28 @@ function LpTable({ id, label, m, t, main, family = t, showN = false }: { id: str
 
 /** 월간 반응(시범): 충격이 있은 달부터 12개월 뒤까지 월간 지표의 국지투영 */
 export function MonthlyLpSection({ m, t }: { m: MonthlyLp; t: LpType }) {
-  const head = <h3>월간 반응 (시범)</h3>
+  const head = <h3>월간 반응 (파일럿)</h3>
   if (!t.available || !t.main || !t.shock) return <>{head}<p className="small dim">{t.reason ?? '아직 결과가 없다.'}</p></>
   const n = Object.values(t.main).flatMap((b) => b.n)
   return (
     <>
       {head}
-      <p className="note">충격이 있은 달부터 12개월 뒤까지 월간 지표가 움직인 폭이다(국지투영). 일별 지표에 없는 대출 금리와 물가를 본다. 전망이 아니다. 위 표본 선택(주 결과·전체 표본)과 관계없이 늘 제외 구간 밖 표본의 결과다.</p>
+      <p className="note">충격이 있은 달부터 12개월 뒤까지 월간 지표가 움직인 폭이다(국소투영). 일별 지표에 없는 대출 금리와 물가를 본다. 전망이 아니다. 위 표본 선택(주 결과·전체 표본)과 관계없이 늘 제외 구간 밖 표본의 결과다.</p>
       <dl className="facts">
         <dt>충격 1단위</dt><dd>{t.unit}</dd>
         <dt>충격</dt>
         <dd>{t.shock.label}. {t.shock.start} ~ {t.shock.end}, 충격이 있는 달 {t.shock.nonzero}개. 보통 달의 크기는 1단위의 {t.shock.sd.toFixed(2)}배다.</dd>
         <dt>방법</dt>
-        <dd>h개월 뒤 값에서 충격 전달 값을 뺀 변화를 그 달 충격에 회귀했다. 결과 변수의 변화와 충격의 지난 {m.lags}개월 값, 월 더미를 통제하고 이분산에 강건한 표준오차를 쓴다.</dd>
+        <dd>h개월 뒤 값에서 충격 전달 값을 뺀 변화를 그 달 충격에 회귀했다. 결과변수의 변화와 충격의 지난 {m.lags}개월 값, 월 더미를 통제하고 이분산에 강건한 표준오차를 쓴다.</dd>
         <dt>표본</dt>
         <dd>회귀 관측 n = {n.length ? nRange(n) : '—'}{t.exclude?.length ? ` (제외 ${t.exclude.map((r) => r.join(' ~ ')).join(', ')})` : ' (제외 없음)'}</dd>
       </dl>
       <LpTable id="lp-tbl" label={t.label} m={m} t={t} main={t.main} />
       {t.agents && (
         <>
-          <h4>주체별 대표 지표의 반응</h4>
+          <h4>경제주체별 대표 지표의 반응</h4>
           <p className="small dim">{t.agents.note}</p>
-          <LpTable id="lp-tbl-agents" label="주체별 대표 지표" m={m} t={t} main={t.agents.main} family={t.agents} showN />
+          <LpTable id="lp-tbl-agents" label="경제주체별 대표 지표" m={m} t={t} main={t.agents.main} family={t.agents} showN />
         </>
       )}
       {t.variants?.map((v) => (

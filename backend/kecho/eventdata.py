@@ -82,7 +82,7 @@ SOURCES = {
     },
     "ev_us_mp": {
         "label": "미국 통화정책(FOMC 서프라이즈)",
-        "unit": "%p (연율. 발표 30분 창 금리 선물 변화(MP1·FF4·ED2·ED3·ED4)의 첫 주성분, ED4 변화와 같은 표준편차. "
+        "unit": "%p (연율. 발표 30분 윈도우 금리 선물 변화(MP1·FF4·ED2·ED3·ED4)의 첫 주성분, ED4 변화와 같은 표준편차. "
                 "파일의 pc1 열. 같은 날 발표가 둘이면 더한다)",
         "citation": "Jarociński, M. and Karadi, P. (2020). Deconstructing Monetary Policy Surprises - The Role of "
                     "Information Shocks. AEJ: Macroeconomics. https://doi.org/10.1257/mac.20180090",

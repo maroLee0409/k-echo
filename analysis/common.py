@@ -72,6 +72,11 @@ def r4(x):
     return round(float(x), 4) if isinstance(x, (float, np.floating)) else x
 
 
+def yearfmt(x, _=None):
+    """날짜 축의 연도 눈금 글자. mdates.DateFormatter는 운영체제의 시간대 파일을 거치는데, 그 파일이 틀린 서버에서 1월 1일 눈금이 전해로 찍혔다."""
+    return str(np.datetime64(int(round(x)), "D"))[:4]
+
+
 def forest(fig, rows, ylabels, colors, outs, names, bold=()):
     """rows: 행마다 {시리즈: (mean, se)}. outs를 나란히, 행 라벨은 맨 왼쪽 패널에만. 점 + 굵은 68% + 가는 90%."""
     axs = fig.subplots(1, len(outs), sharey=True)

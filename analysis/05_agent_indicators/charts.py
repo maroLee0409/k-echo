@@ -17,7 +17,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from common import AXIS, BLUE, GRAY, GRID, INK, MID, ORANGE, RED, SEC, frame, open_data, style
+from common import AXIS, BLUE, GRAY, GRID, INK, MID, ORANGE, RED, SEC, frame, open_data, style, yearfmt
 import matplotlib.dates as mdates
 import numpy as np
 import pandas as pd
@@ -46,7 +46,7 @@ LAG = {
     "kr_fxres": (3, 3, "확인", "다음 달 3일"),               # 11월 말 기준 12/3
     "kr_cpi": (2, 3, "확인", "다음 달 2~3일"),               # 10월분 11/3, 11월분 12/2
     "kr_emp": (9, 16, "확인", "다음 달 9~16일"), "kr_unemp": (9, 16, "확인", "다음 달 9~16일"),   # 5~10월분: 6/11, 7/15, 8/12, 9/9, 10/16, 11/11
-    "kr_gdp": (23, 27, "확인", "분기 뒤 23~27일(속보치)"),   # 2분기 7/23(확인), 3분기 10/27(보도)
+    "kr_gdp": (23, 27, "확인", "분기 후 23~27일(속보치)"),   # 2분기 7/23(확인), 3분기 10/27(보도)
 }
 FQ = {"D": "일별", "M": "월간", "Q": "분기"}
 SEAS = ("kr_exp", "kr_emp", "kr_unemp", "kr_cpi")   # 계절조정하지 않은 월간 원계열(kr_cons는 계절조정 지수라 뺀다: ECOS 901Y100 T3)
@@ -297,12 +297,12 @@ def main():
     rest = [g for g in G if g not in dg]
     assert dg and rest and all(cells[(g, "M")] or cells[(g, "Q")] for g in rest), (dg, rest)
     if set(dg) == {"market", "firm"}:
-        title = "일별 사건 연구의 결과 변수는 시장과 기업에만 있고, 가계·정부·국민은 월간·분기 지표로 본다"
+        title = "일별 사건 연구의 결과변수는 시장과 기업에만 있고, 가계·정부·국민은 월간·분기 지표로 본다"
     else:   # 일별 칸이 채워진 묶음이 달라졌으면 문장도 따라 바꾼다
         a1, a2 = "·".join(gl[g] for g in dg), "·".join(gl[g] for g in rest)
-        title = f"일별 지표가 있는 묶음은 {a1}{josa(a1, '이고', '고')}, {a2}{josa(a2, '은', '는')} 월간·분기 지표로만 보인다"
-    sub = ("묶음(열) × 주기(행)별 변수. 일별 = 사건 연구 결과 변수 12개, 월간 = 월간 국지투영 결과 변수(충격 확인 변수 제외)와 대표 지표, 분기 = 실질 GDP. "
-           "굵은 글씨 = 주체별 대표 지표 15개." + ((" 일별 대표 지표 중 사건 연구 결과 변수가 아닌 것(%s)은 이 표의 일별 칸에 넣지 않았다." % "·".join(nm(i) for i in extra_daily)) if extra_daily else ""))
+        title = f"일별 지표가 있는 분류는 {a1}{josa(a1, '이고', '고')}, {a2}{josa(a2, '은', '는')} 월간·분기 지표로만 보인다"
+    sub = ("분류(열) × 주기(행)별 변수. 일별 = 사건 연구 결과변수 12개, 월간 = 월간 국소투영 결과변수(충격 확인 변수 제외)와 대표 지표, 분기 = 실질 GDP. "
+           "굵은 글씨 = 경제주체별 대표 지표 15개." + ((" 일별 대표 지표 중 사건 연구 결과변수가 아닌 것(%s)은 이 표의 일별 셀에 넣지 않았다." % "·".join(nm(i) for i in extra_daily)) if extra_daily else ""))
     W = 10.4
     def lines(n):
         return max(n, 1)
@@ -382,9 +382,9 @@ def main():
         lo_, hi_ = LG[i][0], LG[i][1]
         return ("%g일" % hi_) if lo_ == hi_ else ("%g~%g일" % (lo_, hi_)) + ("(추정)" if LG[i][2] == "추정" else "")
     if not LG:
-        title = "대표 지표의 발표 시차는 아직 확인하지 못했다"
+        title = "대표 지표의 공표 시차는 아직 확인하지 못했다"
     elif not monthly_lag:
-        title = "대표 지표 %d개 가운데 발표 시차를 채운 것은 %d개이고 월간 지표는 아직 없다" % (len(IDS), len(LG))
+        title = "대표 지표 %d개 가운데 공표 시차를 채운 것은 %d개이고 월간 지표는 아직 없다" % (len(IDS), len(LG))
     else:
         early = [i for i in monthly_lag if LG[i][1] < 0]
         late = [i for i in monthly_lag if LG[i][0] >= 25]
@@ -399,18 +399,18 @@ def main():
                 lo_, hi_ = LG[i][0], LG[i][1]
                 if hi_ < 0:
                     return "끝나기 %g일 전" % -hi_ if lo_ == hi_ else "끝나기 %g~%g일 전" % (-hi_, -lo_)
-                return "끝나고 %g일 뒤" % hi_ if lo_ == hi_ else "끝나고 %g~%g일 뒤" % (lo_, hi_)
-            title = "월간 지표 가운데 발표가 가장 빠른 것은 %s(%s)이다" % (nm(fast), nd(fast))
+                return "끝나고 %g일 후" % hi_ if lo_ == hi_ else "끝나고 %g~%g일 후" % (lo_, hi_)
+            title = "월간 지표 가운데 공표가 가장 빠른 것은 %s(%s)이다" % (nm(fast), nd(fast))
             if slow != fast:
-                title = "월간 지표 가운데 발표가 가장 빠른 것은 %s(%s)이고, 가장 느린 것은 %s(%s)이다" % (nm(fast), nd(fast), nm(slow), nd(slow))
-    qtxt = "".join(" %s 속보치는 분기가 끝나고 %g~%g일 뒤." % (nm(i), LG[i][0], LG[i][1]) for i in LG if META[i]["freq"] == "Q")
-    sub = ("대상 기간이 끝난 날(0)에서 발표까지의 일수 범위. 파란 막대 = 발표 기관의 자료에서 읽은 발표일이 하나 이상 있는 지표(확인), 빈 막대 = 보도에서만 읽은 지표(추정), 회색 글자 = 미확인. 음수 = 대상 기간 안에 발표. "
-           "확인 %d개, 추정 %d개, 미확인 %d개. 회색 막대 = 일별 시장 지표 %d개(발표일이 따로 없어 그날 장 마감을 0으로 본다)."
+                title = "월간 지표 가운데 공표가 가장 빠른 것은 %s(%s)이고, 가장 느린 것은 %s(%s)이다" % (nm(fast), nd(fast), nm(slow), nd(slow))
+    qtxt = "".join(" %s 속보치는 분기가 끝나고 %g~%g일 후." % (nm(i), LG[i][0], LG[i][1]) for i in LG if META[i]["freq"] == "Q")
+    sub = ("대상 기간이 끝난 날(0)에서 공표까지의 일수 범위. 파란 막대 = 공표 기관의 자료에서 읽은 공표일이 하나 이상 있는 지표(확인), 빈 막대 = 보도에서만 읽은 지표(추정), 회색 글자 = 미확인. 음수 = 대상 기간 안에 공표. "
+           "확인 %d개, 추정 %d개, 미확인 %d개. 회색 막대 = 일별 시장 지표 %d개(공표일이 따로 없어 그날 장 마감을 0으로 본다)."
            % (sum(v[2] == "확인" for v in LG.values()), sum(v[2] == "추정" for v in LG.values()), len(miss), sum(v[2] == "시장" for v in LG.values())) + qtxt)
     W = 10.2
     pos, lab, heads = ind_rows()
     H = top_in(W, title, sub, 0.4) + 0.27 * (pos[-1] + 1.4) + 0.8
-    fig = frame(W, H, title, sub, "자료: 한국은행·국가데이터처·관세청의 발표 일정과 보도자료 등록일(README 4절)", left=1.55, right=0.4, bottom=0.7, pad=0.4)
+    fig = frame(W, H, title, sub, "자료: 한국은행·국가데이터처·관세청의 공표 일정과 보도자료 등록일(README 4절)", left=1.55, right=0.4, bottom=0.7, pad=0.4)
     ax = style(fig.subplots(1, 1), "x")
     xs = [v for i in LG for v in LG[i][:2]] + [0, 30]
     x_lo, x_hi = min(xs) - 9, max(xs)   # 왼쪽 여백: 0보다 먼저 끝나는 막대의 글자 자리
@@ -434,7 +434,7 @@ def main():
     ax.set_yticks(pos, lab, fontsize=8.5, color=INK)
     ax.set_ylim(pos[-1] + 0.6, heads[0][0] - 0.5)
     ax.set_xlim(x_lo, x_hi + 0.35 * span)
-    ax.set_xlabel("대상 기간이 끝난 날부터 발표까지 일수")
+    ax.set_xlabel("대상 기간이 끝난 날부터 공표까지 일수")
     ax.tick_params(axis="y", length=0)
     fig.savefig(out("03_release_lag.png"))
     NUM["fig3"] = {"lag": {i: {"min": v[0], "max": v[1], "kind": v[2], "text": v[3]} for i, v in LG.items()}, "missing": miss}
@@ -460,7 +460,7 @@ def main():
                         fontsize=7, color=INK, va="center", ha="left", annotation_clip=False)
             ax.set_xlim(x0 - pd.DateOffset(months=6), last_all + pd.DateOffset(years=5))
             ax.xaxis.set_major_locator(mdates.YearLocator(5))
-            ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+            ax.xaxis.set_major_formatter(yearfmt)
             ax.set_title(ttl, fontsize=9, color=INK, loc="left", pad=16)
         return axs
 
@@ -481,11 +481,11 @@ def main():
     (a_c, n_c), (a_b, n_b) = cnt4["kr_ccsi"], cnt4["kr_bsi"]
     if a_c == n_c == a_b == n_b:
         title = "세 번 모두 소비자심리지수와 기업경기실사지수는 사건 달부터 6개월 안에 사건 직전 달보다 낮아졌다" if n_c == 3 else \
-            "소비자심리지수와 기업경기실사지수는 자료가 있는 %d번 모두 사건 달부터 6개월 안에 사건 직전 달보다 낮아졌다" % n_c
+            "소비자심리지수와 기업경기실사지수는 데이터가 있는 %d번 모두 사건 달부터 6개월 안에 사건 직전 달보다 낮아졌다" % n_c
     else:
         title = "사건 달부터 6개월 안에 사건 직전 달보다 낮아진 횟수는 소비자심리지수 %d/%d, 기업경기실사지수 %d/%d이다" % (a_c, n_c, a_b, n_b)
     sub = ("가계(위)·기업(아래) 지표의 월간 흐름. 전년 동월 대비 = 같은 달 1년 전 대비 변화율, 신용 스프레드 = 회사채 AA- 3년 − 국고채 3년의 일별 값의 월평균. "
-           + EVD + " 제목의 횟수는 사건 달부터 6개월 뒤까지(사건 달 포함 7개월)의 최저값을 사건 직전 달과 견준 것(소비자심리지수는 2008-07부터 있어 2008-09의 직전 달은 2008-08). 각 패널 오른쪽 끝 = 최근 값.")
+           + EVD + " 제목의 횟수는 사건 달부터 6개월 뒤까지(사건 달 포함 7개월)의 최저값을 사건 직전 달과 비교한 것(소비자심리지수는 2008-07부터 있어 2008-09의 직전 달은 2008-08). 각 패널 오른쪽 끝 = 최근 값.")
     W = 10.2
     fig = frame(W, top_in(W, title, sub, 0.3) + 5.4, title, sub, SRC, left=0.6, right=0.3, bottom=0.45, pad=0.3, wspace=0.28, hspace=0.5)
     flow(fig, [(t, s, f) for _, t, s, f, _ in SP4])
@@ -517,10 +517,10 @@ def main():
     for (e_, _l, y_, _h), (w, _d) in zip(EVT, dirs):
         by.setdefault(w, []).append(y_ + "년")
     if len(by) == 1:
-        title = "기준금리는 사건 달 직전과 12개월 뒤를 견주면 세 번 모두 %s다" % next(iter(by))
+        title = "기준금리는 사건 달 직전과 12개월 뒤를 비교하면 세 번 모두 %s다" % next(iter(by))
     else:
         ps = ["%s에는 %s%s" % ("과 ".join(ys) if len(ys) == 2 else ", ".join(ys), w, "다" if k == len(by) - 1 else "고") for k, (w, ys) in enumerate(by.items())]
-        title = "기준금리는 사건 달 직전과 12개월 뒤를 견주면 " + " ".join(ps)
+        title = "기준금리는 사건 달 직전과 12개월 뒤를 비교하면 " + " ".join(ps)
     sub = ("정부(기준금리, 외환보유액)·국민(물가, 고용률, 실업률, 실질 GDP) 지표의 흐름. 외환보유액은 천달러를 ÷ 100000해 억 달러로 썼다. 고용률·실업률은 원계열에서 STL(주기 12, robust)의 계절 성분을 뺀 값(그림용), "
            "소비자물가는 전년 동월 대비, 실질 GDP(계절조정)는 전년 동기 대비. " + EVD + " 제목은 사건 달의 직전 달과 12개월 뒤 달의 기준금리 차이의 부호. 각 패널 오른쪽 끝 = 최근 값.")
     fig = frame(W, top_in(W, title, sub, 0.3) + 5.4, title, sub, SRC, left=0.6, right=0.3, bottom=0.45, pad=0.3, wspace=0.28, hspace=0.5)
@@ -559,9 +559,9 @@ def main():
     assert len(allc) == 3 * len(AGt) * len(HS) - sum(np.isnan(v).sum() for v in R6.values())
     title = "%s%s 오른 달의 %d개월 뒤에 %s%s %s 쪽의 상관이 가장 뚜렷하다(상관 %.2f)" % (
         mname[top[0]], josa(mname[top[0]], "이", "가"), top[2], nm(top[1]), josa(nm(top[1]), "이", "가"), "오르는" if top[3] > 0 else "내리는", top[3])
-    sub = ("시장 변화[t]와 주체 지표 변화[t+h]의 상관(h = 0~6개월, 인과가 아니다). 시장 변화: KOSPI(일별의 월평균) 100·Δln, 원/달러 100·Δln, 국고채 3년 Δ. "
-           "주체 지표 변화: 로그 변환 지표는 100·Δln, 나머지 Δ, 계절성이 있는 지표는 STL(주기 12, robust)로 계절 성분을 뺀 뒤 계산(그림용). 표본 2000-01 이후 두 계열이 모두 있는 달(2020-03~12 포함, 기술 통계). "
-           "색 = 상관(±0.5), * = |r| ≥ 1.96/√n. * 칸은 %d칸 중 %d칸(h ≥ 1은 %d칸 중 %d칸)이고 우연으로 기대되는 칸은 %.1f칸(h ≥ 1은 %.1f칸). 소비자심리지수는 2008-07부터라 표본이 짧다."
+    sub = ("시장 변화[t]와 경제주체 지표 변화[t+h]의 상관(h = 0~6개월, 인과가 아니다). 시장 변화: KOSPI(일별의 월평균) 100·Δln, 원/달러 100·Δln, 국고채 3년 Δ. "
+           "경제주체 지표 변화: 로그 변환 지표는 100·Δln, 나머지 Δ, 계절성이 있는 지표는 STL(주기 12, robust)로 계절 성분을 뺀 뒤 계산(그림용). 표본 2000-01 이후 두 계열이 모두 있는 달(2020-03~12 포함, 기술 통계). "
+           "색 = 상관(±0.5), * = |r| ≥ 1.96/√n. * 조합은 %d개 중 %d개(h ≥ 1은 %d개 중 %d개)이고 우연으로 기대되는 조합은 %.1f개(h ≥ 1은 %.1f개). 소비자심리지수는 2008-07부터라 표본이 짧다."
            % (len(allc), n_all, len(c1), n_h1, 0.05 * len(allc), 0.05 * len(c1)))
     W = 11.6
     pos, lab, heads = grouped([(gl[g], [nm(i) for i in ids]) for g, ids in grp6.items()])
@@ -610,19 +610,19 @@ def main():
     cells_all = sum(n7[t]["cells"] for t in types)
     star_all, dstar_all = sum(n7[t]["star"] for t in types), sum(n7[t]["dstar"] for t in types)
     exp_t = {t: 0.05 * n7[t]["cells"] for t in types}
-    per = ", ".join("%s %d칸" % (ETY[t].replace(" 충격", ""), n7[t]["star"]) for t in types)
-    exs = ", ".join("%s칸" % ("%.2f" % exp_t[t]).rstrip("0").rstrip(".") for t in types)   # 2.25를 2.2로 깎지 않는다
+    per = ", ".join("%s %d개" % (ETY[t].replace(" 충격", ""), n7[t]["star"]) for t in types)
+    exs = ", ".join("%s개" % ("%.2f" % exp_t[t]).rstrip("0").rstrip(".") for t in types)   # 2.25를 2.2로 깎지 않는다
     if dstar_all == 0:
-        title = "주체 지표 %d칸 가운데 칸 수를 감안한 기준을 넘는 칸은 없고, 개별 기준(|t| ≥ 1.96)을 넘는 칸은 %s이다(우연 기대 %s)" % (cells_all, per, exs)
+        title = "경제주체 지표 %d개 조합 가운데 다중검정 보정 기준을 넘는 조합은 없고, 개별 기준(|t| ≥ 1.96)을 넘는 조합은 %s이다(우연 기대 %s)" % (cells_all, per, exs)
     else:
-        title = "주체 지표 %d칸 가운데 칸 수를 감안해도 남는 칸은 %d칸이고, 개별 기준(|t| ≥ 1.96)을 넘는 칸은 %s이다(우연 기대 %s)" % (cells_all, dstar_all, per, exs)
-    sub = ("충격 1단위 뒤 0·1·3·6·12개월의 누적 반응(월간 국지투영, 주 표본). 색 = t값(±4), 글자 = 점추정(행 이름 괄호의 단위, %는 %, p는 지수 포인트, %p는 %포인트), "
-           "* = |t| ≥ 1.96, ** = |t| ≥ 칸 수를 감안한 기준(" + ", ".join("%s %.2f" % (ETY[t].replace(" 충격", ""), A[t]["crit"]) for t in types)
-           + "). 이름 옆 ! = 사전 추세 |t| ≥ 1.96(충격 전부터 움직이고 있었다). 두 유형의 결과 변수에 이미 든 지표는 그 유형에서 빠진다. 칸 수 기준은 이 표의 칸만으로 센다.")
+        title = "경제주체 지표 %d개 조합 가운데 다중검정 보정 후에도 남는 조합은 %d개이고, 개별 기준(|t| ≥ 1.96)을 넘는 조합은 %s이다(우연 기대 %s)" % (cells_all, dstar_all, per, exs)
+    sub = ("충격 1단위 후 0·1·3·6·12개월의 누적 반응(월간 국소투영, 주 표본). 색 = t-통계량(±4), 글자 = 점추정(행 이름 괄호의 단위, %는 %, p는 지수 포인트, %p는 %포인트), "
+           "* = |t| ≥ 1.96, ** = |t| ≥ 다중검정 보정 기준(" + ", ".join("%s %.2f" % (ETY[t].replace(" 충격", ""), A[t]["crit"]) for t in types)
+           + "). 이름 옆 ! = 사전 추세 |t| ≥ 1.96(충격 전부터 움직이고 있었다). 두 유형의 결과변수에 이미 든 지표는 그 유형에서 빠진다. 다중검정 보정 기준은 이 표의 조합 수로 정한다.")
     W = 12.4
     nrow = max(len(rows_of(t)[1]) + len(rows_of(t)[0]) * 1.05 for t in types)
     H = top_in(W, title, sub, 0.9) + 0.34 * (nrow + 1.2) + 0.4
-    fig = frame(W, H, title, sub, "자료: K-Echo 모형 산출물 %s(월간 국지투영), Känzig OPEC 발표 서프라이즈, FRBSF 통화정책 서프라이즈, 한국은행 ECOS, FRED" % mid,
+    fig = frame(W, H, title, sub, "자료: K-Echo 모형 산출물 %s(월간 국소투영), Känzig OPEC 발표 서프라이즈, FRBSF 통화정책 서프라이즈, 한국은행 ECOS, FRED" % mid,
                 left=1.9, right=0.3, bottom=0.4, pad=0.9, wspace=0.85)
     axs = fig.subplots(1, len(types), squeeze=False)[0]
     for ax, t in zip(axs, types):
@@ -651,18 +651,18 @@ def main():
     r3 = {t: {o: A[t]["main"][o]["mde"][i3] / sd3[o] for o in A[t]["main"]} for t in types}
     nlt = {t: sum(v < 1 for v in r12[t].values()) for t in types}
     if sum(nlt.values()) == 0:
-        title = "충격 1단위의 12개월 반응이 보통의 한 해 변화보다 작아도 잡을 수 있는 지표는 없다: 가장 작은 비율도 %.1f배다" % min(v for t in types for v in r12[t].values())
+        title = "충격 1단위의 12개월 반응이 통상적인 연간 변화보다 작아도 탐지할 수 있는 지표는 없다: 가장 작은 비율도 %.1f배다" % min(v for t in types for v in r12[t].values())
     else:
-        title = "충격 1단위의 12개월 반응이 보통의 한 해 변화보다 작아도 잡을 수 있는 지표는 %s이다" % ", ".join("%s %d/%d개" % (ETY[t].replace(" 충격", ""), nlt[t], len(r12[t])) for t in types)
-    sub = ("탐지 한계(2.8 × 표준오차, 충격 1단위의 12개월 누적 반응) ÷ 그 지표의 12개월 변화의 표준편차(변환 후 값, 2000-01 이후, 겹치는 창 그대로). "
-           "1보다 작으면 보통의 한 해 변화보다 작은 반응도 0과 구별된다. 1보다 크면 한 해 변화보다 큰 반응이어야 잡힌다. 3개월 시차의 비율은 numbers.json에 있다.")
+        title = "충격 1단위의 12개월 반응이 통상적인 연간 변화보다 작아도 탐지할 수 있는 지표는 %s이다" % ", ".join("%s %d/%d개" % (ETY[t].replace(" 충격", ""), nlt[t], len(r12[t])) for t in types)
+    sub = ("최소 탐지 효과(2.8 × 표준오차, 충격 1단위의 12개월 누적 반응) ÷ 그 지표의 12개월 변화의 표준편차(변환 후 값, 2000-01 이후, 겹치는 윈도우 그대로). "
+           "1보다 작으면 통상적인 연간 변화보다 작은 반응도 탐지된다. 1보다 크면 연간 변화보다 큰 반응이어야 탐지된다. 3개월 시계의 비율은 numbers.json에 있다.")
     W = 9.6
     gs8 = [g for g in M["groups"] if g != "shock" and any(M["outcomes"][o]["group"] == g for o in ids8)]
     pos, lab, heads = grouped([(M["groups"][g]["label"], [nm(o) for o in ids8 if M["outcomes"][o]["group"] == g]) for g in gs8])
     ord8 = [o for g in gs8 for o in ids8 if M["outcomes"][o]["group"] == g]
     H = top_in(W, title, sub, 0.3) + 0.3 * (pos[-1] + 1.4) + 0.9
     leg = [Line2D([], [], color=GRAY, marker="o", ls="", ms=6, label="유가 충격"), Line2D([], [], color=BLUE, marker="o", ls="", ms=6, label="미국 통화정책 충격")]
-    fig = frame(W, H, title, sub, "자료: K-Echo 모형 산출물 %s(월간 국지투영), 한국은행 ECOS" % mid, legend=leg, left=1.7, right=0.4, bottom=0.8, pad=0.3)
+    fig = frame(W, H, title, sub, "자료: K-Echo 모형 산출물 %s(월간 국소투영), 한국은행 ECOS" % mid, legend=leg, left=1.7, right=0.4, bottom=0.8, pad=0.3)
     ax = style(fig.subplots(1, 1), "x")
     allx = [v for t in types for v in r12[t].values()]
     for k, o in enumerate(ord8):
@@ -675,11 +675,11 @@ def main():
     for y_, h in heads:
         ax.text(0.005, y_, h, transform=ax.get_yaxis_transform(), fontsize=8.5, fontweight="bold", color=INK, va="center")
     ax.axvline(1, color=SEC, lw=1)
-    ax.text(1, 1.0, "한 해 변화만큼", transform=ax.get_xaxis_transform(), fontsize=7.5, color=SEC, ha="center", va="bottom")
+    ax.text(1, 1.0, "연간 변화만큼", transform=ax.get_xaxis_transform(), fontsize=7.5, color=SEC, ha="center", va="bottom")
     ax.set_yticks(pos, lab, fontsize=8.5, color=INK)
     ax.set_ylim(pos[-1] + 0.6, heads[0][0] - 0.5)
     ax.set_xlim(0, max(allx) * 1.15)
-    ax.set_xlabel("탐지 한계 ÷ 12개월 변화의 표준편차")
+    ax.set_xlabel("최소 탐지 효과 ÷ 12개월 변화의 표준편차")
     ax.tick_params(axis="y", length=0)
     fig.savefig(out("08_detectability.png"))
     NUM["fig8"] = {"below_1": nlt, "of": {t: len(r12[t]) for t in types},
@@ -703,9 +703,9 @@ def main():
         pc = P9["kr_ccsi"][e_][3:]
         assert not np.all(np.isnan(pc)), e_
         k_c.append(int(np.nanargmin(pc)))
-    title = "소비자심리지수가 사건 달부터 12개월 안에 가장 낮았던 때는 사건 뒤 %s개월째다" % "·".join(map(str, k_c))
+    title = "소비자심리지수가 사건 달부터 12개월 안에 가장 낮았던 때는 사건 후 %s개월째다" % "·".join(map(str, k_c))
     sub = ("사건 달(0)의 직전 달 대비 변화: 로그 변환 지표는 100·ln 차이(%), 나머지는 차이(지수는 p, 금리·비율은 %p). 계절성이 있는 지표는 STL(주기 12, robust)로 계절 성분을 뺀 뒤 계산(그림용). "
-           "자료가 없는 달은 선을 끊었다(소비자심리지수는 2008-07부터). 세 사건은 성격이 다르다. 평균이나 예측이 아니라 기록이다.")
+           "데이터가 없는 달은 선을 끊었다(소비자심리지수는 2008-07부터). 세 사건은 성격이 다르다. 평균이나 예측이 아니라 기록이다.")
     W = 10.4
     leg = [Line2D([], [], color=ECOL[y_], lw=2, label="%s(%s)" % (y_, l_)) for _e, l_, y_, _h in EVT]
     fig = frame(W, top_in(W, title, sub, 0.3) + 6.2, title, sub, SRC, legend=leg, left=0.65, right=0.3, bottom=0.8, pad=0.3, wspace=0.32, hspace=0.55)

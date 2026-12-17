@@ -17,7 +17,7 @@ from statistics import NormalDist
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from common import AXIS, BLUE, GRAY, GRID, INK, MID, ORANGE, RED, SEC, forest, frame, open_data, style
+from common import AXIS, BLUE, GRAY, GRID, INK, MID, ORANGE, RED, SEC, forest, frame, open_data, style, yearfmt
 import matplotlib.dates as mdates
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
@@ -262,9 +262,9 @@ def figures(**g):
     assert cnt["energy"]["star"] == 8 and cnt["energy"]["dstar"] == 0 and cnt["us_mp"]["star"] == 0 and cnt["us_mp"]["dstar"] == 0, cnt
     assert all(x > 0 for o in ("kr_impp", "kr_cpi") for x in TT["energy"][o]["t"]) and all(x < 0 for x in TT["energy"]["kr_tot"]["t"])
     assert en["cells"] == 15 and mp["cells"] == 20
-    title = nb("유가 충격 뒤 수입물가와 소비자물가는 오르고 15칸 중 %d칸이 개별 기준을 넘지만, 칸 수를 감안한 기준을 넘는 칸은 없다. 미국 통화정책 충격은 20칸 모두 0과 구별되지 않는다" % cnt["energy"]["star"])
-    sub = ("충격 1단위당 반응의 t통계량(추정치 ÷ 표준오차, HC1). 유가: 선물 10%% 상승 OPEC 발표가 있은 달(표본 277개월), 미국 통화정책: 2년물 +25bp 서프라이즈(직교화)가 있은 달(253개월). "
-           "* |t| ≥ 1.96, ** |t| ≥ 칸 수를 감안한 기준(유가 %.2f, 통화정책 %.2f). 충격 확인 행은 칸 수에 넣지 않고 *까지만 표시." % (en["crit"], mp["crit"]))
+    title = nb("유가 충격 후 수입물가와 소비자물가는 오르고 15개 조합 중 %d개가 개별 기준을 넘지만, 다중검정 보정 기준을 넘는 조합은 없다. 미국 통화정책 충격은 20개 조합 모두 유의하지 않다" % cnt["energy"]["star"])
+    sub = ("충격 1단위당 반응의 t-통계량(추정치 ÷ 표준오차, HC1). 유가: 선물 10%% 상승 OPEC 발표가 있은 달(표본 277개월), 미국 통화정책: 2년물 +25bp 서프라이즈(직교화)가 있은 달(253개월). "
+           "* |t| ≥ 1.96, ** |t| ≥ 다중검정 보정 기준(유가 %.2f, 통화정책 %.2f). 충격 확인 행은 조합 수에 넣지 않고 *까지만 표시." % (en["crit"], mp["crit"]))
     W, H = 12.4, 6.2
     fig = frame(W, H, title, sub, SRC_EN + ", " + S_FR.split("(")[0] + ", " + S_FD, left=0.35, right=0.35, bottom=0.6)
     cell, gap = 0.62, 0.35
@@ -294,7 +294,7 @@ def figures(**g):
     cb = fig.colorbar(mcm.ScalarMappable(Normalize(-LIM, LIM), cm), cax=cax, orientation="horizontal", ticks=[-6, -3, 0, 3, 6])
     cb.outline.set_visible(False)
     cb.ax.tick_params(labelsize=7.5, length=2)
-    cb.set_label("t통계량 (±6 이상은 같은 색)", fontsize=7.5, color=SEC)
+    cb.set_label("t-통계량 (±6 이상은 같은 색)", fontsize=7.5, color=SEC)
     fig.savefig(out("01_overview.png"))
     N["fig1"] = {"energy_cells_over_196": cnt["energy"]["star"], "energy_cells_over_crit": cnt["energy"]["dstar"], "us_mp_over_196": cnt["us_mp"]["star"], "us_mp_over_crit": cnt["us_mp"]["dstar"]}
 
@@ -311,7 +311,7 @@ def figures(**g):
     title = nb("충격이 있는 달은 유가 %d개, 미국 통화정책 %d개이고, 보통 달의 크기는 1단위의 %.2f배와 %.2f배다"
                % (stats["energy"]["nonzero"], stats["us_mp"]["nonzero"], stats["energy"]["sd"], stats["us_mp"]["sd"]))
     assert max(stats[t]["max_abs_outside"] for t in T) < 1.0
-    sub = "달별 충격을 표시 단위(1 = 유가 선물 10%% 상승, 또는 미국 2년물 금리 25bp 상승)로 환산한 값. 회색 띠는 제외 구간(2008-07~2009-06, 2020-03~2020-12). 표준편차·달 수는 제외 구간 밖. 유가는 %s, 통화정책은 %s까지 자료가 있다." % (T["energy"]["shock"]["end"], T["us_mp"]["shock"]["end"])
+    sub = "달별 충격을 표시 단위(1 = 유가 선물 10%% 상승, 또는 미국 2년물 금리 25bp 상승)로 환산한 값. 회색 띠는 제외 구간(2008-07~2009-06, 2020-03~2020-12). 표준편차·달 수는 제외 구간 밖. 유가는 %s, 통화정책은 %s까지 데이터가 있다." % (T["energy"]["shock"]["end"], T["us_mp"]["shock"]["end"])
     fig = frame(12, 6.0, title, sub, SRC_EN + ", " + S_FR.split("(")[0], left=0.7, right=0.3, bottom=0.6, hspace=0.55)
     axs = grid(fig, 2, 1)[:, 0]
     for ax, t, nm in zip(axs, T, ("유가 충격: OPEC 발표 서프라이즈의 달별 합", "미국 통화정책 충격: 직교화한 서프라이즈의 월별 값")):
@@ -322,12 +322,12 @@ def figures(**g):
         ax.axhline(0, color=SEC, lw=0.9)
         ax.set_xlim(dates[0] - np.timedelta64(100, "D"), dates[-1] + np.timedelta64(100, "D"))
         ax.xaxis.set_major_locator(mdates.YearLocator(2))
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+        ax.xaxis.set_major_formatter(yearfmt)
         ax.set_title("%s   (충격이 있는 달 %d개월, 표준편차 %.2f단위)" % (nm, stats[t]["nonzero"], stats[t]["sd"]), fontsize=9, color=INK, loc="left", pad=8)
         ax.set_ylabel("충격(단위)")
         last = str(idx[~np.isnan(S[t])][-1])
         if last < str(idx[-1]):
-            ax.text(dates[idx.get_loc(last)] + np.timedelta64(60, "D") * (1 if t == "us_mp" else -1), ax.get_ylim()[1] * 0.85, "자료 끝 " + last, fontsize=7.5, color=SEC, va="top", ha="left" if t == "us_mp" else "right")
+            ax.text(dates[idx.get_loc(last)] + np.timedelta64(60, "D") * (1 if t == "us_mp" else -1), ax.get_ylim()[1] * 0.85, "데이터 끝 " + last, fontsize=7.5, color=SEC, va="top", ha="left" if t == "us_mp" else "right")
     for ax_ in axs:
         ax_.text(dates[idx.get_loc(ex[0][0])] + np.timedelta64(8, "D"), ax_.get_ylim()[1] * 0.97 if ax_ is axs[0] else ax_.get_ylim()[0] * 0.97, "제외 구간", fontsize=7.5, color=SEC, va="top" if ax_ is axs[0] else "bottom")
     fig.savefig(out("02_shocks.png"))
@@ -340,15 +340,15 @@ def figures(**g):
     assert all(x < 0 for x in en["main"]["kr_tot"]["mean"])
     n90 = {o: len(c90("energy", o)) for o in outs_of["energy"]}
     assert (n90["kr_impp"], n90["kr_cpi"], n90["kr_tot"]) == (12, 12, 4), n90
-    title = nb("유가 충격 뒤 수입물가와 소비자물가의 점추정은 13개 시차 모두 양(+), 교역조건은 모두 음(−)이다. 90%% 구간이 0을 벗어나는 시차는 수입물가 %d개, 소비자물가 %d개, 교역조건 %d개다"
+    title = nb("유가 충격 후 수입물가와 소비자물가의 점추정은 13개 시계 모두 양(+), 교역조건은 모두 음(−)이다. 90%% 구간이 0을 벗어나는 시계는 수입물가 %d개, 소비자물가 %d개, 교역조건 %d개다"
                % (n90["kr_impp"], n90["kr_cpi"], n90["kr_tot"]))
-    sub = "유가 선물을 10% 올리는 OPEC 발표가 있은 달(충격 1단위) 이후 0~12개월의 누적 반응. 단위는 패널 제목. 월간 국지투영, 표본 2001-02~ (제외 구간 2008-07~2009-06, 2020-03~2020-12), 277개월."
+    sub = "유가 선물을 10% 올리는 OPEC 발표가 있은 달(충격 1단위) 이후 0~12개월의 누적 반응. 단위는 패널 제목. 월간 국소투영, 표본 2001-02~ (제외 구간 2008-07~2009-06, 2020-03~2020-12), 277개월."
     fig = frame(12, 3.95, title, sub, SRC_EN, legend=LEG, left=0.75, right=0.3, bottom=0.85, wspace=0.28)
     axs = grid(fig, 1, 4)[0]
     for ax, o in zip(axs, outs_of["energy"]):
         irf(ax, en["main"][o])
         ax.set_title("%s (%s)%s" % (lab(o), unit_of(o, M), " · 충격 확인" if o == en["target"] else ""), fontsize=9, color=INK, loc="left", pad=8)
-        ax.set_xlabel("충격 뒤 개월")
+        ax.set_xlabel("충격 후 개월")
     fig.savefig(out("03_energy_irf.png"))
     N["fig3"] = {"n_over_1645": n90}
 
@@ -356,14 +356,14 @@ def figures(**g):
     over = [(o, h) for o in outs_of["us_mp"] for h in HZ if abs(mp["main"][o]["mean"][h] / mp["main"][o]["se"][h]) >= 1.645]
     assert over == [("kr_spread_aa", 2)], over
     assert abs(mp["main"]["us_rate"]["mean"][1]) < 0.3
-    title = nb("미국 통화정책 충격(직교화) 뒤 65개 반응 가운데 90% 구간이 0을 벗어나는 곳은 신용 스프레드 2개월째 하나뿐이고, 충격 확인 변수인 미국 2년 금리도 0과 구별되지 않는다")
-    sub = "미국 2년물 금리를 25bp 올리는 통화정책 서프라이즈(직교화)가 있은 달 이후 0~12개월의 누적 반응. 단위는 패널 제목. 월간 국지투영, 253개월(제외 구간 2008-07~2009-06, 2020-03~2020-12)."
+    title = nb("미국 통화정책 충격(직교화) 후 65개 반응 가운데 90% 구간이 0을 벗어나는 곳은 신용 스프레드 2개월째 하나뿐이고, 충격 확인 변수인 미국 2년 금리도 유의하지 않다")
+    sub = "미국 2년물 금리를 25bp 올리는 통화정책 서프라이즈(직교화)가 있은 달 이후 0~12개월의 누적 반응. 단위는 패널 제목. 월간 국소투영, 253개월(제외 구간 2008-07~2009-06, 2020-03~2020-12)."
     fig = frame(10.4, 6.5, title, sub, SRC_MP, legend=LEG, left=0.75, right=0.3, bottom=0.85, wspace=0.3, hspace=0.62)
     axs = grid(fig, 2, 3)
     for ax, o in zip(axs.flat, outs_of["us_mp"]):
         irf(ax, mp["main"][o])
         ax.set_title("%s (%s)%s" % (lab(o), unit_of(o, M), "  충격 확인" if o == mp["target"] else ""), fontsize=9, color=INK, loc="left", pad=8)
-        ax.set_xlabel("충격 뒤 개월")
+        ax.set_xlabel("충격 후 개월")
     axs.flat[-1].axis("off")
     fig.savefig(out("04_us_mp_irf.png"))
     N["fig4"] = {"over_1645": over}
@@ -376,8 +376,8 @@ def figures(**g):
     ratio = mon_mde / daily_mde
     assert 2.5 < ratio < 3.0
     assert all(en["main"][o]["mde"][12] > en["main"][o]["mde"][0] for o in nonT["energy"]) and all(mp["main"][o]["mde"][12] > mp["main"][o]["mde"][0] for o in nonT["us_mp"])
-    title = nb("월간 자료는 일별보다 무디다: 국고채 3년 금리가 충격 달에 보이려면 %.2f%%p 움직여야 해 일별(%.2f%%p)의 %.1f배이고, 탐지 한계는 시차가 길수록 커진다" % (mon_mde, daily_mde, ratio))
-    sub = "탐지 한계 = 2.8 × 표준오차(양측 5%, 검정력 80%로 0과 구별되려면 필요한 최소 반응). 충격 1단위당(왼쪽: 미국 2년물 +25bp, 오른쪽: 유가 선물 +10%). 충격 확인 변수(미국 2년 금리, 원유 수입물가)는 뺐다. 마름모는 일별 결과(충격 후 1영업일)."
+    title = nb("월간 데이터는 일별보다 무디다: 국고채 3년 금리가 충격 달에 보이려면 %.2f%%p 움직여야 해 일별(%.2f%%p)의 %.1f배이고, 최소 탐지 효과는 시계가 길수록 커진다" % (mon_mde, daily_mde, ratio))
+    sub = "최소 탐지 효과 = 2.8 × 표준오차(양측 5%, 검정력 80%로 유의하려면 필요한 최소 반응). 충격 1단위당(왼쪽: 미국 2년물 +25bp, 오른쪽: 유가 선물 +10%). 충격 확인 변수(미국 2년 금리, 원유 수입물가)는 뺐다. 마름모는 일별 결과(충격 후 1영업일)."
     fig = frame(11.4, 4.7, title, sub, SRC_MP + ", " + S_K, left=0.75, right=0.3, bottom=0.9, wspace=0.28)
     axs = grid(fig, 1, 2)[0]
     sty = {0: (BLUE, "o", "-"), 1: (ORANGE, "s", "-"), 2: (GRAY, "^", "-"), 3: ("#4d4d4d", "D", "--")}
@@ -396,8 +396,8 @@ def figures(**g):
         ax.set_xlim(-0.4, 17.2)
         ax.set_ylim(0, top * 1.1)
         ax.set_xticks(TICK)
-        ax.set_xlabel("충격 뒤 개월")
-        ax.set_ylabel("탐지 한계 (%s)" % uu)
+        ax.set_xlabel("충격 후 개월")
+        ax.set_ylabel("최소 탐지 효과 (%s)" % uu)
         ax.set_title(ttl, fontsize=9.5, color=INK, loc="left", pad=8)
     ax = axs[0]
     ax.plot([0], [daily_mde], "D", color=INK, ms=6, mfc="#ffffff", mew=1.3, zorder=5)
@@ -418,7 +418,7 @@ def figures(**g):
     over_en = [o for o in outs_of["energy"] if max(abs(x) for x in en["main"][o]["pre_t"]) >= 1.96]
     assert over_en == ["kr_impp_oil"] and all(abs(x) < 1.96 for o in outs_of["us_mp"] for x in mp["main"][o]["pre_t"])
     title = nb("원 서프라이즈는 충격 전부터 금리가 오르고 있었다(미국 2년 금리 t = %.1f). 직교화한 서프라이즈는 모두 1.96 아래이고, 유가 충격은 원유 수입물가만 넘는다" % raw_us[1])
-    sub = "충격 직전 k개월(k = 1·3·6) 동안의 변화를 충격에 회귀한 t통계량. 0에서 멀수록 충격 전부터 한쪽으로 움직이고 있었다. 속이 찬 점은 |t| ≥ 1.96. 제외 구간 밖 표본, HC1."
+    sub = "충격 직전 k개월(k = 1·3·6) 동안의 변화를 충격에 회귀한 t-통계량. 0에서 멀수록 충격 전부터 한쪽으로 움직이고 있었다. 속이 찬 점은 |t| ≥ 1.96. 제외 구간 밖 표본, HC1."
     n_rows = sum(len(g[1]) for g in groups6) + 2 * 0.9
     fig = frame(9.4, 7.0, title, sub, SRC_MP_RAW + ", " + S_K, left=2.4, right=0.4, bottom=0.8)
     ax = fig.add_subplot(111)
@@ -442,7 +442,7 @@ def figures(**g):
     ax.set_ylim(p_ - 0.7, -0.6)
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel("사전 추세 t통계량")
+    ax.set_xlabel("사전 추세 t-통계량")
     ax.set_xlim(-4.5, 4.5)
     ax.legend(handles=[Line2D([], [], color=BLUE, marker=mk6[i], ls="", ms=5, mfc="#ffffff", mew=1.2, label="k = %d개월" % k_) for i, k_ in enumerate(lp.PRE)] + [Line2D([], [], color=GRAY, ls="--", label="±1.96")],
               loc="lower right", frameon=False, fontsize=8, labelcolor=SEC)
@@ -457,7 +457,7 @@ def figures(**g):
     lf = rawm["kr_loan_firm"]["mean"][6]
     pre_us = max(abs(x) for x in rawm["us_rate"]["pre_t"])
     assert pre_us >= 1.96
-    title = nb("원 서프라이즈로 추정하면 기업대출 금리가 6개월 뒤 %.2f%%p 올라 칸 수를 감안한 기준도 넘지만, 서프라이즈가 클수록 그 전부터 미국 2년 금리가 이미 더 올라 있었고(사전 추세 t = %.1f) 직교화한 주 결과에서는 어느 칸도 구별되지 않는다" % (lf, pre_us))
+    title = nb("원 서프라이즈로 추정하면 기업대출 금리가 6개월 뒤 %.2f%%p 올라 다중검정 보정 기준도 넘지만, 서프라이즈가 클수록 그 전부터 미국 2년 금리가 이미 더 올라 있었고(사전 추세 t = %.1f) 직교화한 주 결과에서는 어느 조합도 유의하지 않다" % (lf, pre_us))
     sub = "미국 2년물 금리를 25bp 올리는 서프라이즈가 있은 달 이후 0~12개월의 누적 반응, 구간은 68%(±1 표준오차). 파랑 = 직교화 서프라이즈(주 결과, 253개월), 회색 = 비교(일별 결과와 같은 원 서프라이즈의 달별 합, 286개월). 충격 확인 변수는 미국 2년 금리."
     leg7 = [Line2D([], [], color=BLUE, marker="o", ms=4, lw=1.8, label="주 결과(직교화)"), Line2D([], [], color=GRAY, marker="o", ms=4, lw=1.8, label="비교(원 서프라이즈의 달별 합)"),
             Patch(fc=GRAY, alpha=0.3, label="68% 구간")]
@@ -470,7 +470,7 @@ def figures(**g):
             ax.plot(HZ, mean, color=col, lw=1.9, marker="o", ms=3.4, mec="#ffffff", mew=1)
         ax.axhline(0, color=SEC, lw=0.9, zorder=1)
         ax.set_xticks(TICK)
-        ax.set_xlabel("충격 뒤 개월")
+        ax.set_xlabel("충격 후 개월")
         ax.set_title("%s (%%p)%s" % (lab(o), "  충격 확인" if o == "us_rate" else ""), fontsize=9, color=INK, loc="left", pad=8)
     fig.savefig(out("07_raw_vs_orth.png"))
     N["fig7"] = {"raw_loan_firm_6": lf, "raw_loan_firm_6_t": rawm["kr_loan_firm"]["mean"][6] / rawm["kr_loan_firm"]["se"][6]}
@@ -481,9 +481,9 @@ def figures(**g):
         for h in HZ:
             assert (m["lo"][h] > 0) == (m["mean"][h] > 0) and (m["hi"][h] > 0) == (m["mean"][h] > 0), (o, h)
             assert m["lo"][h] <= m["mean"][h] + 1e-9 and m["mean"][h] <= m["hi"][h] + 1e-9
-    title = nb("사건 달을 하나씩 빼도 유가 충격 반응의 부호는 네 변수의 13개 시차 모두에서 바뀌지 않는다")
-    sub = "점추정과, 회귀에 든 사건 달(충격 ≠ 0) 가운데 하나를 뺀 재추정값의 최솟값~최댓값(띠). 유가 선물 10% 상승 OPEC 발표가 있은 달 이후 0~12개월, 단위는 패널 제목."
-    leg8 = [Line2D([], [], color=BLUE, marker="o", ms=4, lw=1.8, label="점추정"), Patch(fc=BLUE, alpha=0.25, label="하나씩 빼기 범위(최솟값~최댓값)")]
+    title = nb("사건월을 하나씩 제외해도 유가 충격 반응의 부호는 네 변수의 13개 시계 모두에서 바뀌지 않는다")
+    sub = "점추정과, 회귀에 든 사건월(충격 ≠ 0) 가운데 하나를 뺀 재추정값의 최솟값~최댓값(띠). 유가 선물 10% 상승 OPEC 발표가 있은 달 이후 0~12개월, 단위는 패널 제목."
+    leg8 = [Line2D([], [], color=BLUE, marker="o", ms=4, lw=1.8, label="점추정"), Patch(fc=BLUE, alpha=0.25, label="하나씩 제외 범위(최솟값~최댓값)")]
     fig = frame(12, 3.95, title, sub, SRC_EN, legend=leg8, left=0.75, right=0.3, bottom=0.85, wspace=0.28)
     axs = grid(fig, 1, 4)[0]
     for ax, o in zip(axs, outs_of["energy"]):
@@ -492,7 +492,7 @@ def figures(**g):
         ax.plot(HZ, m["mean"], color=BLUE, lw=1.9, marker="o", ms=3.4, mec="#ffffff", mew=1)
         ax.axhline(0, color=SEC, lw=0.9, zorder=1)
         ax.set_xticks(TICK)
-        ax.set_xlabel("충격 뒤 개월")
+        ax.set_xlabel("충격 후 개월")
         ax.set_title("%s (%s)%s" % (lab(o), unit_of(o, M), " · 충격 확인" if o == en["target"] else ""), fontsize=9, color=INK, loc="left", pad=8)
     fig.savefig(out("08_leave_one_out.png"))
 
@@ -501,7 +501,7 @@ def figures(**g):
     assert all(P[k]["actual"] < P[k]["q95"] and P[k]["p"] > 0.05 for k in P)
     title = nb("충격의 달을 섞어도 비슷한 크기의 t가 나온다: 세 추정 모두 실제 최대 |t|가 순열 95%% 분위를 넘지 못한다(p = %.2f, %.2f, %.3f)"
                % (P["energy"]["p"], P["us_mp"]["p"], P["us_mp_raw"]["p"]))
-    sub = "충격이 있는 달의 값을 무작위로 섞어(999번, seed 0) 같은 식으로 다시 추정하고, 충격 확인 변수를 뺀 결과 변수 × 시차(0·1·3·6·12개월) 칸의 max|t|를 모았다. p = (1 + 순열 ≥ 실제인 횟수) / 1000."
+    sub = "충격이 있는 달의 값을 무작위로 섞어(999번, seed 0) 같은 식으로 다시 추정하고, 충격 확인 변수를 뺀 결과변수 × 시계(0·1·3·6·12개월) 조합의 max|t|를 모았다. p = (1 + 순열 ≥ 실제인 횟수) / 1000."
     fig = frame(12, 4.3, title, sub, SRC_MP_RAW + ", " + S_K, left=0.7, right=0.3, bottom=0.75, wspace=0.18)
     axs = grid(fig, 1, 3, sharey=True)[0]
     bins = np.linspace(0.0, 6.0, 61)
@@ -514,7 +514,7 @@ def figures(**g):
         ax.text(P[k]["actual"] - 0.06, ytop_ * 1.2, "실제 %.2f" % P[k]["actual"], color=INK, fontsize=8.3, ha="right", va="top", fontweight="bold")
         ax.text(P[k]["q95"] + 0.06, ytop_ * 1.2, "95%% 분위 %.2f" % P[k]["q95"], color=INK, fontsize=8.3, ha="left", va="top")
         ax.set_title("%s   p = %.3f" % ({"energy": "유가 충격: 주 결과", "us_mp": "미국 통화정책: 주 결과(직교화)", "us_mp_raw": "미국 통화정책: 원 서프라이즈"}[k], P[k]["p"]), fontsize=9, color=INK, loc="left", pad=8)
-        ax.set_xlabel("순열 max|t| (칸 %d개)" % P[k]["n_cells"])
+        ax.set_xlabel("순열 max|t| (조합 %d개)" % P[k]["n_cells"])
         ax.set_xlim(0.0, 6.0)
     axs[0].set_ylabel("순열 횟수")
     fig.savefig(out("09_placebo.png"))

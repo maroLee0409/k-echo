@@ -44,7 +44,7 @@ export function ReactionSummary({ type, data, error, onRetry }: {
         <p className="dim" role="status">{t.label}: {t.reason ?? '아직 결과가 없다.'}</p>
       ) : (
         <>
-          <p className="small"><strong>{t.label}</strong> · 시차 {h}영업일(첫 시차), 평균 반응과 90% 구간</p>
+          <p className="small"><strong>{t.label}</strong> · 시계 {h}영업일(첫 시계), 평균 반응과 90% 구간</p>
           {r.groups.map((g) => (
             <div key={g.key}>
               {g.label && <h4 className="grp">{g.label}</h4>}
@@ -52,11 +52,11 @@ export function ReactionSummary({ type, data, error, onRetry }: {
                 {g.rows.map((x) => (
                   <li key={x.id}>
                     <span className="rx-name">{x.label}</span>
-                    {x.value === null ? <span className="dim">자료 없음</span> : (
+                    {x.value === null ? <span className="dim">데이터 없음</span> : (
                       <>
                         <b className="num est">{x.value}</b>
                         <span className="dim">90% 구간 {x.band}</span>
-                        {x.weak && <span className="tag">0과 구별 어려움</span>}
+                        {x.weak && <span className="tag">유의하지 않음</span>}
                       </>
                     )}
                   </li>
@@ -66,7 +66,7 @@ export function ReactionSummary({ type, data, error, onRetry }: {
           ))}
           <dl className="facts">
             <dt>충격 1단위</dt><dd>{t.unit ?? '—'}</dd>
-            <dt>창</dt><dd>{windowText(t.rule, h)}</dd>
+            <dt>윈도우</dt><dd>{windowText(t.rule, h)}</dd>
             <dt>표본</dt><dd>{sampleText(t)}, 회귀 관측 n = {r.n ?? '—'}</dd>
           </dl>
           <p className="note small">같은 유형의 과거 사건에서 나타난 평균 반응이다. 이번 사건의 크기·방향을 넣은 예측이 아니다.</p>
@@ -146,7 +146,7 @@ export function IssueDetail({ id, e, miss, L, now, nav, type, studies, studiesEr
           <ReactionSummary type={type} data={studies} error={studiesErr} onRetry={onRetry} />
           <div className="ev-actions">
             {type && <button type="button" className="btn" onClick={() => onAll(type)}>전체 분석 보기</button>}
-            {type && ECHO_TYPES.includes(type) && <button type="button" className="btn" onClick={() => toEcho(type)}>비슷한 과거 사건 보기</button>}
+            {type && ECHO_TYPES.includes(type) && <button type="button" className="btn" onClick={() => toEcho(type)}>유사 사건 보기</button>}
             {e.category === 'us_mp' && e.kind === 'decision' && <button type="button" className="btn" onClick={toScenario}>시나리오에서 보기</button>}
           </div>
 

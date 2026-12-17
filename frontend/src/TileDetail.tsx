@@ -46,7 +46,7 @@ export function TileDetail({ id, info, version, onClose }: { id: string; info: S
         <dt>수집 기준</dt><dd>{info.vintage ?? '—'}</dd>
         {info.source && <><dt>출처</dt><dd>{SOURCE[info.source] ?? info.source}</dd></>}
       </dl>
-      <p className="dim small">{id.endsWith('_d') ? '공개가 하루 이상 늦을 수 있는 일별 계열이다.' : '월간 계열이다(일별 값이 없어 월간으로 대신한다).'} 나중에 고쳐질 수 있다.</p>
+      <p className="dim small">{id.endsWith('_d') ? '공개가 하루 이상 늦을 수 있는 일별 계열이다.' : '월간 계열이다(일별 값이 없어 월간으로 대신한다).'} 나중에 개정될 수 있다.</p>
       {err ? <p className="dim" role="status">그래프를 불러오지 못했다: {err}</p> : !last || (data && !obs.length) ? <p className="dim" role="status">관측 없음</p> : !data ? <p className="dim" role="status">그래프를 불러오는 중…</p> : (
         <Chart option={option} label={seriesSummary(info.label, obs, info.unit)} />
       )}

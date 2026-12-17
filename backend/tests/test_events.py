@@ -549,7 +549,7 @@ def test_studies_us_mp():
     assert u["n_events"] == {"main": blk["sample"]["n"], "all": blk["sample_with_crisis"]["n"]}
     assert u["sample"] == {k: blk["sample"][k] for k in ("start", "end")} and u["exclude"] == blk["sample"]["exclude"]
     assert u["limits"] == blk["limits"] == us_limits(raw) and u["limits"][:6] == LIMITS and len(u["limits"]) == 12
-    assert u["unit"].startswith("발표 30분 창에서 미국 2년물 금리를 25bp") and u["variants"] == []   # 비교 계열이 없으면 변형도 없다
+    assert u["unit"].startswith("발표 30분 윈도우에서 미국 2년물 금리를 25bp") and u["variants"] == []   # 비교 계열이 없으면 변형도 없다
     assert any("마지막 발표는 %s" % max(raw[INSTRUMENT]) in x for x in u["limits"])
     assert blk["normalization"]["kappa"] == KAPPA_D
 

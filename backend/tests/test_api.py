@@ -447,10 +447,10 @@ def test_echo_text():
     num = get("/api/echo", type="us_mp", date=day, version=T)[1]                  # 숫자 기준 응답에도 질의 사건의 doc·lead가 실린다
     assert num["criterion"] == "both" and num["query"]["doc"] == ev[-1]["doc"] and all(n["sim"] is None for n in num["neighbors"])
     code, r = get("/api/echo", type="us_mp", date=ev[-2]["date"], criterion="text", version=T)   # 글이 없는 사건
-    assert code == 404 and "글이 없다" in r["detail"], (code, r)
+    assert code == 404 and "텍스트가 없다" in r["detail"], (code, r)
     assert get("/api/echo", type="us_mp", date=day, criterion="text")[0] == 404          # 글이 없는 아티팩트
     code, r = get("/api/echo", type="us_mp", date="now", criterion="text", version=T)
-    assert code == 422 and "글 기준" in r["detail"], (code, r)
+    assert code == 422 and "텍스트 기준" in r["detail"], (code, r)
     code, m = get("/api/echo/meta", version=T)
     assert code == 200 and m == echo.meta(TXT["echo"]) and m["text"]["model"] == "m"
     assert [x["text"] for x in m["types"]["us_mp"]["events"]] == [False] * (len(ev) - 1) + [True]

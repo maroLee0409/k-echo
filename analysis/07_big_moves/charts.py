@@ -31,10 +31,10 @@ from kecho import big, echo, events
 cm = LinearSegmentedColormap.from_list("div", [BLUE, "#9dc8f7", MID, "#f7a6a6", RED])
 UN = {"percent": "%", "points": "p", "percentage points": "%p"}
 EVT = [("2008-09", "리먼", "center"), ("2020-03", "코로나", "right"), ("2022-02", "우크라", "left")]
-DAG = "† 일본·한국 통화정책의 크기는 결정일 시장(국채금리)의 움직임이라, 크기를 쓰는 기준(크기+국면)의 결과는 사건 전에 미리 한 추정이 아니다."
+DAG = "† 일본·한국 통화정책의 크기는 결정일 시장(국채금리)의 움직임이라, 크기를 쓰는 기준(크기+국면)의 결과는 사전 추정이 아니다."
 SRC_T = {"us_mp": "Jarociński–Karadi 충격(CC BY 4.0)", "eu_mp": "Jarociński–Karadi 충격(CC BY 4.0)", "energy": "Känzig OPEC 발표 서프라이즈",
          "jp_mp": "일본은행·일본 재무성", "kr_mp": "한국은행", "trade": "미 연방관보"}
-MODELS = [("m0", "과거 비율"), ("v", "변동성 지표"), ("e", "이웃 비율"), ("m1", "변동성 반영"), ("m2", "이웃 반영")]
+MODELS = [("m0", "기저율"), ("v", "변동성 지표"), ("e", "유사 사건 비율"), ("m1", "변동성 반영"), ("m2", "유사 사건 반영")]
 CR = {"regime": "국면만", "both": "크기+국면"}
 DAGT = ("jp_mp", "kr_mp")
 
@@ -151,12 +151,12 @@ def main():
     LW = 0.14 * max(len(x) for x in list(SH.values()) + ["전체(유형 합)"]) + 0.65
     src = lambda ts_: "자료: " + ", ".join(dict.fromkeys(SRC_T[t] for t in ts_)) + ", 한국은행 ECOS. 산출물 %s" % mid   # noqa: E731
     SRC_ALL, SRC_MKT = src(TY), "자료: 한국은행 ECOS. 산출물 %s" % mid
-    DEF1 = ("큰 움직임 = 사건 직전 관측에서 h영업일 뒤까지 |변화|가 지난 %d개 h영업일 |변화|의 %.0f%% 분위(평소 기준)를 넘는 것. "
-            "변동성 지표 = ln(최근 변동성·√h ÷ 평소 기준)(최근 변동성은 감쇠 %.2f의 지수가중 표준편차)." % (big.WIN, 100 * big.Q, big.LAM))
-    DEF = (DEF1 + " 과거 비율 = 같은 유형 과거 사건 가운데 크게 움직인 비율, 변동성 반영 = 과거 비율에 변동성 지표를 더한 로지스틱 모형, "
-           "이웃 반영 = 변동성 반영에 이웃(%d건)의 큰 움직임 비율을 더한 모형. "
-           "걸어가며 맞춘다: 각 사건은 창이 그 사건 전에 끝난 사건만으로 맞춘 모형으로 평가한다." % K)
-    TSTAR = "t는 분기로 묶은 강건 t, * = |t| ≥ %.2f(여러 칸을 한꺼번에 본 보정은 하지 않았다)." % T
+    DEF1 = ("큰 폭 변동 = 사건 직전 관측에서 h영업일 후까지 |변화|가 지난 %d개 h영업일 |변화|의 %.0f%% 분위(임계값)를 넘는 것. "
+            "변동성 지표 = ln(최근 변동성·√h ÷ 임계값)(최근 변동성은 감쇠계수 %.2f의 지수가중 표준편차)." % (big.WIN, 100 * big.Q, big.LAM))
+    DEF = (DEF1 + " 기저율 = 같은 유형 과거 사건 가운데 큰 폭 변동이 나타난 비율, 변동성 반영 = 기저율에 변동성 지표를 더한 로지스틱 모형, "
+           "유사 사건 반영 = 변동성 반영에 유사 사건(%d건)의 큰 폭 변동 비율을 더한 모형. "
+           "워크포워드로 추정한다: 각 사건은 윈도우가 그 사건 전에 끝난 사건만으로 추정한 모형으로 평가한다." % K)
+    TSTAR = "t는 분기 단위 군집 강건 t, * = |t| ≥ %.2f(다중검정 보정은 하지 않았다)." % T
 
     raw, _ = events.apply(events.load(con, WHEN), events.review(con))
     PP = {}
@@ -218,7 +218,7 @@ def main():
     rl = lambda crit: ["전체(유형 합)"] + [SH[t] + ("†" if crit == "both" and t in DAGT else "") for t in TY]   # noqa: E731
     sers = [SL[s] for s in SER]
     LOWT = [t for t in TY if all(SC["regime"][c]["types"][t] is None for c in CELLS)]
-    NOTE4 = ("%s는 평가 사건이 %d건 미만이라 유형별 값을 싣지 않는다(전체에는 들어 있다)." % ("·".join(SH[t] for t in LOWT), events.MIN_EVENTS)) if LOWT else ""
+    NOTE4 = ("%s는 평가 사건이 %d건 미만이라 유형별 값을 제시하지 않는다(전체에는 들어 있다)." % ("·".join(SH[t] for t in LOWT), events.MIN_EVENTS)) if LOWT else ""
 
     # 평소 기준 밖으로 나간 날의 비율(모든 날)
     # 큰 움직임 = 반올림한 ratio(= |변화| ÷ 평소 기준)가 1 초과. big.at과 같은 규칙이라 기준과 정확히 같으면 넘지 않은 것이다
@@ -295,13 +295,13 @@ def main():
     ithr = np.where(np.isfinite(th1) & m1_)[0]
     imin, imax = ithr[np.argmin(th1[ithr])], ithr[np.argmax(th1[ithr])]
     share1 = float(over.sum() / okk.sum())
-    title = "KOSPI 1영업일 평소 기준은 %s의 %.2f%%에서 %s의 %.2f%%까지 움직였고, 기준을 넘은 날은 전체의 %.1f%%다" % (
+    title = "KOSPI 1영업일 임계값은 %s의 %.2f%%에서 %s의 %.2f%%까지 움직였고, 임계값을 넘은 날은 전체의 %.1f%%다" % (
         d["dates"][imin][:7], th1[imin], d["dates"][imax][:7], th1[imax], 100 * share1)
-    sub = ("회색 막대 = KOSPI 1영업일 |변화|(100·ln 비율, %%), 파란 선 = 그날까지의 평소 기준(지난 %d개 1영업일 |변화|의 %.0f%% 분위), 주황 점 = 기준을 넘은 날(기준과 정확히 같으면 넘지 않은 것으로 센다). "
-           "평소 기준은 그날까지의 자료만 쓴다. 점선 = 2008-09 리먼·2020-03 코로나·2022-02 우크라이나 전쟁. 표본 = 2000년 이후 관측일 %d개 가운데 기준이 있는 %d일. "
-           "%.0f%%·%d는 자료로 고른 값이 아니다." % (big.WIN, 100 * big.Q, int(m1_.sum()), int(okk.sum()), 100 * big.Q, big.WIN))
+    sub = ("회색 막대 = KOSPI 1영업일 |변화|(100·ln 비율, %%), 파란 선 = 그날까지의 임계값(지난 %d개 1영업일 |변화|의 %.0f%% 분위), 주황 점 = 임계값을 넘은 날(임계값과 정확히 같으면 넘지 않은 것으로 센다). "
+           "임계값은 그날까지의 데이터만 쓴다. 점선 = 2008-09 리먼·2020-03 코로나·2022-02 우크라이나 전쟁. 표본 = 2000년 이후 관측일 %d개 가운데 임계값이 있는 %d일. "
+           "%.0f%%·%d는 데이터로 고른 값이 아니다." % (big.WIN, 100 * big.Q, int(m1_.sum()), int(okk.sum()), 100 * big.Q, big.WIN))
     W = 12.4
-    fig = frame(W, top_in(W, title, sub, 0.3) + 4.0, title, sub, SRC_MKT, left=0.7, right=0.3, bottom=0.5, pad=0.3)
+    fig = frame(W, top_in(W, title, sub, 0.3) + 4.0, title, sub, SRC_MKT, left=0.7, right=0.3, bottom=0.65, pad=0.3)
     ax = style(fig.subplots(1, 1), "y")
     # 날짜를 1970-01-01부터의 일수로 바꿔 숫자 축에 그리고 눈금은 직접 단다(날짜 단위 변환에 기대지 않는다)
     dn = lambda s_: np.datetime64(s_, "D").astype(float)   # noqa: E731
@@ -344,17 +344,17 @@ def main():
     n_above = sum(v["above"] for v in E2.values())
     n_below = sum(v["below"] for v in E2.values())
     bmin, bmax = min(BASE[c]["rate"] for c in CELLS), max(BASE[c]["rate"] for c in CELLS)
-    title = "사건 뒤 큰 움직임 비율이 모든 날의 기준선(%.0f~%.0f%%)보다 구간 밖에서 높은 칸은 %d칸, 낮은 칸은 %d칸이다(유형 %d × 시장 칸 %d = %d칸)" % (
+    title = "사건 후 큰 폭 변동 비율이 전체 관측일의 기준선(%.0f~%.0f%%)보다 구간 밖에서 높은 조합은 %d개, 낮은 조합은 %d개다(유형 %d × 시장 조합 %d = %d개)" % (
         100 * bmin, 100 * bmax, n_above, n_below, len(TY), len(CELLS), len(TY) * len(CELLS))
-    sub = ("칸 = 그 유형 사건 직전 관측에서 h영업일 뒤까지 |변화|가 그 시점의 평소 기준을 넘은 사건의 비율(%%). 맨 위 줄 = 모든 날의 같은 비율(기준선). "
-           "± = 정규 근사 95%% 구간 반폭(%%p, p는 (큰 수+0.5)/(사건 수+1)로 부드럽게 해 쓴다), * = 구간이 기준선을 벗어남. 사건 수 n은 평소 기준이 있는 사건만 센다. 사건 창이 겹치면 구간은 좁게 나온다. %s"
+    sub = ("셀 = 그 유형 사건 직전 관측에서 h영업일 후까지 |변화|가 그 시점의 임계값을 넘은 사건의 비율(%%). 맨 위 줄 = 전체 관측일의 같은 비율(기준선). "
+           "± = 정규 근사 95%% 구간 반폭(%%p, p는 (큰 폭 변동 수+0.5)/(사건 수+1)로 부드럽게 해 쓴다), * = 구간이 기준선을 벗어남. 사건 수 n은 임계값이 있는 사건만 센다. 사건 윈도우가 겹치면 구간은 좁게 나온다. %s"
            % DEF1)
     W = 12.4
     fig, axs = grid(W, 1, 1, 0.78 * (len(TY) + 1), LW + 0.3, 0.3, 0.1, 0.1, title, sub, SRC_ALL, pad=0.7, bottom=0.4)
     M = [[100 * BASE[c]["rate"] for c in CELLS]] + [[None if E2[(t, c)]["rate"] is None else 100 * E2[(t, c)]["rate"] for c in CELLS] for t in TY]
     Mk = [["\nn=%d" % BASE[c]["n"] for c in CELLS]] + [["" if E2[(t, c)]["n"] == 0 else
           ("*" if E2[(t, c)]["above"] or E2[(t, c)]["below"] else "") + "\n±%.0f\nn=%d" % (100 * E2[(t, c)]["half_width"], E2[(t, c)]["n"]) for c in CELLS] for t in TY]
-    heat(axs[0][0], M, HCOLS, 100 * float(np.mean([BASE[c]["rate"] for c in CELLS])), 20, rows=["모든 날(기준선)"] + [SH[t] for t in TY], marks=Mk, fmt="%.0f%%", fs=8)
+    heat(axs[0][0], M, HCOLS, 100 * float(np.mean([BASE[c]["rate"] for c in CELLS])), 20, rows=["전체 관측일(기준선)"] + [SH[t] for t in TY], marks=Mk, fmt="%.0f%%", fs=8)
     col_heads(axs[0][0], sers, len(HS))
     fig.savefig(out("02_event_share.png"))
     NUM["fig2"] = {"baseline": {ck(c): BASE[c] for c in CELLS}, "types": {t: {ck(c): E2[(t, c)] for c in CELLS} for t in TY}, "cells_above": n_above, "cells_below": n_below,
@@ -374,10 +374,10 @@ def main():
                   "v_edges": [float(q) for q in np.quantile(v, np.linspace(0, 1, 11))]}
     top_r = [DEC[c]["rate"][9] for c in CELLS]
     bot_r = [DEC[c]["rate"][0] for c in CELLS]
-    title = "변동성 지표의 가장 높은 10분위에서 큰 움직임 비율은 %.0f~%.0f%%, 가장 낮은 10분위에서는 %.0f~%.0f%%다(6칸 범위)" % (
+    title = "변동성 지표의 가장 높은 10분위에서 큰 폭 변동 비율은 %.0f~%.0f%%, 가장 낮은 10분위에서는 %.0f~%.0f%%다(6개 조합 범위)" % (
         100 * min(top_r), 100 * max(top_r), 100 * min(bot_r), 100 * max(bot_r))
-    sub = ("모든 관측일(사건이 아닌 날 포함)에서 변동성 지표(= ln(최근 변동성·√h ÷ 평소 기준), 최근 변동성은 감쇠 %.2f의 지수가중 표준편차)를 열 구간(10분위)으로 나눠 구간별로 큰 움직임(h영업일 |변화| > 그날의 평소 기준)이 난 날의 비율. "
-           "점선 = 그 칸의 모든 날 비율. 표본 = 칸마다 변동성·평소 기준·h영업일 뒤 값이 모두 있는 날(%s일). 평소 기준은 %d개 h영업일 |변화|의 %.0f%% 분위."
+    sub = ("전체 관측일(비사건일 포함)에서 변동성 지표(= ln(최근 변동성·√h ÷ 임계값), 최근 변동성은 감쇠계수 %.2f의 지수가중 표준편차)를 열 구간(10분위)으로 나눠 구간별로 큰 폭 변동(h영업일 |변화| > 그날의 임계값)이 난 날의 비율. "
+           "점선 = 그 조합의 전체 관측일 비율. 표본 = 조합마다 변동성·임계값·h영업일 후 값이 모두 있는 날(%s일). 임계값은 %d개 h영업일 |변화|의 %.0f%% 분위."
            % (big.LAM, "·".join(str(DEC[c]["n"]) for c in CELLS), big.WIN, 100 * big.Q))
     W = 11.4
     fig, axs = grid(W, len(HS), len(SER), 2.2, 0.8, 0.3, 0.45, 0.65, title, sub, SRC_MKT, pad=0.3, bottom=0.6)
@@ -396,7 +396,7 @@ def main():
             if i == len(HS) - 1:
                 ax.set_xlabel("변동성 지표의 10분위(1 = 가장 낮음)")
             if j == 0:
-                ax.set_ylabel("큰 움직임 비율(%)")
+                ax.set_ylabel("큰 폭 변동 비율(%)")
     fig.savefig(out("03_vol_curve.png"))
     NUM["fig3"] = {"cells": {ck(c): DEC[c] for c in CELLS}, "top_decile_min": min(top_r), "top_decile_max": max(top_r),
                    "bottom_decile_min": min(bot_r), "bottom_decile_max": max(bot_r)}
@@ -404,9 +404,9 @@ def main():
 
     # ================= 4. AUC =================
     AUC_MEAN = {k_: mean([SC["regime"][c]["all"]["auc"][k_] for c in CELLS if SC["regime"][c]["all"]]) for k_, _ in MODELS}
-    title = "전체 6칸 평균 AUC는 과거 비율 %s, 변동성 지표 %s, 이웃 비율 %s, 변동성 반영 %s, 이웃 반영 %s이다" % tuple(("%.2f" % AUC_MEAN[k_]) if AUC_MEAN[k_] is not None else "—" for k_, _ in MODELS)
-    sub = ("점수가 높을수록 큰 움직임이 난 사건에 높게 나올 확률(AUC, 0.5 = 구별 못함, 1 = 완전히 구별). 같은 행에서 다섯 점수를 견준다(걸어가며 맞춘 변동성 반영·이웃 반영이 있는 사건만). "
-           "행 = 전체(유형을 합친 6칸)와 유형별(평가 사건 %d건 이상인 유형만), 이웃은 국면만으로 고름. 이웃 비율 = 이웃 %d건 가운데 큰 움직임 비율, 변동성 반영 = 과거 비율에 변동성 지표를 더한 모형, 이웃 반영 = 변동성 반영에 이웃 비율을 더한 모형. %s %s" % (events.MIN_EVENTS, K, NOTE4, DEF1))
+    title = "전체 6개 조합 평균 AUC는 기저율 %s, 변동성 지표 %s, 유사 사건 비율 %s, 변동성 반영 %s, 유사 사건 반영 %s이다" % tuple(("%.2f" % AUC_MEAN[k_]) if AUC_MEAN[k_] is not None else "—" for k_, _ in MODELS)
+    sub = ("점수가 높을수록 큰 폭 변동이 난 사건에 높게 나올 확률(AUC, 0.5 = 판별 못함, 1 = 완전히 판별). 같은 행에서 다섯 점수를 비교한다(워크포워드로 추정한 변동성 반영·유사 사건 반영이 있는 사건만). "
+           "행 = 전체(유형을 합친 6개 조합)와 유형별(평가 사건 %d건 이상인 유형만), 유사 사건은 국면만으로 고름. 유사 사건 비율 = 유사 사건 %d건 가운데 큰 폭 변동 비율, 변동성 반영 = 기저율에 변동성 지표를 더한 모형, 유사 사건 반영 = 변동성 반영에 유사 사건 비율을 더한 모형. %s %s" % (events.MIN_EVENTS, K, NOTE4, DEF1))
     W = 13.2
     fig, axs = grid(W, 2, 3, 0.42 * len(RK), LW, 0.3, 0.3, 1.0, title, sub, SRC_ALL, pad=1.0, bottom=0.4)
     for n_, ((k_, nm), ax) in enumerate(zip(MODELS, axs.flat)):
@@ -427,11 +427,11 @@ def main():
     sk_all = [x for x in sk_all if x is not None]
     nAmc = sum(is_sig(SC["regime"][c]["all"], "m1_mc") for c in CELLS)
     nAboth = sum(vol_ok(SC["regime"][c]["all"]) for c in CELLS)
-    title = "최근 변동성을 더하면 과거 비율보다 오차가 유의하게 줄어든(t ≤ −1.96) 칸은 전체 %d칸 가운데 %d칸, 유형별 %d칸 가운데 %d칸이다" % (len(CELLS), nA, len(tyc), nT)
-    sub = ("오차 = 브라이어 점수 = (확률 − 실제)²의 평균, 낮을수록 좋다. 줄어든 비율 = 1 − (변동성 반영 브라이어 ÷ 과거 비율 브라이어), 양수 = 변동성 반영이 낫다. 전체 칸의 줄어든 비율은 %s%%. 같은 행에서 견주고 걸어가며 맞춘 값만 쓴다. "
-           "오른쪽 = 두 브라이어 차이(변동성 반영 − 과거 비율)의 t(음수 = 변동성 반영이 낫다). %s "
-           "행 = 전체와 유형별(평가 사건 %d건 이상). 과거 비율·변동성 반영은 이웃을 쓰지 않아 기준과 무관하다. "
-           "과거 비율을 변동성 반영과 같은 식(로지스틱)으로 걸어가며 맞춘 것과 견준 t로도 유의한 칸은 전체 %d칸 가운데 %d칸이고, 두 견줌 모두에서 유의한 칸은 %d칸이다. %s %s" % (
+    title = "최근 변동성을 더하면 기저율보다 브라이어 점수가 유의하게 낮아진(t ≤ −1.96) 조합은 전체 %d개 가운데 %d개, 유형별 %d개 가운데 %d개다" % (len(CELLS), nA, len(tyc), nT)
+    sub = ("브라이어 점수 = (확률 − 실현값)²의 평균, 낮을수록 좋다. 브라이어 점수 감소율 = 1 − (변동성 반영 브라이어 점수 ÷ 기저율 브라이어 점수), 양수 = 변동성 반영이 낫다. 전체 조합의 브라이어 점수 감소율은 %s%%. 같은 행에서 비교하고 워크포워드로 추정한 값만 쓴다. "
+           "오른쪽 = 두 브라이어 점수 차이(변동성 반영 − 기저율)의 t(음수 = 변동성 반영이 낫다). %s "
+           "행 = 전체와 유형별(평가 사건 %d건 이상). 기저율·변동성 반영은 유사 사건을 쓰지 않아 기준과 무관하다. "
+           "변동성 반영과 같은 식(로지스틱)으로 워크포워드 추정한 적합한 기저율과 비교한 t로도 유의한 조합은 전체 %d개 가운데 %d개이고, 두 비교 모두에서 유의한 조합은 %d개다. %s %s" % (
                (("%.1f~%.1f" % (min(sk_all), max(sk_all))) if sk_all else "—"), TSTAR, events.MIN_EVENTS, len(CELLS), nAmc, nAboth, NOTE4, DEF1))
     W = 12.6
     fig, axs = grid(W, 1, 2, 0.5 * len(RK), LW, 0.3, 0.4, 0.1, title, sub, SRC_ALL, pad=0.7, bottom=0.4)
@@ -439,7 +439,7 @@ def main():
     heat(axs[0][0], Ms, HCOLS, 0, plim(Ms, 1.0), rows=rl("regime"), marks=mk("regime", tstar("m1_m0")), fmt="%+.1f", fs=8, cmap=cm.reversed())
     Mt = mat("regime", lambda x: x["t"]["m1_m0"])
     heat(axs[0][1], Mt, HCOLS, 0, 3.0, marks=mk("regime", tstar("m1_m0")), fmt="%+.1f", fs=8)
-    for ax, nm in zip(axs[0], ("변동성 반영이 과거 비율보다 줄인 오차 비율(%)  파랑 = 변동성 반영이 나음", "브라이어 차이의 t  파랑 = 변동성 반영이 나음")):
+    for ax, nm in zip(axs[0], ("기저율 대비 브라이어 점수 감소율(%)  파랑 = 변동성 반영이 나음", "브라이어 점수 차이의 t  파랑 = 변동성 반영이 나음")):
         col_heads(ax, sers, len(HS))
         ax.set_title(nm, fontsize=9.5, color=INK, loc="left", pad=40)
     fig.savefig(out("05_skill_vol.png"))
@@ -456,11 +456,11 @@ def main():
         cnt6[crit] = {"all_sig": sum(is_sig(SC[crit][c]["all"], "m2_m1") for c in CELLS), "type_sig": sum(is_sig(SC[crit][c]["types"][t], "m2_m1") for t, c in tc),
                       "type_with_t": len(tc)}
     r_, b_ = cnt6["regime"], cnt6["both"]
-    title = "이웃을 더해 변동성 반영보다 유의하게 나아진 칸은 전체 %d칸 가운데 국면만 %d칸, 크기+국면 %d칸이고, 유형별로는 국면만 %d/%d칸, 크기+국면 %d/%d칸이다" % (
+    title = "유사 사건을 더해 변동성 반영보다 유의하게 나아진 조합은 전체 %d개 가운데 국면만 %d개, 크기+국면 %d개이고, 유형별로는 국면만 %d/%d개, 크기+국면 %d/%d개다" % (
         len(CELLS), r_["all_sig"], b_["all_sig"], r_["type_sig"], r_["type_with_t"], b_["type_sig"], b_["type_with_t"])
-    sub = ("왼쪽 = 브라이어 차이(이웃 반영 − 변동성 반영, ×1000, 브라이어 = (확률 − 실제)²의 평균이라 낮을수록 좋고 음수 = 이웃 반영이 낫다), 오른쪽 = 그 차이의 t. "
-           "위 줄 = 이웃을 사건 전에 아는 정보(국면)로만 고름(국면만), 아래 줄 = 크기도 안다고 가정하고 고름(크기+국면). "
-           "%s 행 = 전체와 유형별(평가 사건 %d건 이상). 우연이면 별이 칸의 약 5%%에서 붙는다(음의 쪽은 그 절반). %s %s %s"
+    sub = ("왼쪽 = 브라이어 점수 차이(유사 사건 반영 − 변동성 반영, ×1000, 브라이어 점수 = (확률 − 실현값)²의 평균이라 낮을수록 좋고 음수 = 유사 사건 반영이 낫다), 오른쪽 = 그 차이의 t. "
+           "위 줄 = 유사 사건을 사건 전에 아는 정보(국면)로만 고름(국면만), 아래 줄 = 크기도 안다고 가정하고 고름(크기+국면). "
+           "%s 행 = 전체와 유형별(평가 사건 %d건 이상). 우연이면 별이 조합의 약 5%%에서 붙는다(음의 쪽은 그 절반). %s %s %s"
            % (TSTAR, events.MIN_EVENTS, NOTE4, DAG, DEF1))
     W = 12.6
     fig, axs = grid(W, 2, 2, 0.46 * len(RK), LW, 0.3, 0.4, 1.0, title, sub, SRC_ALL, pad=1.0, bottom=0.4)
@@ -469,9 +469,9 @@ def main():
         Md = mat(crit, dfm)
         heat(axs[i][0], Md, HCOLS, 0, plim(Md, 0.5), rows=rl(crit), marks=mk(crit, tstar("m2_m1")), fmt="%+.1f", fs=7.5)
         heat(axs[i][1], mat(crit, lambda x: x["t"]["m2_m1"]), HCOLS, 0, 3.0, marks=mk(crit, tstar("m2_m1")), fmt="%+.1f", fs=7.5)
-        for j, nm in enumerate(("브라이어 차이(×1000)", "t")):
+        for j, nm in enumerate(("브라이어 점수 차이(×1000)", "t")):
             col_heads(axs[i][j], sers, len(HS))
-            axs[i][j].set_title("이웃 기준 %s: %s" % (CR[crit], nm), fontsize=9.5, color=INK, loc="left", pad=40)
+            axs[i][j].set_title("유사 사건 기준 %s: %s" % (CR[crit], nm), fontsize=9.5, color=INK, loc="left", pad=40)
     fig.savefig(out("06_skill_echo.png"))
     sig6 = []
     for crit in big.CRITS:
@@ -501,9 +501,9 @@ def main():
         return res
     B7 = {k_: bins(p) for k_, p in P7.items()}
     fb = lambda b: "%.0f%%(%d건)" % (100 * b["rate"], b["n"]) if b["n"] else "없음"   # noqa: E731
-    title = "확률 0.5 이상 구간의 실제 큰 움직임 비율은 변동성 반영 %s, 이웃 반영 %s이고, 0.1 미만 구간은 변동성 반영 %s, 이웃 반영 %s다" % (fb(B7["m1"][4]), fb(B7["m2"][4]), fb(B7["m1"][0]), fb(B7["m2"][0]))
-    sub = ("모형이 준 확률을 다섯 구간(0~0.1, 0.1~0.2, 0.2~0.3, 0.3~0.5, 0.5~1)으로 나눠 구간 안 평균 확률(가로)과 실제 큰 움직임 비율(세로). 점선 = 일치. 막대 = 정규 근사 95%% 구간(사건 창이 겹쳐 좁게 나온다), 점 옆 숫자 = 행 수. "
-           "6칸(원/달러·국고채 3년·KOSPI × 1·5영업일)의 행을 합쳤고(%d행), 이웃은 국면만으로 고름. 과거 비율·변동성 반영·이웃 반영은 그림 4~6과 같다. 걸어가며 맞춘 확률만 쓴다. %s" % (len(rs7), DEF1))
+    title = "확률 0.5 이상 구간의 실제 큰 폭 변동 비율은 변동성 반영 %s, 유사 사건 반영 %s이고, 0.1 미만 구간은 변동성 반영 %s, 유사 사건 반영 %s다" % (fb(B7["m1"][4]), fb(B7["m2"][4]), fb(B7["m1"][0]), fb(B7["m2"][0]))
+    sub = ("모형이 준 확률을 다섯 구간(0~0.1, 0.1~0.2, 0.2~0.3, 0.3~0.5, 0.5~1)으로 나눠 구간 안 평균 확률(가로)과 실제 큰 폭 변동 비율(세로). 점선 = 일치. 막대 = 정규 근사 95%% 구간(사건 윈도우가 겹쳐 좁게 나온다), 점 옆 숫자 = 행 수. "
+           "6개 조합(원/달러·국고채 3년·KOSPI × 1·5영업일)의 행을 합쳤고(%d행), 유사 사건은 국면만으로 고름. 기저율·변동성 반영·유사 사건 반영은 그림 4~6과 같다. 워크포워드로 추정한 확률만 쓴다. %s" % (len(rs7), DEF1))
     W = 12.0
     fig, axs = grid(W, 1, 3, 3.6, 0.8, 0.3, 0.45, 0.1, title, sub, SRC_ALL, pad=0.7, bottom=0.7)
     lim7 = max(0.6, max((b["rate"] + 1.96 * math.sqrt(b["rate"] * (1 - b["rate"]) / b["n"]) if b["n"] else 0) for k_ in B7 for b in B7[k_]),
@@ -523,7 +523,7 @@ def main():
         ax.set_aspect("equal")
         ax.set_title(nm, fontsize=9.5, color=INK, loc="left", pad=6)
         ax.set_xlabel("구간 안 평균 확률")
-        ax.set_ylabel("실제 큰 움직임 비율")
+        ax.set_ylabel("실제 큰 폭 변동 비율")
     fig.savefig(out("07_reliability.png"))
     NUM["fig7"] = {"criterion": "regime", "rows": len(rs7), "rate": float(y7.mean()) if len(y7) else None, "edges": EDG, "bins": B7}
     lap(7)
@@ -573,12 +573,12 @@ def main():
     cB = sum(pos(v, "ratio") for v in V8.values())
     cC = sum(pos(v, "raw") and pos(v, "ratio") for v in V8.values())
     cN = sum(v["sig_raw"] and v["rho_raw"] < 0 for v in V8.values()), sum(v["sig_ratio"] and v["rho_ratio"] < 0 for v in V8.values())
-    title = "%d칸 가운데 원래 값의 순위 상관이 유의하게 양인 칸은 %d칸, 평소 기준으로 나눈 값에서도 유의하게 양인 칸은 %d칸이고 양쪽 모두에서 그런 칸은 %d칸이다" % (len(V8), cA, cB, cC)
-    sub = ("칸 = 유형 6 × 시장 3 × 기간 2(후보가 30건 이상인 사건, 이웃은 국면만으로 고른 %d건). 가로 = |실제 변화|와 이웃 |변화| 평균의 스피어먼 순위 상관(원래 값), 세로 = 평소 기준의 몇 배인지(= |변화| ÷ 평소 기준)를 실제와 이웃 평균끼리 견준 순위 상관. "
-           "유의 = |상관|×√(n−1) ≥ 1.96(6단계와 같은 기준). 파랑 = 양쪽 모두 유의하게 양, 주황 = 원래 값만 유의하게 양, 회색 = 그 밖. 음으로 유의한 칸: 원래 값 %d칸, 나눈 값 %d칸. "
+    title = "%d개 조합 가운데 원래 값의 순위상관이 유의하게 양인 조합은 %d개, 임계값으로 나눈 값에서도 유의하게 양인 조합은 %d개이고 양쪽 모두에서 그런 조합은 %d개다" % (len(V8), cA, cB, cC)
+    sub = ("조합 = 유형 6 × 시장 3 × 시계 2(후보가 30건 이상인 사건, 유사 사건은 국면만으로 고른 %d건). 가로 = |실현된 변화|와 유사 사건 |변화| 평균의 스피어먼 순위상관(원래 값), 세로 = 임계값의 몇 배인지(= |변화| ÷ 임계값)를 실제와 유사 사건 평균끼리 비교한 순위상관. "
+           "유의 = |상관|×√(n−1) ≥ 1.96(6단계와 같은 기준). 파랑 = 양쪽 모두 유의하게 양, 주황 = 원래 값만 유의하게 양, 회색 = 그 밖. 음으로 유의한 조합: 원래 값 %d개, 나눈 값 %d개. "
            "나눈 값끼리의 상관이 사라지면 6단계의 상관은 변동성 수준이 같이 움직인 것으로 설명될 수 있다." % (K, cN[0], cN[1]))
     W = 8.4
-    fig = frame(W, top_in(W, title, sub, 0.3) + 5.6, title, sub, SRC_ALL, left=0.8, right=0.4, bottom=0.6, pad=0.3)
+    fig = frame(W, top_in(W, title, sub, 0.3) + 5.6, title, sub, SRC_ALL, left=0.8, right=0.4, bottom=0.75, pad=0.3)
     ax = style(fig.subplots(1, 1), "both")
     ax.legend(handles=[Line2D([], [], marker="o", color=BLUE, ls="", ms=6, label="양쪽 유의(양)"), Line2D([], [], marker="o", color=ORANGE, ls="", ms=6, label="원래 값만 유의(양)"),
                        Line2D([], [], marker="o", color=GRAY, ls="", ms=6, label="그 밖")], loc="upper left", frameon=False, fontsize=8, labelcolor=SEC)
@@ -595,8 +595,8 @@ def main():
             ax.annotate("%s %s %d일" % (SH[t], SL[c[0]], c[1]), (v["rho_raw"], v["rho_ratio"]), xytext=(4, 4), textcoords="offset points", fontsize=6.5, color=INK)
     ax.set_xlim(lo8, hi8)
     ax.set_ylim(lo8, hi8)
-    ax.set_xlabel("원래 값의 순위 상관(|실제 변화| 대 이웃 |변화| 평균)")
-    ax.set_ylabel("평소 기준으로 나눈 값의 순위 상관")
+    ax.set_xlabel("원래 값의 순위상관(|실현된 변화| 대 유사 사건 |변화| 평균)")
+    ax.set_ylabel("임계값으로 나눈 값의 순위상관")
     fig.savefig(out("08_rank_decomp.png"))
     NUM["fig8"] = {"criterion": "regime", "k": K, "cells": len(V8), "sig_pos_raw": cA, "sig_pos_ratio": cB, "sig_pos_both": cC, "sig_pos_raw_only": cA - cC,
                    "sig_neg_raw": cN[0], "sig_neg_ratio": cN[1], "mean_rho_raw": mean([v["rho_raw"] for v in V8.values()]),
@@ -605,9 +605,9 @@ def main():
 
     # ================= 9. 민감도 =================
     b0 = (big.Q, big.WIN, K)
-    top_ = lambda q: "경계 상위 %.0f%%" % (100 * (1 - q))   # noqa: E731
-    SETS = [(top_(0.7), (0.7, big.WIN, K)), (top_(big.Q), b0), (top_(0.9), (0.9, big.WIN, K)), ("창 %d일" % big.WIN, b0), ("창 750일", (big.Q, 750, K)),
-            ("이웃 5건", (big.Q, big.WIN, 5)), ("이웃 %d건" % K, b0), ("이웃 20건", (big.Q, big.WIN, 20))]
+    top_ = lambda q: "임계값 상위 %.0f%%" % (100 * (1 - q))   # noqa: E731
+    SETS = [(top_(0.7), (0.7, big.WIN, K)), (top_(big.Q), b0), (top_(0.9), (0.9, big.WIN, K)), ("윈도우 %d일" % big.WIN, b0), ("윈도우 750일", (big.Q, 750, K)),
+            ("유사 사건 5건", (big.Q, big.WIN, 5)), ("유사 사건 %d건" % K, b0), ("유사 사건 20건", (big.Q, big.WIN, 20))]
     SETS = [(nm + (" (기본)" if v == b0 else ""), v) for nm, v in SETS]
     S9 = {}
     for v in dict.fromkeys(v for _, v in SETS):
@@ -621,12 +621,12 @@ def main():
     n_m2 = sum(1 for v in uv for c in CELLS if tt9(v, c) is not None and tt9(v, c) <= -T)
     tmc9 = lambda v, c: None if S9[v][c]["all"] is None else S9[v][c]["all"]["t"].get("m1_mc")   # noqa: E731
     n_both = sum(1 for v in uv for c in CELLS if vol_ok(S9[v][c]["all"]))
-    title = "설정 %d가지 × %d칸 = %d칸 가운데 변동성 반영이 과거 비율보다 오차를 줄인 칸은 %d칸, 과거 비율·같은 식으로 맞춘 과거 비율 모두보다 유의하게 줄인 칸은 %d칸이고, 이웃 반영이 변동성 반영보다 유의하게 나아진 칸은 %d칸이다" % (
+    title = "설정 %d가지 × %d개 조합 = %d개 가운데 변동성 반영이 기저율보다 브라이어 점수를 낮춘 조합은 %d개, 기저율·적합한 기저율 모두보다 유의하게 낮춘 조합은 %d개이고, 유사 사건 반영이 변동성 반영보다 유의하게 나아진 조합은 %d개다" % (
         len(uv), len(CELLS), len(CELLS) * len(uv), n_pos, n_both, n_m2)
-    sub = ("설정을 하나씩만 바꿨다(기본: 경계 상위 %.0f%%, 창 %d일, 이웃 %d건, 이웃은 국면만으로 고름). 값은 전체 칸(유형을 합침)의 결과. "
-           "경계 상위 N%% = 평소 기준을 지난 창의 |변화| 가운데 상위 N%% 경계로 잡은 것, 창 = 그 평소 기준에 쓰는 과거 h영업일 변화의 개수, 이웃 수 = 이웃 반영이 쓰는 이웃의 수. "
-           "왼쪽 = 변동성 반영이 과거 비율보다 줄인 오차 비율(%%) = 1 − (변동성 반영 브라이어 ÷ 과거 비율 브라이어), 브라이어 = (확률 − 실제)²의 평균, 양수 = 변동성 반영이 낫다(* = 두 브라이어 차이의 |t| ≥ 1.96). "
-           "오른쪽 = 이웃 반영 − 변동성 반영 브라이어 차이의 t(음수 = 이웃 반영이 낫다). 이웃 수는 변동성 반영에 들어가지 않는다(왼쪽 값이 기본과 다르면 평가한 사건 수가 달라진 것이다). 기본 설정은 자료로 고른 값이 아니다. %s"
+    sub = ("강건성 점검으로 설정을 하나씩만 바꿨다(기본: 임계값 상위 %.0f%%, 윈도우 %d일, 유사 사건 %d건, 유사 사건은 국면만으로 고름). 값은 전체 조합(유형을 합침)의 결과. "
+           "임계값 상위 N%% = 임계값을 직전 윈도우의 |변화| 가운데 상위 N%% 분위로 잡은 것, 윈도우 = 그 임계값에 쓰는 과거 h영업일 변화의 개수, 유사 사건 수 = 유사 사건 반영이 쓰는 유사 사건의 수. "
+           "왼쪽 = 변동성 반영의 브라이어 점수 감소율(%%) = 1 − (변동성 반영 브라이어 점수 ÷ 기저율 브라이어 점수), 브라이어 점수 = (확률 − 실현값)²의 평균, 양수 = 변동성 반영이 낫다(* = 두 브라이어 점수 차이의 |t| ≥ 1.96). "
+           "오른쪽 = 유사 사건 반영 − 변동성 반영 브라이어 점수 차이의 t(음수 = 유사 사건 반영이 낫다). 유사 사건 수는 변동성 반영에 들어가지 않는다(왼쪽 값이 기본과 다르면 평가한 사건 수가 달라진 것이다). 기본 설정은 데이터로 고른 값이 아니다. %s"
            % (100 * (1 - big.Q), big.WIN, K, TSTAR))
     W = 12.0
     fig, axs = grid(W, 1, 2, 0.48 * len(SETS), 1.9, 0.3, 0.4, 0.1, title, sub, SRC_MKT, pad=0.7, bottom=0.4)
@@ -636,7 +636,7 @@ def main():
     mk9b = [["*" if tt9(v, c) is not None and abs(tt9(v, c)) >= T else "" for c in CELLS] for _, v in SETS]
     heat(axs[0][0], M9a, HCOLS, 0, plim(M9a, 1.0), rows=[nm for nm, _ in SETS], marks=mk9a, fmt="%+.1f", fs=8, cmap=cm.reversed())
     heat(axs[0][1], M9b, HCOLS, 0, 3.0, marks=mk9b, fmt="%+.1f", fs=8)
-    for ax, nm in zip(axs[0], ("줄인 오차 비율(%)  파랑 = 변동성 반영이 나음", "브라이어 차이의 t  파랑 = 이웃 반영이 나음")):
+    for ax, nm in zip(axs[0], ("브라이어 점수 감소율(%)  파랑 = 변동성 반영이 나음", "브라이어 점수 차이의 t  파랑 = 유사 사건 반영이 나음")):
         col_heads(ax, sers, len(HS))
         ax.set_title(nm, fontsize=9.5, color=INK, loc="left", pad=40)
     fig.savefig(out("09_sensitivity.png"))
@@ -671,14 +671,14 @@ def main():
         NOWC[c] = {"thr": r["thr"] if r else None, "v": r["v"] if r else None, "verified": ver, "t_m1_m0": sc["t"]["m1_m0"] if sc else None, "types": tys}
     nver = sum(v["verified"] for v in NOWC.values())
     th_ = lambda s, h: ("±%.2f%s" % (NOWC[(s, h)]["thr"], UN[OD[s]["unit"]])) if NOWC[(s, h)]["thr"] is not None else "—"   # noqa: E731
-    title = "지금(%s) 1영업일 평소 기준은 %s %s, %s %s, %s %s이고, 변동성 반영이 검증을 통과한 칸은 %d칸 가운데 %d칸이다" % (
+    title = "지금(%s) 1영업일 임계값은 %s %s, %s %s, %s %s이고, 변동성 반영이 검증을 통과한 조합은 %d개 가운데 %d개다" % (
         NOW["date"], SL[SER[0]], th_(SER[0], 1), SL[SER[1]], th_(SER[1], 1), SL[SER[2]], th_(SER[2], 1), len(CELLS), nver)
-    sub = ("마지막 관측일(%s) 장 마감 뒤에 유형별 사건이 난다고 보고, 과거 비율(같은 유형 과거 사건 가운데 크게 움직인 비율, 회색 마름모)과 변동성 반영(과거 비율에 최근 변동성을 더한 것, 마지막 계수로 구한 파란 점)을 그렸다. "
-           "칸 제목 = 평소 기준과 변동성 지표(= ln(최근 변동성·√h ÷ 평소 기준), 0보다 크면 최근 변동성이 평소 기준보다 크다). "
-           "변동성 반영은 전체 칸의 검증(변동성 반영 − 과거 비율 브라이어 차이의 t ≤ −1.96이고 같은 식으로 맞춘 과거 비율과 견준 t도 ≤ −1.96, 브라이어 = (확률 − 실제)²의 평균)을 통과한 칸만 채운 점으로 그렸고, 통과하지 못한 칸은 빈 점으로 참고만 한다. 점선 = 평소 기준의 정의상 비율 %.0f%%. "
-           "크게 움직일 가능성이고 방향은 말하지 않는다. 과거 자료로 잰 값이다." % (NOW["date"], 100 * (1 - big.Q)))
+    sub = ("마지막 관측일(%s) 장 마감 후에 유형별 사건이 난다고 보고, 기저율(같은 유형 과거 사건 가운데 큰 폭 변동이 나타난 비율, 회색 마름모)과 변동성 반영(기저율에 최근 변동성을 더한 것, 마지막 계수로 구한 파란 점)을 그렸다. "
+           "패널 제목 = 임계값과 변동성 지표(= ln(최근 변동성·√h ÷ 임계값), 0보다 크면 최근 변동성이 임계값보다 크다). "
+           "변동성 반영은 전체 조합의 검증(변동성 반영 − 기저율 브라이어 점수 차이의 t ≤ −1.96이고 적합한 기저율과 비교한 t도 ≤ −1.96, 브라이어 점수 = (확률 − 실현값)²의 평균)을 통과한 조합만 채운 점으로 그렸고, 통과하지 못한 조합은 빈 점으로 참고만 한다. 점선 = 임계값의 정의상 비율 %.0f%%. "
+           "큰 폭 변동 확률이고 방향은 말하지 않는다. 과거 데이터로 잰 값이다." % (NOW["date"], 100 * (1 - big.Q)))
     W = 12.6
-    legend = [Line2D([], [], marker="D", color=GRAY, ls="", ms=5, label="과거 비율"), Line2D([], [], marker="o", color=BLUE, ls="", ms=6, label="변동성 반영(검증 통과)"),
+    legend = [Line2D([], [], marker="D", color=GRAY, ls="", ms=5, label="기저율"), Line2D([], [], marker="o", color=BLUE, ls="", ms=6, label="변동성 반영(검증 통과)"),
               Line2D([], [], marker="o", mfc="#ffffff", mec=BLUE, ls="", ms=6, alpha=0.6, label="변동성 반영(검증 미통과, 참고)")]
     fig, axs = grid(W, len(HS), len(SER), 2.5, LW, 0.3, 0.3, 0.8, title, sub, SRC_ALL, pad=0.5, bottom=0.8, legend=legend)
     allp = [x for v in NOWC.values() for q in v["types"].values() for x in (q["m0"], q["m1"]) if x is not None]
@@ -708,7 +708,7 @@ def main():
                 ax.set_yticks(range(len(TY)), [SH[t] for t in TY], fontsize=8.5, color=INK)
             else:
                 ax.set_yticks([])
-            ax.set_title("%s: 평소 기준 %s, 변동성 지표 %s%s" % (CN[c], th_(s, h), ("%+.2f" % v["v"]) if v["v"] is not None else "—", "" if v["verified"] else " (미통과)"),
+            ax.set_title("%s: 임계값 %s, 변동성 지표 %s%s" % (CN[c], th_(s, h), ("%+.2f" % v["v"]) if v["v"] is not None else "—", "" if v["verified"] else " (미통과)"),
                          fontsize=8.5, color=INK, loc="left", pad=6)
     fig.savefig(out("10_now.png"))
     NUM["fig10"] = {"now_date": NOW["date"], "gap_days": 0, "cells_verified": nver,

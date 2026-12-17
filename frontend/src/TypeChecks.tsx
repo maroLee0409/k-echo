@@ -50,20 +50,20 @@ export function TypeChecks({ t, outcomes, groups, hs }: { t: TypeStudy; outcomes
     <>
       {oos && oc && sm && (
         <>
-          <h3>표본 밖 검증</h3>
+          <h3>표본 외 검증</h3>
           <p className="small dim">
-            사건마다 그 전에 끝난 사건들만으로 반응을 다시 추정해 그 사건의 변화를 예측하고, &lsquo;변화 없음&rsquo;이라는 예측과 오차를 비교했다. 적어도 첫 {oos.min_train}개 사건은 추정에만 쓴다.
+            사건마다 그 전에 끝난 사건들만으로 반응을 다시 추정해 그 사건의 변화를 예측하고, 무변화 예측과 RMSE를 비교했다. 적어도 첫 {oos.min_train}개 사건은 추정에만 쓴다.
             {oos.note && ` ${oos.note}`} 위 표본 선택과 상관없이 늘 주 결과 표본 기준이다.
           </p>
           <CheckTable
             id="oos-tbl" outcomes={outcomes} groups={groups} ids={oosIds} hs={hs}
-            caption={<>무변화 예측 대비 RMSE 비율. 1보다 작으면 이 유형의 평균 반응으로 예측한 쪽이 낫다. <span className="mark">*</span> = 1보다 작은 칸 가운데, 그 칸만 볼 때 개선이 0과 구별되는 칸(Clark–West 검정, 단측 5%). 1보다 작은 칸 {oc.better}칸, 그중 * {oc.star}칸 / {oc.total}칸. 칸이 많아 개선이 없어도 20칸에 1칸쯤까지는 *가 붙을 수 있다. 10·20영업일 칸은 이웃 사건의 창이 겹치는 사건이 있어 *가 실제보다 쉽게 붙을 수 있다.</>}
+            caption={<>무변화 예측 대비 RMSE 비율. 1보다 작으면 이 유형의 평균 반응으로 예측한 쪽이 낫다. <span className="mark">*</span> = 1보다 작은 조합 가운데, 개별 기준으로 개선이 유의한 조합(Clark–West 검정, 단측 5%). 1보다 작은 조합 {oc.better}개, 그중 * {oc.star}개 / {oc.total}개 조합. 조합이 많아 개선이 없어도 20개에 1개쯤까지는 *가 붙을 수 있다. 10·20영업일 조합은 인접 사건의 윈도우가 겹치는 사건이 있어 *가 실제보다 쉽게 붙을 수 있다.</>}
             cell={(o, i) => {
               const r = oos.cells[o].ratio[i]
-              return r == null ? '—' : <>{fmtNum(r, 3)}{oosStar(r, oos.cells[o].cw[i]) && <Star why="개선이 0과 구별됨" />}</>
+              return r == null ? '—' : <>{fmtNum(r, 3)}{oosStar(r, oos.cells[o].cw[i]) && <Star why="개선이 유의함" />}</>
             }}
           />
-          <p className="small dim">평가한 사건 수: {span(Object.values(oos.cells).flatMap((c) => c.n)) ?? '—'}건(칸마다 다르다). 부호를 맞힌 비율 중앙값 {pct(sm.sign)}(무작위로 맞히면 50%), 68% 예측 구간 적중률 평균 {pct(sm.cover68)}, 90% 구간 {pct(sm.cover90)}(명목값 68%·90%보다 높으면 구간이 필요보다 넓다).</p>
+          <p className="small dim">평가한 사건 수: {span(Object.values(oos.cells).flatMap((c) => c.n)) ?? '—'}건(조합마다 다르다). 부호 적중률 중앙값 {pct(sm.sign)}(무작위로 맞히면 50%), 68% 예측구간 포함률 평균 {pct(sm.cover68)}, 90% 구간 {pct(sm.cover90)}(명목값 68%·90%보다 높으면 구간이 필요보다 넓다).</p>
         </>
       )}
       {st && sc && (
@@ -72,13 +72,13 @@ export function TypeChecks({ t, outcomes, groups, hs }: { t: TypeStudy; outcomes
           <p className="small dim">{st.cut} 전과 그 뒤의 사건으로 반응을 따로 추정해 차이를 봤다. 위 표본 선택과 상관없이 늘 주 결과 표본 기준이다.</p>
           <CheckTable
             id="stab-tbl" outcomes={outcomes} groups={groups} ids={stIds} hs={hs}
-            caption={<>{st.cut}부터의 반응 − 그 전의 반응(충격 1단위당), 괄호는 표준오차. <span className="mark">*</span> = 차이가 0과 구별되는 칸(|t| ≥ 1.96). * {sc.star}칸 / {sc.total}칸. 칸이 많아 차이가 없어도 20칸에 1칸쯤은 *가 붙는다.</>}
+            caption={<>{st.cut}부터의 반응 − 그 전의 반응(충격 1단위당), 괄호는 표준오차. <span className="mark">*</span> = 차이가 유의한 조합(|t| ≥ 1.96). * {sc.star}개 / {sc.total}개 조합. 조합이 많아 차이가 없어도 20개에 1개쯤은 *가 붙는다.</>}
             cell={(o, i) => {
               const { diff, se } = st.cells[o]
               const [d, s] = [diff[i], se[i]]
               if (d == null || s == null) return '—'
               const g = fmtDigits(d, s)
-              return <>{fmtSigned(d, g)}{responseUnit(outcomes[o].unit)} ({s.toFixed(g)}){stabSig(d, s) && <Star why="앞뒤 기간 반응의 차이가 0과 구별됨" />}</>
+              return <>{fmtSigned(d, g)}{responseUnit(outcomes[o].unit)} ({s.toFixed(g)}){stabSig(d, s) && <Star why="앞뒤 기간 반응의 차이가 유의함" />}</>
             }}
           />
           {(nb || na) && <p className="small dim">{hs[0]}영업일 기준 사건 수: 앞 기간 {nb ?? '—'}건, 뒤 기간 {na ?? '—'}건.</p>}

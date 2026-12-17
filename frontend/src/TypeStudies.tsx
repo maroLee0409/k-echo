@@ -7,12 +7,12 @@ import { byGroup, countExcl, reviewSummary, safeUrl, sampleText, variantCell } f
 
 const METHOD: Record<string, string> = {
   size: '크기 회귀: 사건마다 충격의 크기에 시장 변화를 회귀했다. 표의 값은 충격 1단위당 평균 반응이다.',
-  dummy: '사건일 평균 차이: 사건이 있는 날과 없는 날의 평균 변화 차이다(사건 1건당). 모든 영업일을 써서 창이 겹치므로 자기상관에 강건한 표준오차를 쓴다.',
-  daily: '일별 회귀: 모든 영업일의 시장 변화를 그날 지수 변화에 회귀했다. 창이 겹치므로 자기상관에 강건한 표준오차를 쓴다.',
+  dummy: '사건일 평균 차이: 사건일과 비사건일의 평균 변화 차이다(사건 1건당). 모든 영업일을 써서 윈도우가 겹치므로 자기상관에 강건한 표준오차를 쓴다.',
+  daily: '일별 회귀: 모든 영업일의 시장 변화를 그날 지수 변화에 회귀했다. 윈도우가 겹치므로 자기상관에 강건한 표준오차를 쓴다.',
 }
 const RULE: Record<string, string> = {
-  next_day: '다음 영업일 창: 한국 장 마감 뒤에 나오는 발표라서 발표일 종가에서 그 뒤 k번째 영업일 종가까지 잰다.',
-  same_day: '당일 창: 한국 장중에 나오는 발표라서 전 영업일 종가에서 발표일부터 k번째 영업일 종가까지 잰다.',
+  next_day: '다음 영업일 윈도우: 한국 장 마감 뒤에 나오는 발표라서 발표일 종가에서 그 뒤 k번째 영업일 종가까지 잰다.',
+  same_day: '당일 윈도우: 한국 장중에 나오는 발표라서 전 영업일 종가에서 발표일부터 k번째 영업일 종가까지 잰다.',
 }
 const asDaily = (r: Record<string, TypeBand>): Record<string, Daily> =>
   Object.fromEntries(Object.entries(r).map(([k, b]) => [k, { ...b, response: b.mean }]))
@@ -54,7 +54,7 @@ export function TypeStudies({ data, monthly, error, type, onType }: {
   return (
     <section className="panel" aria-labelledby="types-h">
       {head}
-      <p className="note">한국의 일별 시장 지표(시장·기업)가 과거 같은 유형의 사건 뒤에 평균적으로 움직인 폭이다. 전망이 아니다.</p>
+      <p className="note">한국의 일별 시장 지표(시장·기업)가 과거 같은 유형의 사건 후에 평균적으로 움직인 폭이다. 전망이 아니다.</p>
       <fieldset className="types">
         <legend className="dim small">유형</legend>
         {ids.map((id) => (
@@ -82,7 +82,7 @@ export function TypeStudies({ data, monthly, error, type, onType }: {
           <dl className="facts">
             <dt>충격 1단위</dt><dd>{t.unit}</dd>
             <dt>방법</dt><dd>{METHOD[t.method ?? ''] ?? t.method}</dd>
-            <dt>창</dt><dd>{RULE[t.rule ?? ''] ?? t.rule}</dd>
+            <dt>윈도우</dt><dd>{RULE[t.rule ?? ''] ?? t.rule}</dd>
             <dt>표본</dt>
             <dd>
               {t.sample ? `${t.sample.start} ~ ${t.sample.end}` : '—'}{t.n_events ? `, ${t.method === 'daily' ? '날' : '사건'} ${t.n_events[sample]}건` : ''}, 회귀 관측 n = {n.length ? (Math.min(...n) === Math.max(...n) ? n[0] : `${Math.min(...n)}~${Math.max(...n)}`) : '—'}
@@ -93,7 +93,7 @@ export function TypeStudies({ data, monthly, error, type, onType }: {
             <details className="small review-sum">
               <summary>{rv}</summary>
               <dl className="facts">
-                {([['excluded', '제외(기각)'], ['added', '추가(승인)'], ['unmatched', '반영 못 함(크기 자료 없음)']] as const).map(([k, name]) => (
+                {([['excluded', '제외(기각)'], ['added', '추가(승인)'], ['unmatched', '반영 못 함(크기 데이터 없음)']] as const).map(([k, name]) => (
                   <div key={k} className="contents"><dt>{name}</dt><dd>{t.review?.[k]?.length ? t.review[k]!.join(', ') : '없음'}</dd></div>
                 ))}
               </dl>
@@ -107,7 +107,7 @@ export function TypeStudies({ data, monthly, error, type, onType }: {
             from={t.sample?.start}
             bands={bands}
             hs={data.horizons}
-            caption={<>{t.label}, 충격 1단위당 평균 반응: 점추정과 [68% 구간]. <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 칸 ({countExcl(Object.values(bands))}칸 / {outs.length * data.horizons.length}칸).</>}
+            caption={<>{t.label}, 충격 1단위당 평균 반응: 점추정과 [68% 구간]. <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 조합 ({countExcl(Object.values(bands))}개 / {outs.length * data.horizons.length}개 조합).</>}
           />
           {!!t.variants?.length && (
             <>
@@ -115,7 +115,7 @@ export function TypeStudies({ data, monthly, error, type, onType }: {
               <p className="small dim">같은 방법, 같은 제외 구간으로 서프라이즈 계열만 바꿔 다시 추정한 {data.horizons[0]}영업일 반응이다. 위 표본 선택과 상관없이 늘 주 결과 표본 기준이다.</p>
               <div className="scroll" tabIndex={0} role="region" aria-labelledby="variants-tbl">
                 <table>
-                  <caption id="variants-tbl">계열별 {data.horizons[0]}영업일 반응(주 결과 표본 기준). 점추정 (표준오차). <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 칸.</caption>
+                  <caption id="variants-tbl">계열별 {data.horizons[0]}영업일 반응(주 결과 표본 기준). 점추정 (표준오차). <span className="mark">*</span> = 90% 구간이 0을 포함하지 않는 조합.</caption>
                   <thead>
                     <tr>
                       <th scope="col">변수</th>

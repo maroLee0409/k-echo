@@ -358,7 +358,7 @@ def test_block_shape():
     assert (g["q"], g["win"], g["lam"], g["hs"], g["series"], g["min_train"], g["t_star"], g["k"]) == \
         (0.8, 250, 0.94, [1, 5], ["kr_fx_d", "kr_rate3_d", "kr_kospi_d"], 200, 1.96, echo.K)
     assert g["limits"] == big.LIMITS and len(g["limits"]) == 8 and g["limits"][0].startswith("방향은 말하지 않는다")   # 글이 없으면 글 기준 문장도 없다
-    assert g["limits"][6].startswith("\"아무 날이라면\"은 사건이 있든 없든") and g["limits"][7].startswith("다루지 않는 발표")      # 9단계가 더한 두 줄
+    assert g["limits"][6].startswith("\"전체 관측일 기준\"은 사건이 있든 없든") and g["limits"][7].startswith("다루지 않는 발표")      # 9단계가 더한 두 줄
     assert list(g["now"]) == list(big.SERIES) and g["now"]["kr_fx_d"]["date"] == DAYS[-1]
     assert len(g["now"]["kr_fx_d"]["thr"]) == 2 and all(x > 0 for s in big.SERIES for x in g["now"][s]["thr"])
     assert list(g["check"]) == ["regime", "both"] and all(list(g["check"][c]) == list(big.SERIES) for c in g["check"])

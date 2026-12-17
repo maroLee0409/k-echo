@@ -19,9 +19,9 @@ BENCH = ("rw", "rw_drift", "ar1")
 LIMITS = [
     "실시간 vintage가 아니라 최신(개정 후) 값으로 평가한다: 당시 예측자가 본 숫자와 다르다",
     "DB에 vintage가 하나뿐이라 개정 효과를 볼 수 없다",
-    "전망 구간은 충격의 불확실성만 반영하고 계수 추정 오차는 뺀다",
-    "RMSE 차이의 검정(Diebold–Mariano)은 칸마다 따로 한 것이다. 여러 칸을 한꺼번에 보면 우연히 구별되는 칸이 나온다",
-    "조임 강도(lambda, tau)는 문헌의 표준값으로 고정했다. 원점마다 다시 고르지 않는다",
+    "예측구간은 충격의 불확실성만 반영하고 계수 추정 오차는 뺀다",
+    "RMSE 차이의 검정(Diebold–Mariano)은 조합마다 따로 한 것이다. 여러 조합을 한꺼번에 보면 우연히 유의한 조합이 나온다",
+    "축소 강도(lambda, tau)는 문헌의 표준값으로 고정했다. 원점마다 다시 고르지 않는다",
 ]
 
 
@@ -125,8 +125,8 @@ def evaluate(raw, spec):
                     "cover68": rnd(s["cover68"][:, i]), "cover90": rnd(s["cover90"][:, i])}
                 for i, v in enumerate(spec["variables"])}
     return {
-        "method": "확장 창 유사 표본 외 평가: 원점 E마다 E까지의 원자료로 패널을 다시 만들어 기준 전망(BVAR)을 재적합하고"
-                  "(비교용 VAR은 시차도 AIC로 재선택), E+k 전망을 전체 패널의 실제값과 비교",
+        "method": "확장 윈도우 유사 표본 외 평가: 원점 E마다 E까지의 원자료로 패널을 다시 만들어 기준 전망(BVAR)을 재적합하고"
+                  "(비교용 VAR은 시차도 AIC로 재선택), E+k 전망을 전체 패널의 실현값과 비교",
         "origins": {"first": done[0], "last": done[-1], "n": len(done), "skipped": skipped},
         "targets": {"first": str(tgt[0, 0]), "last": str(full.index[-1])},
         "horizons": list(KS),            # k: E+k 전망 = 기준 전망의 h = k − 1. 표의 리스트는 이 순서

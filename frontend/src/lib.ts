@@ -327,7 +327,7 @@ export function autoLine(a: Auto | null | undefined, now: number): string | null
     `자동 수집 ${a.interval_min ? `${a.interval_min}분마다` : '켜짐'}`,
     last ? `마지막 ${last} (${since(a.last, now)?.text})` : '마지막 기록 없음',
     hm(a.next) && `다음 ${hm(a.next)}`,
-    hm(a.market_last) && `시장 자료 ${hm(a.market_last)}`,
+    hm(a.market_last) && `시장 데이터 ${hm(a.market_last)}`,
   ].filter(Boolean).join(' · ')
 }
 
@@ -448,8 +448,8 @@ export function reaction(t: TypeStudy, outcomes: Record<string, Outcome>, groups
 
 /** 창 규칙 한 줄(h = 첫 시차). 모르는 규칙은 API 글자 그대로 */
 export const windowText = (rule: string | undefined, h: number) =>
-  rule === 'next_day' ? `다음 영업일 창: 발표일 종가 → ${h}영업일 뒤 종가`
-    : rule === 'same_day' ? `당일 창: 전 영업일 종가 → ${h === 1 ? '발표일' : `발표일부터 ${h}번째 영업일`} 종가`
+  rule === 'next_day' ? `다음 영업일 윈도우: 발표일 종가 → ${h}영업일 뒤 종가`
+    : rule === 'same_day' ? `당일 윈도우: 전 영업일 종가 → ${h === 1 ? '발표일' : `발표일부터 ${h}번째 영업일`} 종가`
     : rule ?? '—'
 
 /** 표본 기간과 수: 일별 회귀는 'N일', 그 밖은 '사건 N건' */
@@ -507,7 +507,7 @@ export function summarizeCollect(r: CollectResult, label: (source: string) => st
 /** 유형별 사건 목록에 반영된 검토. 키가 없거나 셋 다 비면 null */
 export function reviewSummary(r: { excluded?: string[]; added?: string[]; unmatched?: string[] } | null | undefined): string | null {
   const [e, a, u] = [r?.excluded?.length ?? 0, r?.added?.length ?? 0, r?.unmatched?.length ?? 0]
-  return e + a + u ? `검토 반영: 제외 ${e}건, 추가 ${a}건, 크기 자료가 없어 반영하지 못한 승인 ${u}건` : null
+  return e + a + u ? `검토 반영: 제외 ${e}건, 추가 ${a}건, 크기 데이터가 없어 반영하지 못한 승인 ${u}건` : null
 }
 
 /** 출처 id → 이름: API labels.source, 없으면 id */
@@ -579,15 +579,15 @@ export function echoCell(s: EchoSummary, i: number, u: string) {
 /** 차트 낭독용 한 문장(지평 i) */
 export function echoSummary(label: string, u: string, when: string, s: EchoSummary, i: number): string {
   const c = echoCell(s, i, u)
-  return c ? `${label}: 값이 있는 이웃 ${s.n[i]}개 가운데 ${when}까지 오른 사건 ${s.up[i]}개, 중앙값 ${c.est}.` : `${label}: ${when}에 값이 있는 이웃이 없다.`
+  return c ? `${label}: 값이 있는 유사 사건 ${s.n[i]}개 가운데 ${when}까지 오른 사건 ${s.up[i]}개, 중앙값 ${c.est}.` : `${label}: ${when}에 값이 있는 유사 사건이 없다.`
 }
 
 /** 믿을 만한가 한 줄(과거 같은 방법의 백테스트 칸). 칸이 없으면 null */
 export function echoCheckLine(label: string, h: number, c: EchoCell | undefined): string | null {
   if (!c) return null
-  const pct = (c.cover == null ? "—" : `${Math.round(c.cover * 100)}%`) + (c.cover_exp == null ? "" : `(이웃과 같은 분포라면 약 ${Math.round(c.cover_exp * 100)}%)`)
+  const pct = (c.cover == null ? "—" : `${Math.round(c.cover * 100)}%`) + (c.cover_exp == null ? "" : `(유사 사건과 같은 분포라면 약 ${Math.round(c.cover_exp * 100)}%)`)
   const ratio = c.ratio_zero == null ? '—' : `${fmtNum(c.ratio_zero, 2)}배`
-  return `${label} ${h}영업일: 이웃의 최소~최대 범위 안에 실제 값이 든 비율 ${pct}, 이웃 평균의 제곱오차는 '변화 없음'으로 본 것의 ${ratio}(과거 사건 ${c.n}건).`
+  return `${label} ${h}영업일: 유사 사건 최소~최대 범위 안에 실현값이 든 비율 ${pct}, 유사 사건 평균의 제곱오차는 무변화 예측의 ${ratio}(과거 사건 ${c.n}건).`
 }
 
 /** 비율 → 정수 퍼센트. 없으면 '—' */
@@ -604,4 +604,4 @@ export const tMark = (t: number | null | undefined, tStar: number, twoSided = fa
 export const ppDiff = (x: number | null | undefined) => (x == null ? '—' : `${fmtSigned(x * 100, 1)}%p`)
 
 /** 큰 움직임 표의 '아무 날이라면' 칸 둘째 줄: 유형 × 칸 단위의 과거 검증을 통과한 칸에만. 이 사건 하나에 대한 말이 아니다. 방향은 말하지 않는다 */
-export const plainDiffLine = (diff: boolean | null | undefined) => (diff ? '이 유형은 과거에 사건 뒤가 아무 날과 달랐다' : '')
+export const plainDiffLine = (diff: boolean | null | undefined) => (diff ? '이 유형은 과거에 사건 후가 전체 관측일과 유의하게 달랐다' : '')

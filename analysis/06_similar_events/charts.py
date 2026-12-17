@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 warnings.simplefilter("ignore")
 
-from common import AXIS, BLUE, GRAY, GRID, INK, MID, ORANGE, RED, SEC, frame, open_data, style
+from common import AXIS, BLUE, GRAY, GRID, INK, MID, ORANGE, RED, SEC, frame, open_data, style, yearfmt
 import matplotlib.dates as mdates
 import numpy as np
 import pandas as pd
@@ -34,7 +34,7 @@ CN = {"all": "유형만", "size": "크기만", "regime": "국면만", "both": "�
 CRIT = ("all", "size", "regime", "both")
 UN = {"percent": "%", "points": "p", "percentage points": "%p"}
 EVT = [("2008-09", "리먼", "center"), ("2020-03", "코로나", "right"), ("2022-02", "우크라", "left")]   # 코로나는 선 왼쪽, 우크라는 선 오른쪽에 써서 겹치지 않게
-DAG = "† 한국 통화정책의 크기는 회의일 국고채 1년 금리 변화라, 같은 날 같은 시장에서 잰 값이다(1일 칸은 미리 맞힌 것이 아니다)."
+DAG = "† 한국 통화정책의 크기는 회의일 국고채 1년 금리 변화라, 같은 날 같은 시장에서 잰 값이다(1일 조합은 사전에 예측한 것이 아니다)."
 SRC_T = {"us_mp": "Jarociński–Karadi 충격(CC BY 4.0)", "eu_mp": "Jarociński–Karadi 충격(CC BY 4.0)", "energy": "Känzig OPEC 발표 서프라이즈",
          "jp_mp": "일본은행·일본 재무성", "kr_mp": "한국은행", "trade": "미 연방관보"}
 
@@ -168,11 +168,11 @@ def main():
     tot = sum(ns.values())
     hi_t, lo_t = max(TY, key=lambda t: ns[t]), min(TY, key=lambda t: ns[t])
     if ns[hi_t] == ns[lo_t]:
-        title = "사건 창고에는 전체 %d건이 있고 유형마다 %d건으로 같다" % (tot, ns[hi_t])
+        title = "사건 카탈로그에는 전체 %d건이 있고 유형마다 %d건으로 같다" % (tot, ns[hi_t])
     else:
-        title = "사건 창고에는 전체 %d건이 있다. 가장 많은 유형은 %s(%d건), 가장 적은 유형은 %s(%d건)이다" % (tot, SH[hi_t], ns[hi_t], SH[lo_t], ns[lo_t])
+        title = "사건 카탈로그에는 전체 %d건이 있다. 가장 많은 유형은 %s(%d건), 가장 적은 유형은 %s(%d건)이다" % (tot, SH[hi_t], ns[hi_t], SH[lo_t], ns[lo_t])
     skp = ", ".join("%s %d건" % (SH[t], TT[t]["skipped"]) for t in TY if TT[t]["skipped"])
-    sub = ("유형(행)별 사건 날짜. 세로 눈금 하나 = 사건 하나. 같은 날 여러 유형의 사건이 있으면 각 행에 따로 센다. 국면 특징 7개가 모두 있는 사건만 센다"
+    sub = ("유형(행)별 사건 날짜. 세로 눈금 하나 = 사건 하나. 같은 날 여러 유형의 사건이 있으면 각 행에 따로 센다. 국면 변수 7개가 모두 있는 사건만 센다"
            + ("(빠진 사건: %s)." % skp if skp else "(빠진 사건 없음).") + " 오른쪽 = 유형별 건수와 첫·끝 사건 달.")
     W = 11.4
     H = top_in(W, title, sub, 0.3) + 0.5 * len(TY) + 0.5 + 0.5
@@ -187,7 +187,7 @@ def main():
     ax.set_ylim(len(TY) - 0.5, -0.6)
     ax.set_xlim(pd.Timestamp("2000-01-01"), pd.Timestamp(NOW["date"]) + pd.DateOffset(months=8))
     ax.xaxis.set_major_locator(mdates.YearLocator(2))
-    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    ax.xaxis.set_major_formatter(yearfmt)
     ax.tick_params(axis="y", length=0)
     fig.savefig(out("01_catalog.png"))
     NUM["fig1"] = {"total": tot, "types": {t: {"n": ns[t], "skipped": TT[t]["skipped"], "first": D1[t][0], "last": D1[t][-1]} for t in TY},
@@ -217,8 +217,8 @@ def main():
                 outb.append("%s(%s 쪽, 과거의 %.0f%% 위치)" % (FE[f]["label"], "높은" if nv > q3 else "낮은", 100 * s["pos"]))
         st2[f] = s
     nv_n = sum(s["now"] is not None for s in st2.values())
-    title = "지금(%s) 국면 특징 %d개 가운데 과거 사건 값의 25~75%% 띠 안에 든 것은 %d개다" % (NOW["date"], nv_n, inb)
-    sub = ("모든 유형의 사건을 날짜순으로 모아(같은 날짜에 여러 유형의 사건이 있으면 먼저 나온 유형의 값을 한 번만 쓴다) 특징마다 그린 값. 회색 띠 = 과거 사건 값의 25~75%%(%d개 날짜 기준), 점선 = 2008-09 리먼·2020-03 코로나·2022-02 우크라이나 전쟁, "
+    title = "지금(%s) 국면 변수 %d개 가운데 과거 사건 값의 25~75%% 띠 안에 든 것은 %d개다" % (NOW["date"], nv_n, inb)
+    sub = ("모든 유형의 사건을 날짜순으로 모아(같은 날짜에 여러 유형의 사건이 있으면 먼저 나온 유형의 값을 한 번만 쓴다) 변수마다 그린 값. 회색 띠 = 과거 사건 값의 25~75%%(%d개 날짜 기준), 점선 = 2008-09 리먼·2020-03 코로나·2022-02 우크라이나 전쟁, "
            "오른쪽 끝 점 = 지금 값(%s의 시장 마감 기준). 띠 밖: %s." % (len(PD), NOW["date"], "; ".join(outb) if outb else "없음"))
     W = 12.4
     fig = frame(W, top_in(W, title, sub, 0.3) + 5.0, title, sub, "자료: 한국은행 ECOS. 산출물 %s" % mid, left=0.6, right=0.3, bottom=0.45, pad=0.3, wspace=0.3, hspace=0.55)
@@ -238,7 +238,7 @@ def main():
             ax.annotate("%.2f" % s["now"], (nowx, s["now"]), xytext=(5, 0), textcoords="offset points", fontsize=7.5, color=INK, va="center", annotation_clip=False)
         ax.set_xlim(pd.Timestamp("2000-01-01"), nowx + pd.DateOffset(years=5))
         ax.xaxis.set_major_locator(mdates.YearLocator(10))
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+        ax.xaxis.set_major_formatter(yearfmt)
         ax.set_title("%s (%s)" % (FE[f]["label"], FE[f]["unit"]), fontsize=8.8, color=INK, loc="left", pad=14)
     axs.flat[-1].set_axis_off()
     fig.savefig(out("02_regime.png"))
@@ -255,9 +255,9 @@ def main():
     q5 = pd.Timestamp(qd) - pd.DateOffset(years=5)
     in5 = sum(pd.Timestamp(n["date"]) >= q5 for n in top3)
     su, qsz = TT["us_mp"]["unit"], rA["query"]["size"]
-    title = "질의일(%s)과 가장 가까운 이웃 %d건 가운데 질의일 앞 5년 안의 사건은 %d건이다" % (qd, len(top3), in5)
-    sub = ("예시 질의 = 미국 통화정책 사건 가운데 가장 최근(%s, 크기 %s%s). 기준 %s. 거리 = 크기와 국면 특징 7개의 차이를 각각 후보 사건의 표준편차로 나눠 절반씩 합친 값(작을수록 비슷). "
-           "후보 = 질의일보다 %d일 넘게 앞선 같은 유형 사건 %d건 전부(이웃의 뒤 기록이 질의일 전에 끝나게). 파란 점 = 가까운 %d건(번호 = 가까운 순서, 날짜는 오른쪽 목록)."
+    title = "기준 사건(%s)의 유사 사건 %d건 가운데 기준일 이전 5년 이내는 %d건이다" % (qd, len(top3), in5)
+    sub = ("예시 기준 사건 = 미국 통화정책 사건 가운데 가장 최근(%s, 크기 %s%s). 검색 기준 %s. 거리 = 크기와 국면 변수 7개의 차이를 각각 후보 사건의 표준편차로 나눠 절반씩 합친 값(작을수록 비슷). "
+           "후보 = 기준일보다 %d일 넘게 앞선 같은 유형 사건 %d건 전부(유사 사건의 이후 기록이 기준일 전에 끝나게). 파란 점 = 가까운 %d건(번호 = 가까운 순서, 날짜는 오른쪽 목록)."
            % (qd, ("%+.3f" % qsz) if qsz is not None else "없음", su, CN[rA["criterion"]], GAPD, nc, len(top3)))
     W = 11.4
     fig = frame(W, top_in(W, title, sub, 0.3) + 4.4, title, sub, src(["us_mp"]), left=0.8, right=2.3, bottom=0.55, pad=0.3)
@@ -265,7 +265,7 @@ def main():
     ax.plot(pd.to_datetime([n["date"] for n in nbA[K:]]), [n["distance"] for n in nbA[K:]], "o", color=GRAY, ms=3, mew=0, alpha=0.7)
     ax.plot(pd.to_datetime([n["date"] for n in top3]), [n["distance"] for n in top3], "o", color=BLUE, ms=6, mew=0, zorder=4)
     ax.axvline(pd.Timestamp(qd), color=SEC, ls="--", lw=1)
-    ax.text(pd.Timestamp(qd), 1.01, "질의일", transform=ax.get_xaxis_transform(), fontsize=8, color=INK, ha="right", va="bottom")
+    ax.text(pd.Timestamp(qd), 1.01, "기준일", transform=ax.get_xaxis_transform(), fontsize=8, color=INK, ha="right", va="bottom")
     ax.set_xlim(pd.Timestamp("2000-01-01"), pd.Timestamp(qd) + pd.DateOffset(months=6))
     offs = [(5, 4), (-9, 4), (5, -10), (-9, -10)]   # 번호는 점 둘레 네 자리를 돌아가며(무리 지은 점에서 겹치지 않게)
     for i, n in enumerate(top3):
@@ -275,7 +275,7 @@ def main():
         ax.text(1.02, 0.95 - 0.06 * i, "%2d   %s   %.2f" % (i + 1, n["date"], n["distance"]), transform=ax.transAxes, fontsize=8, color=INK, va="top")
     ax.set_ylim(0, max(n["distance"] for n in nbA) * 1.08)
     ax.xaxis.set_major_locator(mdates.YearLocator(2))
-    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    ax.xaxis.set_major_formatter(yearfmt)
     ax.set_ylabel("거리")
     fig.savefig(out("03_example_neighbors.png"))
     NUM["fig3"] = {"query": {"date": qd, "size": qsz, "features": rA["query"]["features"]}, "criterion": rA["criterion"], "n_candidates": nc, "gap_days": GAPD,
@@ -300,8 +300,8 @@ def main():
         a, lo_, hi_ = act[j], sm["min"][j], sm["max"][j]
         return None if (a is None or lo_ is None) else bool(lo_ <= a <= hi_)
 
-    leg = [Line2D([], [], color=GRAY, lw=0.9, label="이웃 %d건 각각" % K), Line2D([], [], color=INK, lw=1.7, marker="o", ms=3, label="이웃 중앙값"),
-           Line2D([], [], color=BLUE, lw=1.7, marker="o", ms=3.5, label="질의 사건의 실제 경로")]
+    leg = [Line2D([], [], color=GRAY, lw=0.9, label="유사 사건 %d건 각각" % K), Line2D([], [], color=INK, lw=1.7, marker="o", ms=3, label="유사 사건 중앙값"),
+           Line2D([], [], color=BLUE, lw=1.7, marker="o", ms=3.5, label="기준 사건의 실현 경로")]
     nb4 = r0["neighbors"]
     P4, n_in4, n_av4, hs4 = {}, 0, 0, set()
     for o in MK:
@@ -318,12 +318,12 @@ def main():
             hs4.add(HD[j])
     hh = "20영업일" if hs4 == {20} else ("·".join(str(h) for h in sorted(hs4)) + "영업일") if hs4 else ""
     if n_av4 == 0:
-        title = "질의 사건(%s)은 아직 뒤의 값이 없어 이웃의 범위와 견줄 수 없다" % qd
+        title = "기준 사건(%s)은 아직 사건 후 값이 없어 유사 사건의 범위와 비교할 수 없다" % qd
     else:
-        title = "실제 %s 값이 이웃 %d건의 최소~최대 범위 안에 든 패널은 %d개 가운데 %d개다" % (hh, len(nb4), len(MK), n_in4) if n_av4 == len(MK) else \
-            "실제 값이 있는 패널 %d개 가운데 가장 긴 시차(%s)의 값이 이웃 %d건의 최소~최대 범위 안에 든 것은 %d개다" % (n_av4, hh, len(nb4), n_in4)
-    sub = ("예시 질의 %s(미국 통화정책, %s)의 이웃 %d건이 사건 뒤 0·1·2·5·10·20영업일에 보인 변화. 0에서 0. 원/달러·KOSPI는 %%(100·ln 비율), 국고채 3년은 %%p. "
-           "시차마다 값이 없는 이웃은 그 점만 뺐다. 이웃의 최소~최대는 그 시차에서 값이 있는 이웃끼리 잰다. 후보 = 질의일보다 %d일 넘게 앞선 같은 유형 사건(%d건)." % (
+        title = "%s 실현값이 유사 사건 %d건의 최소~최대 범위 안에 든 패널은 %d개 가운데 %d개다" % (hh, len(nb4), len(MK), n_in4) if n_av4 == len(MK) else \
+            "실현값이 있는 패널 %d개 가운데 가장 긴 시계(%s)의 값이 유사 사건 %d건의 최소~최대 범위 안에 든 것은 %d개다" % (n_av4, hh, len(nb4), n_in4)
+    sub = ("예시 기준 사건 %s(미국 통화정책, %s)의 유사 사건 %d건이 사건 후 0·1·2·5·10·20영업일에 보인 변화. 0에서\u00a00. 원/달러·KOSPI는 %%(100·ln 비율), 국고채 3년은 %%p. "
+           "시계마다 값이 없는 유사 사건은 그 점만 뺐다. 유사 사건의 최소~최대는 그 시계에서 값이 있는 유사 사건끼리 잰다. 후보 = 기준일보다 %d일 넘게 앞선 같은 유형 사건(%d건)." % (
                qd, "크기 " + ("%+.3f%s" % (qsz, su) if qsz is not None else "없음"), len(nb4), GAPD, nc))
     W = 11.4
     fig = frame(W, top_in(W, title, sub, 0.3) + 3.7, title, sub, src(["us_mp"]), legend=leg, left=0.65, right=0.3, bottom=0.8, pad=0.3, wspace=0.28)
@@ -333,7 +333,7 @@ def main():
         sm = r0["summary"]["daily"][o]
         paths(ax, 0, HD, [n["daily"][o] for n in nb4 if n["daily"].get(o)], sm["median"], P4[o]["actual_path"], False)
         ax.set_title("%s (%s)" % (OD[o]["label"], UN[OD[o]["unit"]]), fontsize=9, color=INK, loc="left", pad=6)
-        ax.set_xlabel("사건 뒤 영업일")
+        ax.set_xlabel("사건 후 영업일")
     fig.savefig(out("04_example_market.png"))
     NUM["fig4"] = {"query": {"date": qd, "size": qsz}, "gap_days": GAPD, "n_candidates": nc, "inside": n_in4, "available": n_av4, "panels": P4,
                    "neighbors": [{"date": n["date"], "size": n["size"], "distance": n["distance"]} for n in nb4]}
@@ -358,12 +358,12 @@ def main():
             n_av5 += 1
             n_in5 += ins
     if n_av5 == len(PAN):
-        title = "실제 12개월 뒤(분기는 4분기 뒤) 값이 이웃 %d건의 최소~최대 범위 안에 든 지표는 %d개 가운데 %d개다" % (len(nb5), len(PAN), n_in5)
+        title = "12개월 뒤(분기는 4분기 뒤) 실현값이 유사 사건 %d건의 최소~최대 범위 안에 든 지표는 %d개 가운데 %d개다" % (len(nb5), len(PAN), n_in5)
     else:
-        title = "실제 값이 있는 지표 %d개 가운데 12개월 뒤(분기는 4분기 뒤) 값이 이웃 %d건의 최소~최대 범위 안에 든 것은 %d개다" % (n_av5, len(nb5), n_in5)
-    sub = ("예시 질의 %s(미국 통화정책, 크기 %s%s)의 이웃 %d건. 직전 달(분기) = −1에서 0, 0 = 사건이 든 달(분기). 월간은 0·1·3·6·12개월, 분기는 0·1·2·4분기 뒤. "
-           "계절 처리 = 1년 전 같은 기간의 변화를 뺀 값. 단위: %%, p = 지수 포인트, %%p. 월간·분기 값은 지금 고쳐진 값이다. 이웃의 최소~최대는 값이 있는 이웃끼리 잰다. "
-           "후보 = 질의일보다 %d일 넘게 앞선 같은 유형 사건(%d건)."
+        title = "실현값이 있는 지표 %d개 가운데 12개월 뒤(분기는 4분기 뒤) 값이 유사 사건 %d건의 최소~최대 범위 안에 든 것은 %d개다" % (n_av5, len(nb5), n_in5)
+    sub = ("예시 기준 사건 %s(미국 통화정책, 크기 %s%s)의 유사 사건 %d건. 직전 달(분기) = −1에서 0, 0 = 사건이 든 달(분기). 월간은 0·1·3·6·12개월, 분기는 0·1·2·4분기 뒤. "
+           "계절 처리 = 전년 동기 변화를 뺀 값. 단위: %%, p = 지수 포인트, %%p. 월간·분기 값은 개정된 현재 값이다. 유사 사건의 최소~최대는 값이 있는 유사 사건끼리 잰다. "
+           "후보 = 기준일보다 %d일 넘게 앞선 같은 유형 사건(%d건)."
            % (qd5, "%+.3f" % r5["query"]["size"] if r5["query"]["size"] is not None else "없음", su, len(nb5), GAPM, r5["n_candidates"]))
     W = 13.2
     fig = frame(W, top_in(W, title, sub, 0.3) + 5.6, title, sub, src(["us_mp"]), legend=leg, left=0.55, right=0.3, bottom=0.8, pad=0.3, wspace=0.32, hspace=0.75)
@@ -410,12 +410,12 @@ def main():
     R6, S6 = mean([G6[t]["regime"] for t in both_t]), mean([G6[t]["size"] for t in both_t])
     d6 = S6 - R6
     if abs(d6) < 0.05:
-        title = "국면으로 찾은 이웃과 크기로 찾은 이웃은 질의일에서 비슷한 거리에 있다(국면 %.1f년, 크기 %.1f년, %d개 유형 평균)" % (R6, S6, len(both_t))
+        title = "국면 기반 유사 사건과 크기 기반 유사 사건은 기준일에서 비슷한 거리에 있다(국면 %.1f년, 크기 %.1f년, %d개 유형 평균)" % (R6, S6, len(both_t))
     else:
-        title = "국면으로 찾은 이웃은 크기로 찾은 이웃보다 질의일에서 평균 %.1f년 더 %s(국면 %.1f년, 크기 %.1f년, %d개 유형 평균)" % (
+        title = "국면 기반 유사 사건은 크기 기반 유사 사건보다 기준일에서 평균 %.1f년 더 %s(국면 %.1f년, 크기 %.1f년, %d개 유형 평균)" % (
             abs(d6), "가깝다" if d6 > 0 else "멀다", R6, S6, len(both_t))
-    sub = ("유형마다 평가 대상 질의(특징이 완비되고 질의일보다 %d일 넘게 앞선 후보가 %d건 이상)를 걸어가며 이웃 %d건을 찾고, 질의일과 이웃 날짜의 시간 차(년)를 질의별로 평균한 뒤 유형 안에서 다시 평균. "
-           "(오른쪽) 크기 이웃과 국면 이웃의 겹침 = 자카드(공통 ÷ 합집합)의 유형 평균. %s는 크기가 없어 국면만 있다(크기·크기+국면 칸은 비웠다)."
+    sub = ("유형마다 평가 대상 기준 사건(국면 변수가 완비되고 기준일보다 %d일 넘게 앞선 후보가 %d건 이상)을 워크포워드로 평가하며 유사 사건 %d건을 찾고, 기준일과 유사 사건 날짜의 시간 차(년)를 기준 사건별로 평균한 뒤 유형 안에서 다시 평균. "
+           "(오른쪽) 크기 기반과 국면 기반 유사 사건의 겹침 = 자카드(교집합 ÷ 합집합)의 유형 평균. %s는 크기가 없어 국면만 있다(크기·크기+국면 값은 비웠다)."
            % (GAPD, MIN_PAST, K, "·".join(SH[t] for t in TY if not TT[t]["size"]) or "없음"))
     MC = {"size": ("s", ORANGE), "regime": ("o", BLUE), "both": ("D", INK)}
     leg6 = [Line2D([], [], marker=MC[c][0], color=MC[c][1], ls="", ms=6, label=CN[c]) for c in CS]
@@ -437,12 +437,12 @@ def main():
     axA.set_yticks(range(len(TY)), [SH[t] for t in TY], fontsize=9, color=INK)
     axA.set_ylim(len(TY) - 0.5, -0.6)
     axA.set_xlim(0, max(v for g in G6.values() for v in g.values() if v is not None) * 1.1)
-    axA.set_xlabel("질의일과 이웃 날짜의 평균 시간 차(년)")
+    axA.set_xlabel("기준일과 유사 사건 날짜의 평균 시간 차(년)")
     axA.tick_params(axis="y", length=0)
     axB.set_xlim(0, 1)
-    axB.set_xlabel("크기 이웃과 국면 이웃의 겹침(자카드 평균)")
-    axA.set_title("(왼쪽) 누가 이웃이 되나", fontsize=9, color=INK, loc="left", pad=6)
-    axB.set_title("(오른쪽) 두 기준의 이웃이 겹치나", fontsize=9, color=INK, loc="left", pad=6)
+    axB.set_xlabel("크기·국면 기반 유사 사건의 겹침(자카드 평균)")
+    axA.set_title("(왼쪽) 어떤 사건이 선택되나", fontsize=9, color=INK, loc="left", pad=6)
+    axB.set_title("(오른쪽) 두 기준의 유사 사건이 겹치나", fontsize=9, color=INK, loc="left", pad=6)
     fig.savefig(out("06_who_are_neighbors.png"))
     NUM["fig6"] = {"gap_years": G6, "jaccard": J6, "queries": N6, "mean_regime": R6, "mean_size": S6, "types_compared": both_t, "gap_days": GAPD, "min_past": MIN_PAST}
     lap(6)
@@ -477,7 +477,7 @@ def main():
             mk = [[(mf(CS7[c][t][o][h]) + ("†" if dag(c, t, o) else "") if CS7[c][t][o][h] else "") for o in MK for h in CH] for t in TY]
             heat(ax, M, colsd * len(MK), center, lim, rows=[SH[t] for t in TY], marks=mk, fs=7.5)
             col_heads(ax, [OD[o]["label"] for o in MK], len(CH))
-            ax.set_title("기준 %s" % CN[c] if c != "all" else "기준 유형만(이웃 = 후보 전체)", fontsize=9.5, color=INK, loc="left", pad=40)
+            ax.set_title("검색 기준 %s" % CN[c] if c != "all" else "검색 기준 유형만(유사 사건 = 후보 전체)", fontsize=9.5, color=INK, loc="left", pad=40)
         return axs
 
     # --- 7
@@ -491,12 +491,12 @@ def main():
         per7[c] = {"cells": len(L), "lt1": a_, "lt1_sig": b_, "gt1_sig": c_, "chance": 0.05 * len(L)}
         tot7, lt1, lt1s, gt1s = tot7 + len(L), lt1 + a_, lt1s + b_, gt1s + c_
     pb = per7["both"]
-    title = "화면 기준(크기+국면)에서 이웃 평균의 오차가 '변화 없음'보다 작은(비율 1 미만) 칸은 %d칸 가운데 %d칸이고 그 가운데 유의한 칸은 %d칸, 1을 넘으면서 유의한 칸은 %d칸이다" % (
+    title = "화면 기준(크기+국면)에서 유사 사건 평균의 MSE가 무변화 예측보다 작은(비율 1 미만) 조합은 %d개 가운데 %d개이고 그 가운데 유의한 조합은 %d개, 1을 넘으면서 유의한 조합은 %d개다" % (
         pb["cells"], pb["lt1"], pb["lt1_sig"], pb["gt1_sig"])
-    oth = ", ".join("%s %d칸 가운데 1 미만 %d칸(유의 %d칸), 1 초과 유의 %d칸" % (CN[c], per7[c]["cells"], per7[c]["lt1"], per7[c]["lt1_sig"], per7[c]["gt1_sig"]) for c in ("all", "size", "regime"))
-    sub = ("비율 = 이웃 평균의 제곱오차 평균 ÷ '변화 없음'(0)의 제곱오차 평균. 파랑(1 미만) = 이웃 평균이 낫다. 질의마다 걸어가며 평가(후보 = 질의일보다 %d일 넘게 앞선 사건, 후보 %d건 이상인 질의만), 이웃 %d건. "
-           "* = 디볼드–마리아노 |t| ≥ 1.96(오차 = 실제 − 이웃 평균, '유형만'은 후보 전체 평균, 사건 간 겹침은 반영하지 않았다). 화면 기준 칸 수 %d의 5%% = 우연으로 기대되는 별 %.1f칸. "
-           "다른 기준: %s. %s는 크기가 없어 '크기만'·'크기+국면' 칸을 비웠다. %s"
+    oth = ", ".join("%s %d개 조합 중 1 미만 %d개(유의 %d개), 1 초과 유의 %d개" % (CN[c], per7[c]["cells"], per7[c]["lt1"], per7[c]["lt1_sig"], per7[c]["gt1_sig"]) for c in ("all", "size", "regime"))
+    sub = ("MSE 비율 = 유사 사건 평균의 MSE ÷ 무변화 예측(0)의 MSE. 파랑(1 미만) = 유사 사건 평균이 낫다. 기준 사건마다 워크포워드로 평가(후보 = 기준일보다 %d일 넘게 앞선 사건, 후보 %d건 이상인 기준 사건만), 유사 사건 %d건. "
+           "* = 디볼드–마리아노 |t| ≥ 1.96(예측 오차 = 실현값 − 유사 사건 평균, '유형만'은 후보 전체 평균, 사건 간 겹침은 반영하지 않았다). 화면 기준 조합 수 %d의 5%% = 우연으로 기대되는 별 %.1f개. "
+           "다른 기준: %s. %s는 크기가 없어 '크기만'·'크기+국면' 조합을 비웠다. %s"
            % (GAPD, MIN_PAST, K, pb["cells"], pb["chance"], oth, "·".join(SH[t] for t in TY if not TT[t]["size"]) or "해당 유형 없음", DAG))
     W = 12.6
     fig = frame(W, top_in(W, title, sub, 1.0) + 6.8, title, sub, SRC_ALL, left=LW, right=0.3, bottom=0.4, pad=1.0, wspace=wsp(W, LW, 0.3, LW + 0.5), hspace=0.7)
@@ -511,9 +511,9 @@ def main():
     for c in CRIT:
         L = flat(c, lambda s: s["rank"])
         pos8[c] = {"cells": len(L), "sig_pos": sum(s["rank"] > 0 and s["star_rank"] for *_, s in L), "sig_neg": sum(s["rank"] < 0 and s["star_rank"] for *_, s in L)}
-    title = "이웃 움직임 크기의 순위가 실제와 유의하게 양(+)의 상관인 칸은 " + ", ".join("%s %d/%d칸" % (CN[c].split("(")[0], pos8[c]["sig_pos"], pos8[c]["cells"]) for c in CRIT) + "이다"
-    sub = ("|실제 변화|와 이웃 |변화| 평균의 스피어먼 순위 상관(질의 사건들 사이). '유형만'은 후보 전체의 |변화| 평균을 쓴다. 파랑 = 음, 빨강 = 양. * = |상관|×√(n−1) ≥ 1.96. "
-           "음의 쪽도 유의한 칸: " + ", ".join("%s %d칸" % (CN[c].split("(")[0], pos8[c]["sig_neg"]) for c in CRIT) + ". 우연이면 양 쪽 별은 칸 수의 약 2.5%%. 평가 설정은 그림 7과 같다(이웃 %d건). " % K + DAG)
+    title = "유사 사건 변동 크기와 실현값의 순위상관이 유의하게 양(+)인 조합은 " + ", ".join("%s %d/%d개" % (CN[c].split("(")[0], pos8[c]["sig_pos"], pos8[c]["cells"]) for c in CRIT) + "이다"
+    sub = ("|실현된 변화|와 유사 사건 |변화| 평균의 스피어먼 순위상관(기준 사건들 사이). '유형만'은 후보 전체의 |변화| 평균을 쓴다. 파랑 = 음, 빨강 = 양. * = |상관|×√(n−1) ≥ 1.96. "
+           "음의 쪽도 유의한 조합: " + ", ".join("%s %d개" % (CN[c].split("(")[0], pos8[c]["sig_neg"]) for c in CRIT) + ". 우연이면 양 쪽 별은 조합 수의 약 2.5%%. 평가 설정은 그림 7과 같다(유사 사건 %d건). " % K + DAG)
     fig = frame(W, top_in(W, title, sub, 1.0) + 6.8, title, sub, SRC_ALL, left=LW, right=0.3, bottom=0.4, pad=1.0, wspace=wsp(W, LW, 0.3, LW + 0.5), hspace=0.7)
     panel_grid(fig, lambda s: s["rank"], lambda s: "*" if s["star_rank"] else "", 0.0, 0.4)
     fig.savefig(out("08_backtest_size.png"))
@@ -540,11 +540,11 @@ def main():
     qd_, qm_ = mean(agg(CVd, "cover_iqr")), mean(agg(CVm, "cover_iqr", (BASE,)))
     ex_d, ex_m = mean(agg(CVd, "cover_exp")), mean(agg(CVm, "cover_exp", (BASE,)))   # 같은 분포라면 최소~최대가 담을 기대 비율(칸의 이웃 수로 칸마다 다르다)
     EXP = [(ex_d, ex_d / 2), (ex_m, ex_m / 2)]   # 사분위는 inclusive 분위수라 최소~최대 기대의 절반
-    title = ("이웃 최소~최대 범위가 실제 값을 담은 비율은 시장 일별 평균 %s(이웃과 같은 분포라면 약 %s), 주체 월간 평균 %s(약 %s)이고, 사분위 범위는 %s(약 %s), %s(약 %s)이다"
+    title = ("유사 사건 최소~최대 범위가 실현값을 포함한 비율은 시장 일별 평균 %s(유사 사건과 같은 분포라면 약 %s), 경제주체 월간 평균 %s(약 %s)이고, 사분위 범위는 %s(약 %s), %s(약 %s)이다"
              % (pct(md), pct(ex_d), pct(mm_), pct(ex_m), pct(qd_), pct(ex_d / 2), pct(qm_), pct(ex_m / 2)))
-    sub = ("기준 크기+국면, 이웃 %d건. 점 하나 = 유형 × 지표 × 시차 한 칸의 비율(왼쪽 시장 일별 3지표 × 시차 %s일, 오른쪽 주체 월간 %d지표 × 시차 %s개월), 마름모 = 유형 안 칸 평균. "
-           "파랑 = 이웃 최소~최대가 실제를 담은 비율, 주황 = 이웃 25~75%% 범위가 담은 비율. 점선 = 실제 값이 이웃과 같은 분포에서 나왔다면 기대되는 값(칸마다 이웃 수 n으로 (n−1)/(n+1), 사분위는 그 절반을 칸 평균). "
-           "기준금리는 변화가 0인 달이 대부분이라 경계를 포함해 세면 적중률이 부풀어, 평균·점선에서 빼고 빈 점으로 따로 표시했다. %s는 크기가 없어 국면만으로 찾았다."
+    sub = ("검색 기준 크기+국면, 유사 사건 %d건. 점 하나 = 유형 × 지표 × 시계 한 조합의 비율(왼쪽 시장 일별 3지표 × 시계 %s일, 오른쪽 경제주체 월간 %d지표 × 시계 %s개월), 마름모 = 유형 안 조합 평균. "
+           "파랑 = 유사 사건 최소~최대가 실현값을 포함한 비율, 주황 = 유사 사건 25~75%% 범위가 포함한 비율. 점선 = 실현값이 유사 사건과 같은 분포에서 나왔다면 기대되는 값(조합마다 유사 사건 수 n으로 (n−1)/(n+1), 사분위는 그 절반을 조합 평균). "
+           "기준금리는 변화가 0인 달이 대부분이라 경계를 포함해 세면 포함률이 부풀어, 평균·점선에서 빼고 빈 점으로 따로 표시했다. %s는 크기가 없어 국면만으로 찾았다."
            % (K, "·".join(map(str, CH)), len(OM), "·".join(map(str, HM9)), "·".join(SH[t] for t in TY if not TT[t]["size"]) or "해당 유형 없음"))
     leg9 = [Line2D([], [], marker="o", color=BLUE, ls="", ms=5, label="최소~최대 범위"), Line2D([], [], marker="o", color=ORANGE, ls="", ms=5, label="25~75% 범위"),
             Line2D([], [], marker="D", color=INK, ls="", ms=5, mfc="#ffffff", label="유형 안 평균(마름모)"),
@@ -555,7 +555,7 @@ def main():
     fig.legend(handles=leg9, loc="lower right", bbox_to_anchor=(1 - 0.3 / W, 0.34 / H), ncol=len(leg9), frameon=False, fontsize=8,
                labelcolor=SEC, handlelength=1.6, columnspacing=1.2)   # 범례가 넓어 출처 줄과 겹친다. 한 줄 위에 둔다
     axs = fig.subplots(1, 2, sharey=True, sharex=True)
-    for ax, CV, nm_, ex in zip(axs, (CVd, CVm), ("시장 일별", "주체 월간"), EXP):
+    for ax, CV, nm_, ex in zip(axs, (CVd, CVm), ("시장 일별", "경제주체 월간"), EXP):
         style(ax, "x")
         for i, t in enumerate(TY):
             for key, col, dy in (("cover", BLUE, -0.15), ("cover_iqr", ORANGE, 0.15)):
@@ -569,7 +569,7 @@ def main():
             ax.axvline(b, color=SEC, ls="--", lw=0.9)
             ax.text(b, 1.01, "같은 분포라면 약 %s" % pct(b), transform=ax.get_xaxis_transform(), fontsize=7.5, color=INK, ha="center", va="bottom")
         ax.set_xlim(0, 1.02)
-        ax.set_xlabel("이웃 범위가 실제 값을 담은 비율")
+        ax.set_xlabel("유사 사건 범위의 실현값 포함률")
         ax.set_title(nm_, fontsize=9.5, color=INK, loc="left", pad=18)
     axs[0].set_yticks(range(len(TY)), [SH9[t] for t in TY], fontsize=9, color=INK)
     axs[0].set_ylim(len(TY) - 0.5, -0.6)
@@ -599,10 +599,10 @@ def main():
     na10 = sum(1 for d in (P10, G10) for o in d for v in d[o].values() if v["ratio_all"] is not None)
     lz = sum(1 for d in (P10, G10) for o in d for v in d[o].values() if v["ratio_zero"] is not None and v["ratio_zero"] < 1)
     la = sum(1 for d in (P10, G10) for o in d for v in d[o].values() if v["ratio_all"] is not None and v["ratio_all"] < 1)
-    title = "이웃 평균의 오차가 후보 전체 평균보다 작은(비율 1 미만) 칸은 %d칸 가운데 %d칸이고, '변화 없음'보다 작은 칸은 %d칸 가운데 %d칸이다" % (na10, la, n10, lz)
-    sub = ("기준 크기+국면, 이웃 %d건, 유형 %d개를 합쳤다(유형별 제곱오차를 더해 비율을 냈다: 왼쪽 Σ(실제 − 이웃 평균)² ÷ Σ실제², 오른쪽 Σ(실제 − 이웃 평균)² ÷ Σ(실제 − 후보 전체 평균)²). "
-           "왼쪽('변화 없음'과 견줌)은 실질 GDP·소매판매·외환보유액처럼 추세가 있는 계열에서 추세만으로도 1 미만이 나올 수 있어, 이웃을 고른 효과는 오른쪽(후보 전체 평균과 견줌)으로 읽는다. "
-           "%s는 크기가 없어 국면만으로 찾은 이웃이다. 파랑(1 미만) = 이웃 평균이 낫다. 월간 지표 열 = 1·3·6·12개월, 맨 아래 실질 GDP는 분기 지표라 1·2·4분기를 3·6·12개월 열에 맞춰 놓았다. 계절 처리 = 1년 전 같은 기간의 변화를 뺀 값."
+    title = "유사 사건 평균의 MSE가 후보 전체 평균보다 작은(비율 1 미만) 조합은 %d개 가운데 %d개이고, 무변화 예측보다 작은 조합은 %d개 가운데 %d개다" % (na10, la, n10, lz)
+    sub = ("검색 기준 크기+국면, 유사 사건 %d건, 유형 %d개를 합쳤다(유형별 제곱오차를 더해 비율을 냈다: 왼쪽 Σ(실현값 − 유사 사건 평균)² ÷ Σ실현값², 오른쪽 Σ(실현값 − 유사 사건 평균)² ÷ Σ(실현값 − 후보 전체 평균)²). "
+           "왼쪽(무변화 예측과 비교)은 실질 GDP·소매판매·외환보유액처럼 추세가 있는 계열에서 추세만으로도 1 미만이 나올 수 있어, 유사 사건을 고른 효과는 오른쪽(후보 전체 평균과 비교)으로 읽는다. "
+           "%s는 크기가 없어 국면만으로 찾은 유사 사건이다. 파랑(1 미만) = 유사 사건 평균이 낫다. 월간 지표 열 = 1·3·6·12개월, 맨 아래 실질 GDP는 분기 지표라 1·2·4분기를 3·6·12개월 열에 맞춰 놓았다. 계절 처리 = 전년 동기 변화를 뺀 값."
            % (K, len(TY), "·".join(SH[t] for t in TY if not TT[t]["size"]) or "없음"))
     W = 10.8
     H = top_in(W, title, sub, 0.9) + 4.6 + 0.5
@@ -613,7 +613,7 @@ def main():
         heat(axs[0][k_], [[P10[o][h][key] for h in HM9] for o in OM], ["%d개월" % h for h in HM9], 1.0, 0.3, rows=rows_m if k_ == 0 else None, fs=8)
         gq = [[None] + [G10[o][h][key] if h in G10[o] else None for h in (1, 2, 4)] for o in OQ]
         heat(axs[1][k_], gq, ["", "1분기", "2분기", "4분기"], 1.0, 0.3, rows=[OQ[o]["label"] for o in OQ] if k_ == 0 else None, fs=8)
-        axs[0][k_].set_title("'변화 없음'과 견줌(비율)" if key == "ratio_zero" else "후보 전체 평균과 견줌(비율)", fontsize=9.5, color=INK, loc="left", pad=22)
+        axs[0][k_].set_title("무변화 예측과 비교(비율)" if key == "ratio_zero" else "후보 전체 평균과 비교(비율)", fontsize=9.5, color=INK, loc="left", pad=22)
     fig.savefig(out("10_agents_backtest.png"))
     NUM["fig10"] = {"cells_vs_zero": n10, "cells_vs_all": na10, "lt1_vs_zero": lz, "lt1_vs_all": la,
                     "monthly": {o: {str(h): v for h, v in d.items()} for o, d in P10.items()}, "quarterly": {o: {str(h): v for h, v in d.items()} for o, d in G10.items()}}

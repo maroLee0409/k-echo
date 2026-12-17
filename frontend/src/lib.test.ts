@@ -303,7 +303,7 @@ describe('자동 수집 한 줄', () => {
   it('간격·마지막(얼마 전)·다음·시장 자료, 꺼져 있거나 없으면 null', () => {
     const a = { enabled: true, interval_min: 10, last: '2026-11-25T07:32:00Z', next: '2026-11-25T07:42:00Z' }
     expect(autoLine(a, now)).toBe('자동 수집 10분마다 · 마지막 16:32 (3분 전) · 다음 16:42')
-    expect(autoLine({ ...a, market_last: '2026-11-25T07:00:00Z' }, now)).toBe('자동 수집 10분마다 · 마지막 16:32 (3분 전) · 다음 16:42 · 시장 자료 16:00')
+    expect(autoLine({ ...a, market_last: '2026-11-25T07:00:00Z' }, now)).toBe('자동 수집 10분마다 · 마지막 16:32 (3분 전) · 다음 16:42 · 시장 데이터 16:00')
     expect(autoLine({ ...a, last: null, next: null }, now)).toBe('자동 수집 10분마다 · 마지막 기록 없음')
     expect(autoLine({ ...a, enabled: false }, now)).toBe(null)
     expect(autoLine(undefined, now)).toBe(null)
@@ -400,7 +400,7 @@ describe('검토 반영 요약', () => {
   it('셋 다 비거나 키가 없으면 null', () => {
     expect(reviewSummary(undefined)).toBe(null)
     expect(reviewSummary({ excluded: [], added: [], unmatched: [] })).toBe(null)
-    expect(reviewSummary({ excluded: ['2025-04-02'], unmatched: ['2025-01-29', '2025-03-19'] })).toBe('검토 반영: 제외 1건, 추가 0건, 크기 자료가 없어 반영하지 못한 승인 2건')
+    expect(reviewSummary({ excluded: ['2025-04-02'], unmatched: ['2025-01-29', '2025-03-19'] })).toBe('검토 반영: 제외 1건, 추가 0건, 크기 데이터가 없어 반영하지 못한 승인 2건')
   })
   it('상태 이름은 API labels.status 우선', () => {
     expect(statusName({ auto: '자동 분류' }, 'auto')).toBe('자동 분류')
@@ -496,8 +496,8 @@ describe('이슈 상세', () => {
     expect(outcomeExtra({ label: 'x', unit: 'percent', start: '2000-02-01' }, '2000-01-04')).toBe('2000-02부터')
   })
   it('창 규칙과 표본 문구', () => {
-    expect(windowText('next_day', 1)).toBe('다음 영업일 창: 발표일 종가 → 1영업일 뒤 종가')
-    expect(windowText('same_day', 1)).toBe('당일 창: 전 영업일 종가 → 발표일 종가')
+    expect(windowText('next_day', 1)).toBe('다음 영업일 윈도우: 발표일 종가 → 1영업일 뒤 종가')
+    expect(windowText('same_day', 1)).toBe('당일 윈도우: 전 영업일 종가 → 발표일 종가')
     const t = { available: true, label: 'x', category: null, sample: { start: '2000-01', end: '2020-12' }, n_events: { main: 40, all: 50 } }
     expect(sampleText(t)).toBe('2000-01 ~ 2020-12, 사건 40건')
     expect(sampleText({ ...t, method: 'daily' as const })).toBe('2000-01 ~ 2020-12, 40일')
@@ -680,15 +680,15 @@ describe('유사 사건 화면 값', () => {
   it('요약 표 칸과 차트 낭독 문장', () => {
     expect(echoCell(sum, 0, '%')).toEqual({ est: '+0.12%', band: `[${MINUS}0.50, +0.90]`, up: '오른 사건 6/10' })
     expect(echoCell(sum, 1, '%')).toBe(null)
-    expect(echoSummary('원/달러 환율', '%', '1영업일 뒤', sum, 0)).toBe('원/달러 환율: 값이 있는 이웃 10개 가운데 1영업일 뒤까지 오른 사건 6개, 중앙값 +0.12%.')
-    expect(echoSummary('원/달러 환율', '%', '20영업일 뒤', sum, 1)).toBe('원/달러 환율: 20영업일 뒤에 값이 있는 이웃이 없다.')
+    expect(echoSummary('원/달러 환율', '%', '1영업일 뒤', sum, 0)).toBe('원/달러 환율: 값이 있는 유사 사건 10개 가운데 1영업일 뒤까지 오른 사건 6개, 중앙값 +0.12%.')
+    expect(echoSummary('원/달러 환율', '%', '20영업일 뒤', sum, 1)).toBe('원/달러 환율: 20영업일 뒤에 값이 있는 유사 사건이 없다.')
   })
   it('믿을 만한가 문장: 칸이 없으면 null, 값이 없으면 —', () => {
     expect(echoCheckLine('KOSPI', 1, undefined)).toBe(null)
     expect(echoCheckLine('KOSPI', 1, { n: 190, ratio_zero: 1.024, ratio_all: 0.99, cover: 0.8, rank: 0.2 }))
-      .toBe("KOSPI 1영업일: 이웃의 최소~최대 범위 안에 실제 값이 든 비율 80%, 이웃 평균의 제곱오차는 '변화 없음'으로 본 것의 1.02배(과거 사건 190건).")
-    expect(echoCheckLine('KOSPI', 1, { n: 190, ratio_zero: 1, ratio_all: 1, cover: 0.8, cover_exp: 0.82, rank: null })).toContain('비율 80%(이웃과 같은 분포라면 약 82%), ')
-    expect(echoCheckLine('KOSPI', 1, { n: 5, ratio_zero: null, ratio_all: null, cover: null, rank: null })).toContain('비율 —, 이웃 평균의 제곱오차는 \'변화 없음\'으로 본 것의 —(')
+      .toBe("KOSPI 1영업일: 유사 사건 최소~최대 범위 안에 실현값이 든 비율 80%, 유사 사건 평균의 제곱오차는 무변화 예측의 1.02배(과거 사건 190건).")
+    expect(echoCheckLine('KOSPI', 1, { n: 190, ratio_zero: 1, ratio_all: 1, cover: 0.8, cover_exp: 0.82, rank: null })).toContain('비율 80%(유사 사건과 같은 분포라면 약 82%), ')
+    expect(echoCheckLine('KOSPI', 1, { n: 5, ratio_zero: null, ratio_all: null, cover: null, rank: null })).toContain('비율 —, 유사 사건 평균의 제곱오차는 무변화 예측의 —(')
   })
 })
 
@@ -716,7 +716,7 @@ describe('아무 날과 견주기 표시', () => {
     expect(ppDiff(undefined)).toBe('—')
   })
   it('사건 뒤가 달랐다는 말은 ev_diff가 참일 때만', () => {
-    expect(plainDiffLine(true)).toBe('이 유형은 과거에 사건 뒤가 아무 날과 달랐다')
+    expect(plainDiffLine(true)).toBe('이 유형은 과거에 사건 후가 전체 관측일과 유의하게 달랐다')
     expect(plainDiffLine(false)).toBe('')
     expect(plainDiffLine(undefined)).toBe('')
   })

@@ -38,7 +38,7 @@ KS = (1, 3, 5, 10, 20)
 SEEDS = range(20)
 CRISIS = (("2008-09", "2009-06"), ("2020-02", "2020-06"))
 MAINS = ("text", "regime", "recent", "random", "joint")
-NM = {"text": "글 이웃", "regime": "국면 이웃(7단계 기준)", "recent": "최근 이웃(대조)", "random": "무작위 이웃(대조, 씨앗 %d개 평균)" % len(SEEDS), "joint": "글+국면 이웃 함께"}
+NM = {"text": "텍스트 기반", "regime": "국면 기반(7단계 기준)", "recent": "직전 사건(대조)", "random": "무작위 추출(대조, 시드 %d개 평균)" % len(SEEDS), "joint": "텍스트+국면 결합"}
 SEQ = LinearSegmentedColormap.from_list("seq", ["#ffffff", BLUE])
 COL = {"text": BLUE, "regime": ORANGE, "recent": GRAY}
 ck = lambda c: "%s_%d" % c   # noqa: E731
@@ -121,10 +121,10 @@ def main():
     LW = lambda names: 0.14 * max(len(x) for x in names) + 0.65   # noqa: E731
     SRC = lambda emb=None: ("자료: 연준, ECB, 일본은행, 미 연방관보(발표문), Jarociński–Karadi 충격(CC BY 4.0), 한국은행 ECOS. 산출물 %s, 임베딩 %s"   # noqa: E731
                            % (mid, emb or "%s(원문)" % embed.MAIN))
-    DEF = ("큰 움직임 = 사건 직전 관측에서 h영업일 뒤까지 |변화|가 지난 %d개 h영업일 |변화|의 %.0f%% 분위(평소 기준)를 넘는 것. M1 = 같은 유형 과거 사건 가운데 크게 움직인 비율(과거 비율)에 변동성 지표를 더한 로지스틱, "
-           "M2 = M1에 이웃 비율(이웃 k건 가운데 크게 움직인 비율)을 더한 모형. 걸어가며 맞춘다(각 사건은 그 사건 전에 끝난 사건만으로 맞춘 모형으로 평가). "
-           "Brier = (확률 − 실제)²의 평균, 변화율(%%) = 100·(Brier(M2) − Brier(M1)) ÷ Brier(M1), 음수 = 이웃이 M1보다 낫다. "
-           "t는 분기로 묶은 강건 t(M2 − M1 Brier 차이), * = |t| ≥ %.2f(여러 칸을 한꺼번에 본 보정 없음). 평가 사건 = 글이 있고 과거 후보 글이 %d건 이상인 사건이며, 견주는 모든 기준(글·국면·최근·무작위 씨앗·임베딩 파일 %d개)에서 이웃 비율이 나오는 사건(모두 같은 집합)."
+    DEF = ("큰 폭 변동 = 사건 직전 관측에서 h영업일 후까지 |변화|가 지난 %d개 h영업일 |변화|의 %.0f%% 분위(임계값)를 넘는 것. M1 = 같은 유형 과거 사건 가운데 큰 폭 변동이 있었던 비율(기저율)에 변동성 지표를 더한 로지스틱, "
+           "M2 = M1에 유사 사건 비율(유사 사건 k건 가운데 큰 폭 변동 비율)을 더한 모형. 워크포워드로 추정한다(각 사건은 그 사건 전에 끝난 사건만으로 추정한 모형으로 평가). "
+           "브라이어 점수 = (확률 − 실현값)²의 평균, 변화율(%%) = 100·(M2 브라이어 점수 − M1 브라이어 점수) ÷ M1 브라이어 점수, 음수 = 유사 사건 반영이 M1보다 낫다. "
+           "t는 분기 단위 군집 강건 t(M2 − M1 브라이어 점수 차이), * = |t| ≥ %.2f(다중검정 보정 없음). 평가 사건 = 텍스트가 있고 과거 후보 텍스트가 %d건 이상인 사건이며, 비교하는 모든 기준(텍스트·국면·직전·무작위 시드·임베딩 파일 %d개)에서 유사 사건 비율이 나오는 사건(모두 같은 집합)."
            % (big.WIN, 100 * big.Q, T, MINP, len(EMB)))
 
     # ---------- 계산 ----------
@@ -290,19 +290,19 @@ def main():
     for (t, _), ds in DD.items():
         for x in ds:
             kinds.setdefault(t, {}).setdefault(x["source"], set()).add(x["kind"])
-    kd = {t: " + ".join("%s %s" % (embed.LABEL[s], "·".join(sorted(k))) for s, k in sorted(kinds[t].items())) if t in kinds else "글 없음" for t in TY}
+    kd = {t: " + ".join("%s %s" % (embed.LABEL[s], "·".join(sorted(k))) for s, k in sorted(kinds[t].items())) if t in kinds else "텍스트 없음" for t in TY}
     notxt = [SH[t] for t in TY if nwt[t] == 0]
-    title = "공식 발표문이 있는 사건은 전체 %d건 가운데 %d건(%.0f%%)이고, 글이 있는 유형은 %d개, 글이 없는 유형은 %s이다" % (
+    title = "공식 발표문이 있는 사건은 전체 %d건 가운데 %d건(%.0f%%)이고, 텍스트가 있는 유형은 %d개, 텍스트가 없는 유형은 %s이다" % (
         sum(nev.values()), sum(nwt.values()), 100 * sum(nwt.values()) / sum(nev.values()), len(TY) - len(notxt), "·".join(notxt) if notxt else "없음")
     sub = ("유형별 사건 수(회색)와 그 가운데 발표문이 있는 사건 수(파랑). 사건마다 같은 날의 발표문 문서를 이어 임베딩한다. 출처별 문서 종류: %s. "
-           "한국은행·OPEC의 글은 이용 조건 때문에 쓰지 않는다." % "; ".join("%s = %s" % (SH[t], kd[t]) for t in TY))
+           "한국은행·OPEC의 발표문은 이용 조건 때문에 쓰지 않는다." % "; ".join("%s = %s" % (SH[t], kd[t]) for t in TY))
     W = 11.4
     fig, axs = grid(W, 1, 1, 0.55 * len(TY) + 0.4, LW(SH.values()), 1.3, 0.1, 0.1, title, sub, SRC(), pad=0.5, bottom=0.85)
     ax = style(axs[0][0], "x")
     for i, t in enumerate(TY):
         ax.barh(i, nev[t], color=GRAY, alpha=0.35, height=0.6)
         ax.barh(i, nwt[t], color=BLUE, height=0.6)
-        ax.text(nev[t] + 4, i, "%d / %d건" % (nwt[t], nev[t]) + ("  글 없음" if nwt[t] == 0 else ""), va="center", fontsize=8, color=INK)
+        ax.text(nev[t] + 4, i, "%d / %d건" % (nwt[t], nev[t]) + ("  텍스트 없음" if nwt[t] == 0 else ""), va="center", fontsize=8, color=INK)
     ax.set_yticks(range(len(TY)), [SH[t] for t in TY], color=INK, fontsize=8.5)
     ax.set_ylim(len(TY) - 0.5, -0.5)
     ax.set_xlim(0, max(nev.values()) * 1.18)
@@ -319,10 +319,10 @@ def main():
         TK.setdefault(str(k_).split("|")[0], []).append(int(n_))
     tstat = {t: {"n": len(TK[t]), "median": float(np.median(TK[t])), "max": int(max(TK[t])), "truncated": int(sum(x > mt for x in TK[t]))} for t in TY if t in TK}
     ntr, nall = sum(v["truncated"] for v in tstat.values()), sum(v["n"] for v in tstat.values())
-    title = ("잘린 글은 %d건(%.1f%%)이고, 글 길이의 중앙값은 유형별로 %.0f~%.0f토큰이다" % (ntr, 100 * ntr / nall, min(v["median"] for v in tstat.values()), max(v["median"] for v in tstat.values()))
-             if ntr else "잘린 글은 없고, 글 길이의 중앙값은 유형별로 %.0f~%.0f토큰이다" % (min(v["median"] for v in tstat.values()), max(v["median"] for v in tstat.values())))
+    title = ("잘린 텍스트는 %d건(%.1f%%)이고, 텍스트 길이의 중앙값은 유형별로 %.0f~%.0f토큰이다" % (ntr, 100 * ntr / nall, min(v["median"] for v in tstat.values()), max(v["median"] for v in tstat.values()))
+             if ntr else "잘린 텍스트는 없고, 텍스트 길이의 중앙값은 유형별로 %.0f~%.0f토큰이다" % (min(v["median"] for v in tstat.values()), max(v["median"] for v in tstat.values())))
     sub = ("사건마다 이어 붙인 발표문의 토큰 수(자르기 전, 주 모델 토크나이저). 상자 = 사분위, 주황 = 중앙값, 점 = 상자 밖 값. 세로 점선 = 읽는 한도 %d토큰(앞부분만 읽는다). 가로축은 로그 눈금. "
-           "오른쪽 숫자 = 한도를 넘어 잘린 글 수 / 글 수." % mt)
+           "오른쪽 숫자 = 한도를 넘어 잘린 텍스트 수 / 텍스트 수." % mt)
     W = 11.4
     fig, axs = grid(W, 1, 1, 0.55 * len(TY) + 0.4, LW(SH.values()), 1.3, 0.1, 0.1, title, sub, SRC(), pad=0.5, bottom=0.85)
     ax = style(axs[0][0], "x")
@@ -332,7 +332,7 @@ def main():
     ax.set_xlim(min(min(v) for v in TK.values()) * 0.7, xr * 2.2)
     for i, t in enumerate(TY):
         if t not in TK:
-            ax.text(ax.get_xlim()[0] * 1.1, i, "글 없음", va="center", fontsize=8, color=SEC)
+            ax.text(ax.get_xlim()[0] * 1.1, i, "텍스트 없음", va="center", fontsize=8, color=SEC)
             continue
         ax.boxplot([TK[t]], vert=False, positions=[i], widths=0.5, boxprops=dict(color=BLUE), medianprops=dict(color=ORANGE, lw=1.6), whiskerprops=dict(color=BLUE),
                    capprops=dict(color=BLUE), flierprops=dict(marker=".", mec=GRAY, ms=3))
@@ -340,22 +340,22 @@ def main():
     ax.axvline(mt, color=SEC, ls=":", lw=1)
     ax.set_yticks(range(len(TY)), [SH[t] for t in TY], color=INK, fontsize=8.5)
     ax.set_ylim(len(TY) - 0.5, -0.5)
-    ax.set_xlabel("글 길이(토큰)")
+    ax.set_xlabel("텍스트 길이(토큰)")
     fig.savefig(out("02_text_length.png"))
     NUM["fig2"] = {"max_tokens": mt, "by_type": tstat, "truncated": ntr, "texts": nall}
     lap(2)
 
     # ================= 3. 이웃은 얼마나 가까운 때의 사건인가 =================
-    SN = [("text", "글 이웃"), ("regime", "국면 이웃"), ("recent", "최근 이웃"), ("all", "모든 후보")]
+    SN = [("text", "텍스트 기반"), ("regime", "국면 기반"), ("recent", "직전 사건"), ("all", "모든 후보")]
     SC3 = dict(COL, all=INK)
     med = lambda ys: float(np.median(ys)) if ys else None   # noqa: E731
     Y3 = {t: {n: med(YR[t][n]) for n, _ in SN} for t in TYT}
     P3 = {n: med([x for t in TYT for x in YR[t][n]]) for n, _ in SN}
     Y3["전체"] = P3
-    title = ("글 이웃과 질의 사건 사이 햇수의 중앙값은 %.1f년으로 모든 후보 %.1f년보다 %s(국면 이웃 %.1f년, 최근 이웃 %.1f년)" %
+    title = ("텍스트 기반 유사 사건과 기준 사건 사이 햇수의 중앙값은 %.1f년으로 모든 후보 %.1f년보다 %s(국면 기반 유사 사건 %.1f년, 직전 사건 %.1f년)" %
              (P3["text"], P3["all"], "가깝다" if P3["text"] < P3["all"] else "멀거나 같다", P3["regime"], P3["recent"]))
-    sub = ("사건마다 이웃 %d건(모든 후보는 글 있는 후보 전부)과 질의 사건 사이의 햇수(날짜 차이 ÷ 365.25)를 모아 유형별 중앙값을 냈다. 최근 이웃 = 글 있는 후보 가운데 가장 최근 %d건. "
-           "글 이웃이 최근 사건만 고르는지, 아니면 오래된 사건도 고르는지를 본다. 평가 집합(그림 5와 같은 사건)의 사건만 센다." % (K, K))
+    sub = ("사건마다 유사 사건 %d건(모든 후보는 텍스트가 있는 후보 전부)과 기준 사건 사이의 햇수(날짜 차이 ÷ 365.25)를 모아 유형별 중앙값을 냈다. 직전 사건 = 텍스트가 있는 후보 가운데 가장 최근 %d건. "
+           "텍스트 기반 유사 사건이 최근 사건만 고르는지, 아니면 오래된 사건도 고르는지를 본다. 평가 집합(그림 5와 같은 사건)의 사건만 센다." % (K, K))
     W = 10.6
     names3 = [SH[t] for t in TYT] + ["전체"]
     fig, axs = grid(W, 1, 1, 0.55 * len(names3) + 0.4, LW(names3), 0.4, 0.1, 0.1, title, sub, SRC(), pad=0.5, bottom=0.85)
@@ -368,7 +368,7 @@ def main():
     ax.set_yticks(range(len(names3)), names3, color=INK, fontsize=8.5)
     ax.set_ylim(len(names3) - 0.4, -0.6)
     ax.set_xlim(0, max(v for r in Y3.values() for v in r.values()) * 1.1)
-    ax.set_xlabel("질의 사건과 이웃 사이 햇수의 중앙값(년)")
+    ax.set_xlabel("기준 사건과 유사 사건 사이 햇수의 중앙값(년)")
     fig.savefig(out("03_neighbor_age.png"))
     NUM["fig3"] = {"median_years": Y3, "pairs": {t: {n: len(YR[t][n]) for n, _ in SN} for t in TYT}}
     lap(3)
@@ -376,21 +376,21 @@ def main():
     # ================= 4. 이웃이 겹치는 정도 =================
     O4 = {t: {k: float(np.mean(v)) for k, v in OV[t].items()} | {"events": len(OV[t]["tr"])} for t in TYT}
     OP = {k: float(np.mean([x for t in TYT for x in OV[t][k]])) for k in ("tr", "tc", "exp_tr", "exp_tc")}
-    title = "글 이웃 %d건 가운데 국면 이웃과 평균 %.1f건, 최근 이웃과 평균 %.1f건이 겹친다(우연이면 각각 %.1f건, %.1f건)" % (K, OP["tr"], OP["tc"], OP["exp_tr"], OP["exp_tc"])
-    sub = ("사건마다 글 이웃 %d건과 국면 이웃·최근 이웃(대조군) %d건의 겹치는 수를 유형별로 평균했다. 검은 막대 = 우연히 겹칠 기대값(K² ÷ 후보 수의 평균; 국면은 모든 후보, 최근은 글 있는 후보 기준). "
+    title = "텍스트 기반 유사 사건 %d건 가운데 국면 기반과 평균 %.1f건, 직전 사건과 평균 %.1f건이 겹친다(우연이면 각각 %.1f건, %.1f건)" % (K, OP["tr"], OP["tc"], OP["exp_tr"], OP["exp_tc"])
+    sub = ("사건마다 텍스트 기반 유사 사건 %d건과 국면 기반 유사 사건·직전 사건(대조군) %d건의 겹치는 수를 유형별로 평균했다. 검은 막대 = 우연히 겹칠 기대값(K² ÷ 후보 수의 평균; 국면은 모든 후보, 직전 사건은 텍스트가 있는 후보 기준). "
            "평가 집합의 사건만 센다." % (K, K))
     W = 10.6
     fig, axs = grid(W, 1, 1, 0.8 * len(TYT) + 0.4, LW(SH.values()), 1.0, 0.1, 0.1, title, sub, SRC(), pad=0.5, bottom=0.85)
     ax = style(axs[0][0], "x")
     for i, t in enumerate(TYT):
-        for dy, (k, ek, col, lab) in zip((-0.18, 0.18), (("tr", "exp_tr", BLUE, "국면 이웃과"), ("tc", "exp_tc", ORANGE, "최근 이웃과"))):
+        for dy, (k, ek, col, lab) in zip((-0.18, 0.18), (("tr", "exp_tr", BLUE, "국면 기반과"), ("tc", "exp_tc", ORANGE, "직전 사건과"))):
             ax.barh(i + dy, O4[t][k], height=0.3, color=col)
             ax.plot([O4[t][ek]] * 2, [i + dy - 0.15, i + dy + 0.15], color=INK, lw=2)
             ax.text(max(O4[t][k], O4[t][ek]) + 0.1, i + dy, "%s %.1f" % (lab, O4[t][k]), va="center", fontsize=7.5, color=col)
     ax.set_yticks(range(len(TYT)), [SH[t] for t in TYT], color=INK, fontsize=8.5)
     ax.set_ylim(len(TYT) - 0.4, -0.6)
     ax.set_xlim(0, K * 1.05)
-    ax.set_xlabel("글 이웃 %d건 가운데 겹친 건수(평균)" % K)
+    ax.set_xlabel("텍스트 기반 유사 사건 %d건 중 겹친 건수(평균)" % K)
     fig.savefig(out("04_overlap.png"))
     NUM["fig4"] = {"by_type": O4, "pooled_mean": OP, "k": K}
     lap(4)
@@ -399,11 +399,11 @@ def main():
     names5 = [NM[n] for n in MAINS]
     M5 = [[R[n][c]["change_pct"] if R[n][c] else None for c in CELLS] for n in MAINS]
     Mk5 = [[(star(R[n][c]) + ("\n(%+.1f~%+.1f)" % (R[n][c]["change_min"], R[n][c]["change_max"]) if n == "random" and R[n][c] else "")) if R[n][c] else "" for c in CELLS] for n in MAINS]
-    title = "글 이웃을 더해 M1보다 유의하게 나아진 칸은 6칸 가운데 %d칸이고, 6칸 평균 변화율은 글 이웃 %+.1f%%, 국면 이웃 %+.1f%%, 최근 이웃 %+.1f%%, 무작위 %+.1f%%이다" % (
+    title = "텍스트 기반 유사 사건을 더해 M1보다 유의하게 나아진 조합은 6개 중 %d개이고, 6개 조합 평균 변화율은 텍스트 기반 %+.1f%%, 국면 기반 %+.1f%%, 직전 사건 %+.1f%%, 무작위 추출 %+.1f%%이다" % (
         PASS["text"], mchg(R["text"]), mchg(R["regime"]), mchg(R["recent"]), mchg(R["random"]))
-    sub = ("칸 안 숫자 = Brier 변화율(%%), 파랑 = 이웃이 M1보다 낫다. 같은 사건 집합(칸마다 n = %s건)에서 이웃 고르는 기준만 바꿨다. 글 이웃 = 임베딩 유사도가 큰 같은 유형 과거 사건 %d건. "
-           "최근·무작위 이웃은 글 있는 후보에서 고른 대조군(무작위는 씨앗 %d개 평균, 괄호 = 씨앗 사이 최소~최대, t는 평균). 글+국면 = 글 이웃 비율과 국면 이웃 비율을 둘 다 넣은 모형. "
-           "M1 통과 칸(t ≤ −%.2f): 글 %d, 국면 %d, 최근 %d, 무작위 %d, 결합 %d. %s" % (
+    sub = ("셀 안 숫자 = 브라이어 점수 변화율(%%), 파랑 = 유사 사건 반영이 M1보다 낫다. 같은 사건 집합(조합마다 n = %s건)에서 유사 사건 고르는 기준만 바꿨다. 텍스트 기반 유사 사건 = 임베딩 유사도가 큰 같은 유형 과거 사건 %d건. "
+           "직전 사건·무작위 추출은 텍스트가 있는 후보에서 고른 대조군(무작위 추출은 시드 %d개 평균, 괄호 = 시드 사이 최소~최대, t는 평균). 텍스트+국면 = 텍스트 기반 유사 사건 비율과 국면 기반 유사 사건 비율을 둘 다 넣은 모형. "
+           "M1 통과 조합(t ≤ −%.2f): 텍스트 %d, 국면 %d, 직전 %d, 무작위 %d, 결합 %d. %s" % (
                "·".join(str(R["text"][c]["n"]) for c in CELLS), K, len(SEEDS), T, *(PASS[n] for n in MAINS), DEF))
     W = 12.6
     fig, axs = grid(W, 1, 1, 0.66 * len(MAINS), LW(names5), 0.3, 0.1, 0.1, title, sub, SRC(), pad=0.9, bottom=0.4)
@@ -425,13 +425,13 @@ def main():
     # ================= 6. 유형별 =================
     TXT = [t for t in TY if nwt[t] > 0]
     TS = {t: stats_ty(W_["text"], t) for t in TXT}
-    rows6 = ["전체(글 있는 유형 합)"] + [SH[t] for t in TXT]
+    rows6 = ["전체(텍스트 있는 유형 합)"] + [SH[t] for t in TXT]
     M6 = [[R["text"][c]["change_pct"] if R["text"][c] else None for c in CELLS]] + [[TS[t][c]["change_pct"] if TS[t][c] else None for c in CELLS] for t in TXT]
     Mk6 = [[star(R["text"][c]) for c in CELLS]] + [[star(TS[t][c]) for c in CELLS] for t in TXT]
     cells6 = [x for t in TXT for x in TS[t].values() if x]
     n_sig6, n_wor6 = sum(sig(x) for x in cells6), sum(worse(x) for x in cells6)
-    title = "유형별로 글 이웃이 M1보다 유의하게 나아진 칸은 %d칸, 유의하게 나빠진 칸은 %d칸이다(값이 있는 %d칸 가운데)" % (n_sig6, n_wor6, len(cells6))
-    sub = ("글 이웃 기준의 Brier 변화율(%%)을 글이 있는 유형 × 6칸으로 나눴다. 평가 행이 %d건 미만인 유형·칸은 비웠다(—). 글이 없는 유형(%s)은 행이 없다. 파랑 = 이웃이 M1보다 낫다. %s"
+    title = "유형별로 텍스트 기반 유사 사건이 M1보다 유의하게 나아진 조합은 %d개, 유의하게 나빠진 조합은 %d개다(값이 있는 %d개 조합 가운데)" % (n_sig6, n_wor6, len(cells6))
+    sub = ("텍스트 기반 유사 사건 기준의 브라이어 점수 변화율(%%)을 텍스트가 있는 유형 × 6개 조합으로 나눴다. 평가 행이 %d건 미만인 유형·조합은 비웠다(—). 텍스트가 없는 유형(%s)은 행이 없다. 파랑 = 유사 사건 반영이 M1보다 낫다. %s"
            % (events.MIN_EVENTS, "·".join(notxt) if notxt else "없음", DEF))
     W = 12.6
     fig, axs = grid(W, 1, 1, 0.5 * len(rows6), LW(rows6), 0.3, 0.1, 0.1, title, sub, SRC(), pad=0.8, bottom=0.4)
@@ -449,10 +449,10 @@ def main():
     off = [O7[i][j] for i in range(len(mods)) for j in range(len(mods)) if i != j and O7[i][j] is not None]
     P7 = {nm: npass(MS[(nm, False)]) for nm in mods}
     C7m = {nm: mchg(MS[(nm, False)]) for nm in mods}
-    title = ("임베딩 모델 %d개의 글 이웃이 M1보다 유의하게 나아진 칸은 %s이고, 모델 사이 이웃은 평균 %.1f~%.1f건(%d건 중) 겹친다" % (
-        len(mods), ", ".join("%s %d칸" % (nm, P7[nm]) for nm in mods), min(off), max(off), K)) if off else (
-        "임베딩 모델 %d개의 글 이웃이 M1보다 유의하게 나아진 칸은 %s이다" % (len(mods), ", ".join("%s %d칸" % (nm, P7[nm]) for nm in mods)))
-    sub = ("왼쪽 = 모델별 글 이웃(원문)의 Brier 변화율(%%), 파랑 = 이웃이 M1보다 낫다. 6칸 평균: %s. 오른쪽 = 모델 사이 글 이웃 %d건의 평균 겹침 건수(평가 사건 기준). 없는 임베딩 파일은 건너뛴다. %s"
+    title = ("임베딩 모델 %d개의 텍스트 기반 유사 사건이 M1보다 유의하게 나아진 조합은 %s이고, 모델 사이 유사 사건은 평균 %.1f~%.1f건(%d건 중) 겹친다" % (
+        len(mods), ", ".join("%s %d개" % (nm, P7[nm]) for nm in mods), min(off), max(off), K)) if off else (
+        "임베딩 모델 %d개의 텍스트 기반 유사 사건이 M1보다 유의하게 나아진 조합은 %s이다" % (len(mods), ", ".join("%s %d개" % (nm, P7[nm]) for nm in mods)))
+    sub = ("왼쪽 = 모델별 텍스트 기반 유사 사건(원문)의 브라이어 점수 변화율(%%), 파랑 = 유사 사건 반영이 M1보다 낫다. 6개 조합 평균: %s. 오른쪽 = 모델 사이 텍스트 기반 유사 사건 %d건의 평균 겹침 건수(평가 사건 기준). 없는 임베딩 파일은 건너뛴다. %s"
            % (", ".join("%s %+.1f%%" % (nm, C7m[nm]) for nm in mods), K, DEF))
     W = 13.2
     fig, axs = two(W, len(mods), title, sub, SRC("·".join("%s(원문)" % n for n in mods)), [6.6, 2.6], LW(mods), pad=1.1)
@@ -466,19 +466,19 @@ def main():
 
     # ================= 8. 가린 글과 원문 =================
     ks8 = [(nm, mk) for nm in mods for mk in (False, True) if (nm, mk) in EMB]
-    rows8 = ["%s %s" % (nm, "가린 글" if mk else "원문") for nm, mk in ks8]
+    rows8 = ["%s %s" % (nm, "마스킹" if mk else "원문") for nm, mk in ks8]
     M8 = [[MS[k_][c]["change_pct"] if MS[k_][c] else None for c in CELLS] + [mchg(MS[k_])] for k_ in ks8]
     Mk8 = [[star(MS[k_][c]) for c in CELLS] + [""] for k_ in ks8]
     OM = {nm: ovl((nm, False), (nm, True)) if (nm, True) in EMB else None for nm in mods}
     M8b = [[OM[nm] if mk else None] for nm, mk in ks8]
     mo = [v for v in OM.values() if v is not None]
-    title = ("가린 글로 찾은 이웃의 6칸 평균 변화율은 %s(원문 %s)이고, 원문 이웃과 평균 %.1f건(%d건 중) 겹친다" % (
+    title = ("마스킹한 텍스트로 찾은 유사 사건의 6개 조합 평균 변화율은 %s(원문 %s)이고, 원문 유사 사건과 평균 %.1f건(%d건 중) 겹친다" % (
         ", ".join("%s %+.1f%%" % (nm, mchg(MS[(nm, True)])) for nm in mods if (nm, True) in EMB),
-        ", ".join("%s %+.1f%%" % (nm, mchg(MS[(nm, False)])) for nm in mods if (nm, True) in EMB), float(np.mean(mo)), K)) if mo else "가린 글 임베딩 파일이 없다"
-    sub = ("가린 글 = 달·요일 이름, 숫자, 문장 처음이 아닌 대문자 낱말을 가린 글(날짜·숫자·고유명사로 이웃이 고른 것을 줄이려는 점검). 왼쪽 = 원문·가린 글의 Brier 변화율(%%)과 6칸 평균(맨 오른쪽 열), "
-           "오른쪽 = 같은 모델에서 원문 이웃과 가린 글 이웃 %d건의 평균 겹침(가린 글 줄에만 적는다). 파랑 = 이웃이 M1보다 낫다. %s" % (K, DEF))
+        ", ".join("%s %+.1f%%" % (nm, mchg(MS[(nm, False)])) for nm in mods if (nm, True) in EMB), float(np.mean(mo)), K)) if mo else "마스킹한 텍스트 임베딩 파일이 없다"
+    sub = ("마스킹한 텍스트 = 달·요일 이름, 숫자, 문장 처음이 아닌 대문자 낱말을 마스킹한 텍스트(날짜·숫자·고유명사로 유사 사건이 선정되는 것을 줄이려는 점검). 왼쪽 = 원문·마스킹한 텍스트의 브라이어 점수 변화율(%%)과 6개 조합 평균(맨 오른쪽 열), "
+           "오른쪽 = 같은 모델에서 원문 유사 사건과 마스킹한 텍스트 유사 사건 %d건의 평균 겹침(마스킹 줄에만 적는다). 파랑 = 유사 사건 반영이 M1보다 낫다. %s" % (K, DEF))
     W = 13.2
-    fig, axs = two(W, len(ks8), title, sub, SRC("·".join("%s(원문·가린 글)" % n for n in mods)), [7.2, 1.6], LW(rows8), row_h=0.46, pad=1.1)
+    fig, axs = two(W, len(ks8), title, sub, SRC("·".join("%s(원문·마스킹)" % n for n in mods)), [7.2, 1.6], LW(rows8), row_h=0.46, pad=1.1)
     heat(axs[0], M8, HCOLS + ["평균"], 0, plim(M8, 2.0), rows=rows8, marks=Mk8, fmt="%+.1f", fs=8)
     col_heads(axs[0], sers + [""], len(HS))
     heat(axs[1], M8b, ["겹침"], K / 2, K / 2, fmt="%.1f", fs=8, cmap=SEQ)
@@ -493,20 +493,20 @@ def main():
     PS9 = {n: [npass(KR[k][n]) for k in KS] for n in COL}
     fz = lambda f, x: {"-0.0": "+0.0"}.get(f % x, f % x)   # noqa: E731  반올림해 0이면 부호 없이 +0.0
     rg = lambda lo, hi_, f: fz(f, lo) if fz(f, lo) == fz(f, hi_) else fz(f, lo) + "~" + fz(f, hi_)   # noqa: E731  최소·최대가 같으면 값 하나
-    title = "k를 %d에서 %d까지 바꿔도 글 이웃의 6칸 평균 변화율은 %s%%이고, M1 통과 칸은 %s칸이다" % (
+    title = "k를 %d에서 %d까지 바꿔도 텍스트 기반 유사 사건의 6개 조합 평균 변화율은 %s%%이고, M1 통과 조합은 %s개다" % (
         KS[0], KS[-1], rg(min(CH9["text"]), max(CH9["text"]), "%+.1f"), rg(min(PS9["text"]), max(PS9["text"]), "%d"))
-    sub = ("이웃 수 k를 바꿔 견줬다. 평가 사건은 k = %d 기준 평가 집합 가운데 그 k에서 세 기준 모두 이웃 비율이 나오는 사건이다(k가 작으면 과거 기준이 없는 이웃만 뽑힌 사건이 빠진다. 빠진 수는 numbers.json의 set_dropped_by_k). 왼쪽 = 6칸 평균 Brier 변화율(%%, 음수 = 이웃이 M1보다 낫다), 오른쪽 = M1보다 유의하게 나아진 칸 수(t ≤ −%.2f, 6칸 중). "
-           "k가 작으면 이웃 비율이 몇 가지 값뿐이다. 최근 이웃은 글 있는 후보 가운데 가장 최근 k건. 값은 k마다 걸어가며 다시 맞춘 것이다. %s" % (K, T, DEF))
+    sub = ("유사 사건 수 k를 바꿔 비교했다. 평가 사건은 k = %d 기준 평가 집합 가운데 그 k에서 세 기준 모두 유사 사건 비율이 나오는 사건이다(k가 작으면 임계값이 없는 유사 사건만 뽑힌 사건이 빠진다. 빠진 수는 numbers.json의 set_dropped_by_k). 왼쪽 = 6개 조합 평균 브라이어 점수 변화율(%%, 음수 = 유사 사건 반영이 M1보다 낫다), 오른쪽 = M1보다 유의하게 나아진 조합 수(t ≤ −%.2f, 6개 중). "
+           "k가 작으면 유사 사건 비율이 몇 가지 값뿐이다. 직전 사건은 텍스트가 있는 후보 가운데 가장 최근 k건. 값은 k마다 워크포워드로 다시 추정한 것이다. %s" % (K, T, DEF))
     W = 11.4
     fig, axs = grid(W, 1, 2, 3.4, 0.8, 0.3, 0.8, 0.1, title, sub, SRC(), pad=0.9, bottom=0.95)
-    for ax, D, yl in zip(axs[0], (CH9, PS9), ("6칸 평균 Brier 변화율(%)", "M1보다 나아진 칸 수")):
+    for ax, D, yl in zip(axs[0], (CH9, PS9), ("6개 조합 평균 브라이어 점수 변화율(%)", "M1보다 나아진 조합 수")):
         style(ax, "y")
         for n in COL:
             ax.plot(range(len(KS)), D[n], "-o", color=COL[n], lw=1.6, ms=5)
         ax.axhline(0, color=SEC, lw=0.8)
         ax.set_xticks(range(len(KS)), [str(k) for k in KS])
         ax.set_xlim(-0.2, len(KS) - 1 + 0.2)
-        ax.set_xlabel("이웃 수 k")
+        ax.set_xlabel("유사 사건 수 k")
         ax.set_ylabel(yl)
     axs[0][1].set_ylim(-0.3, len(CELLS) + 0.3)   # 칸 수는 0~6의 정수다
     axs[0][1].set_yticks(range(len(CELLS) + 1))
@@ -518,15 +518,15 @@ def main():
     lap(9)
 
     # ================= 10. 점수 하나만의 구분력 =================
-    SC10 = [("과거 비율(M0)", lambda c: R["text"][c]["auc"]["m0"]), ("변동성 지표", lambda c: R["text"][c]["auc"]["v"]), ("글 이웃 비율", lambda c: R["text"][c]["auc"]["e"]),
-            ("국면 이웃 비율", lambda c: R["regime"][c]["auc"]["e"]), ("최근 이웃 비율", lambda c: R["recent"][c]["auc"]["e"]), ("무작위 이웃 비율(평균)", lambda c: R["random"][c]["auc"]["e"])]
+    SC10 = [("기저율(M0)", lambda c: R["text"][c]["auc"]["m0"]), ("변동성 지표", lambda c: R["text"][c]["auc"]["v"]), ("텍스트 기반 유사 사건 비율", lambda c: R["text"][c]["auc"]["e"]),
+            ("국면 기반 유사 사건 비율", lambda c: R["regime"][c]["auc"]["e"]), ("직전 사건 비율", lambda c: R["recent"][c]["auc"]["e"]), ("무작위 추출 비율(평균)", lambda c: R["random"][c]["auc"]["e"])]
     M10 = [[f(c) for c in CELLS] for _, f in SC10]
     mA = {nm: mean(M10[i]) for i, (nm, _) in enumerate(SC10)}
     best = max(mA, key=lambda k: mA[k])
-    title = "6칸 평균 AUC는 글 이웃 비율 %.2f, 국면 이웃 비율 %.2f, 최근 이웃 비율 %.2f이고, 가장 높은 점수는 %s(%.2f)이다" % (
-        mA["글 이웃 비율"], mA["국면 이웃 비율"], mA["최근 이웃 비율"], best, mA[best])
-    sub = ("점수 하나만으로 큰 움직임이 난 사건을 가려내는 정도(AUC, 0.5 = 구별 못함, 1 = 완전히 구별, 파랑 = 더 잘 구별). 같은 평가 사건(그림 5와 같은 집합)의 행에서 견줬다. "
-           "이웃 비율 = 이웃 %d건 가운데 큰 움직임 비율(이웃 기준만 다르다). 무작위는 씨앗 %d개의 AUC 평균. %s" % (K, len(SEEDS), DEF))
+    title = "6개 조합 평균 AUC는 텍스트 기반 유사 사건 비율 %.2f, 국면 기반 유사 사건 비율 %.2f, 직전 사건 비율 %.2f이고, 가장 높은 점수는 %s(%.2f)이다" % (
+        mA["텍스트 기반 유사 사건 비율"], mA["국면 기반 유사 사건 비율"], mA["직전 사건 비율"], best, mA[best])
+    sub = ("점수 하나만으로 큰 폭 변동이 난 사건을 판별하는 정도(AUC, 0.5 = 판별 못함, 1 = 완전히 판별, 파랑 = 더 잘 판별). 같은 평가 사건(그림 5와 같은 집합)의 행에서 비교했다. "
+           "유사 사건 비율 = 유사 사건 %d건 가운데 큰 폭 변동 비율(유사 사건 선정 기준만 다르다). 무작위 추출은 시드 %d개의 AUC 평균. %s" % (K, len(SEEDS), DEF))
     names10 = [nm for nm, _ in SC10]
     W = 12.6
     fig, axs = grid(W, 1, 1, 0.5 * len(names10), LW(names10), 0.3, 0.1, 0.1, title, sub, SRC(), pad=0.8, bottom=0.4)

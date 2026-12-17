@@ -28,11 +28,11 @@ LEAD = 240                               # 화면에 싣는 첫머리 글자 수
 DOCS = 3                                 # 사건마다 화면에 싣는 문서 수
 LABEL = {"fed": "Federal Reserve Board", "ecb": "European Central Bank", "boj": "Bank of Japan", "fedreg": "Federal Register"}
 LIMITS = [
-    "글이 비슷하다는 것은 임베딩 모델이 잰 유사도다. 내용을 이해해서 고른 것이 아니다.",
-    "글은 공식 발표문만 쓴다(연준 성명, ECB 결정문과 기자회견 모두발언, 일본은행 성명, 미국 연방관보의 포고문·행정명령). "
-    "한국은행과 OPEC의 글은 이용 조건 때문에 쓰지 않는다.",
+    "텍스트가 비슷하다는 것은 임베딩 모델이 잰 유사도다. 내용을 이해해서 고른 것이 아니다.",
+    "텍스트는 공식 발표문만 쓴다(연준 성명, ECB 결정문과 기자회견 모두발언, 일본은행 성명, 미국 연방관보의 포고문·행정명령). "
+    "한국은행과 OPEC의 텍스트는 이용 조건 때문에 쓰지 않는다.",
     "발표문은 앞 %d토큰까지만 읽는다." % MAX_TOKENS,
-    "임베딩 모델은 사건 뒤에 나온 글로도 학습됐을 수 있다. 그래서 과거 검증이 실제보다 좋게 나올 수 있다.",
+    "임베딩 모델은 사건 후에 나온 텍스트로도 학습됐을 수 있다. 그래서 표본 외 검증이 실제보다 좋게 나올 수 있다.",
 ]
 
 _FULL = "January|February|March|April|May|June|July|August|September|October|November|December"

@@ -16,7 +16,7 @@ import textwrap
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from common import AXIS, BLUE, GRAY, GRID, INK, MID, RED, SEC, SRC, frame, open_data, r4, sg, style
+from common import AXIS, BLUE, GRAY, GRID, INK, MID, RED, SEC, SRC, frame, open_data, r4, sg, style, yearfmt
 import datetime
 import matplotlib.dates as mdates
 import numpy as np
@@ -65,7 +65,7 @@ def colorbar(fig, rect):
     cb = fig.colorbar(im, cax=cax, orientation="horizontal", ticks=[-6, -3, 0, 3, 6])
     cb.outline.set_visible(False)
     cb.ax.tick_params(labelsize=7.5, length=2)
-    cb.set_label("t통계량 (±6 이상은 같은 색)", fontsize=7.5, color=SEC)
+    cb.set_label("t-통계량 (±6 이상은 같은 색)", fontsize=7.5, color=SEC)
 
 
 def matplotlib_im(cmap):
@@ -169,11 +169,11 @@ def main():
     nosig = [o for o in OUTS if not rows_sig[o]]
     assert allsig == ["kr_kospi_d", "kr_kosdaq_d", "kr_fx_d"], allsig
     assert nosig == ["kr_spread_aa_d", "kr_spread_bbb_d", "kr_fflow_d"], nosig
-    title = "원/달러·KOSPI·KOSDAQ의 반응은 20영업일까지 0과 구별되고, 신용 스프레드와 외국인 순매수는 한 칸도 구별되지 않는다"
+    title = "원/달러·KOSPI·KOSDAQ의 반응은 20영업일까지 유의하고, 신용 스프레드와 외국인 순매수는 유의한 조합이 하나도 없다"
     pos = layout(gsizes)
     W, H = 7.6, 6.3
-    fig = frame(W, H, title, "미국 통화정책 서프라이즈(2년물 +25bp)당 반응의 t통계량(추정치 ÷ 표준오차), 주 표본(208건, 결과 변수에 따라 90~208건). "
-                "굵은 글씨와 *는 |t| ≥ 1.645(90%% 수준). %d칸 중 %d칸." % (T.size, nsig1), SRC, left=3.0, right=0.3, bottom=1.1)
+    fig = frame(W, H, title, "미국 통화정책 서프라이즈(2년물 +25bp)당 반응의 t-통계량(추정치 ÷ 표준오차), 주 표본(208건, 결과변수에 따라 90~208건). "
+                "굵은 글씨와 *는 |t| ≥ 1.645(90%% 수준). %d개 조합 중 %d개." % (T.size, nsig1), SRC, left=3.0, right=0.3, bottom=1.1)
     ax = fig.add_subplot(111)
     for i, o in enumerate(OUTS):
         for j in range(len(HZ)):
@@ -241,7 +241,7 @@ def main():
     # ---------- 그림 4: 신용 스프레드 ----------
     assert not any(sig(am[o], k) for o in ("kr_spread_aa_d", "kr_spread_bbb_d") for k in range(5))
     fig, axs = panels(2, 6.4, 4.4, "신용 스프레드의 반응은 "
-                      "20영업일까지 0과 구별되지 않는다",
+                      "20영업일까지 유의하지 않다",
                       "미국 통화정책 서프라이즈(2년물 +25bp)당 신용 스프레드(회사채 3년 금리 − 국고채 3년 금리) 반응(%%p), 발표 후 k영업일 누적. 주 표본 AA- %d건, BBB- %d건, 구간은 표준오차 기준." % (
                           am["kr_spread_aa_d"]["n"][0], am["kr_spread_bbb_d"]["n"][0]), SRC, bottom=0.95, fmt="%.2f")
     for ax, o in zip(axs, ("kr_spread_aa_d", "kr_spread_bbb_d")):
@@ -268,8 +268,8 @@ def main():
     assert all(abs(t) < CRIT for t in dif["t"]) and dif["n"] == ks["n"], dif
     tr = "%.1f~%.1f" % (min(dif["t"]), max(dif["t"]))
     LEG5 = LEG + [Line2D([], [], color=GRAY, marker="o", ms=3.5, lw=1.4, label="KOSPI(KOSDAQ과 같은 발표)")]
-    fig, axs = panels(2, 7.4, 4.6, "KOSDAQ도 KOSPI처럼 20영업일까지 0과 구별되게 내리고, 같은 발표로 맞추면 두 지수의 하락폭 차이는 0과 구별되지 않는다",
-                      "미국 통화정책 서프라이즈(2년물 +25bp)당 주가 반응(%%), 발표 후 k영업일 누적. KOSPI는 %d건, KOSDAQ은 2003년 이후라 %d건. 회색 = KOSPI를 KOSDAQ과 같은 %d건으로 다시 추정. 두 지수의 차이(KOSDAQ − KOSPI)의 t는 다섯 창 모두 %s." % (
+    fig, axs = panels(2, 7.8, 4.6, "KOSDAQ도 KOSPI처럼 20영업일까지 유의하게 내리고, 같은 발표로 통일하면 두 지수의 하락폭 차이는 유의하지 않다",
+                      "미국 통화정책 서프라이즈(2년물 +25bp)당 주가 반응(%%), 발표 후 k영업일 누적. KOSPI는 %d건, KOSDAQ은 2003년 이후라 %d건. 회색 = KOSPI를 KOSDAQ과 같은 %d건으로 다시 추정. 두 지수의 차이(KOSDAQ − KOSPI)의 t는 다섯 시계 모두 %s." % (
                           kp["n"][0], kd["n"][0], ks["n"][0], tr), SRC, legend=LEG5, bottom=0.95, fmt="%.0f", step=5)
     for ax, o in zip(axs, ("kr_kospi_d", "kr_kosdaq_d")):
         bands(ax, am[o])
@@ -284,7 +284,7 @@ def main():
     print("jpy sig", [sig(jp, k) for k in range(5)], "cny sig", [sig(cn, k) for k in range(5)], [round(tstat(jp, k), 2) for k in range(5)])
     assert all(sig(fx, k) for k in range(5))
     LEG6 = LEG + [Line2D([], [], color=GRAY, marker="o", ms=3.5, lw=1.4, label="원/달러(같은 발표)")]
-    fig, axs = panels(3, 9.2, 4.7, "원화는 달러에 20영업일까지, 위안에 10영업일까지 약해지고, 엔에 대해서는 2영업일째에만 0과 구별된다",
+    fig, axs = panels(3, 9.2, 4.7, "원화는 달러에 20영업일까지, 위안에 10영업일까지 약해지고, 엔에 대해서는 2영업일째에만 유의하다",
                       "미국 통화정책 서프라이즈(2년물 +25bp)당 환율 반응(%%, 양수 = 원화 약세), 발표 후 k영업일 누적. 원/달러 %d건, 원/100엔 %d건(2005-03부터), 원/위안 %d건(2014-12부터). "
                       "회색 = 원/달러를 같은 발표로 다시 추정: 엔과 같은 %d건, 위안과 같은 %d건." % (
                           fx["n"][0], jp["n"][0], cn["n"][0], sj["n"][0], sc["n"][0]), SRC, legend=LEG6, bottom=0.95, fmt="%.0f", step=1)
@@ -299,8 +299,8 @@ def main():
     # ---------- 그림 7: 외국인 순매수 ----------
     ff = am["kr_fflow_d"]
     assert not any(sig(ff, k) for k in range(5))
-    fig, axs = panels(1, 5.6, 4.3, "외국인 순매수의 반응은 "
-                      "20영업일까지 0과 구별되지 않는다",
+    fig, axs = panels(1, 6.0, 4.3, "외국인 순매수의 반응은 "
+                      "20영업일까지 유의하지 않다",
                       "미국 통화정책 서프라이즈(2년물 +25bp)당 외국인 유가증권시장 순매수 누적 반응(직전 영업일 시가총액 대비 %%, 양수 = 순매수), 발표 후 k영업일 누적. 주 표본 %d건(2003년 이후), 구간은 표준오차 기준." % ff["n"][0],
                       SRC, bottom=0.95, fmt="%.2f")
     bands(axs[0], ff)
@@ -317,8 +317,8 @@ def main():
                               "n_k1": {o: am[o]["n"][0] for o in OUTS}}
     pos = layout(gsizes)
     W, H = 8.0, 5.0
-    fig = frame(W, H, "결과 변수마다 시작 시점이 달라 쓰는 발표 수가 다르다",
-                "결과 변수 자료의 첫 날짜부터 마지막 사건일(%s)까지, 오른쪽은 주 표본에서 다음 영업일(k=1) 반응에 쓰인 발표 수. 원/위안 90건, KOSDAQ·외국인 순매수 182건." % last,
+    fig = frame(W, H, "결과변수마다 시작 시점이 달라 쓰는 발표 수가 다르다",
+                "결과변수 데이터의 첫 날짜부터 마지막 사건일(%s)까지, 오른쪽은 주 표본에서 다음 영업일(k=1) 반응에 쓰인 발표 수. 원/위안 90건, KOSDAQ·외국인 순매수 182건." % last,
                 "자료: 한국은행 ECOS, Jarociński–Karadi 연준 충격(CC BY 4.0)", left=3.0, right=0.9, bottom=0.75)
     ax = style(fig.add_subplot(111), "x")
     d0 = lambda s: datetime.date.fromisoformat(s)
@@ -329,7 +329,7 @@ def main():
     ax.set_ylim(pos[-1] + 0.6, -0.6)
     ax.set_yticks(pos, [L[o] for o in OUTS], fontsize=8.5, color=INK)
     ax.xaxis.set_major_locator(mdates.YearLocator(5, month=1))
-    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    ax.xaxis.set_major_formatter(yearfmt)
     ax.spines["left"].set_visible(False)
     ax.tick_params(axis="y", length=0)
     i0 = 0
@@ -357,8 +357,8 @@ def main():
     num['common_sample']['n_sig_full'], num['common_sample']['n_sig_common'], num['common_sample']['n_se_wider'] = len(sig_f), len(sig_c), len(wider)
     W, H = 10.4, 7.8
     leg9 = [Line2D([], [], color=SEC, lw=4.2, solid_capstyle="round", label="68% 구간"), Line2D([], [], color=SEC, lw=1.4, label="90% 구간")]
-    fig = frame(W, H, "표본을 %s 이후 %d건으로 맞춰도 12개 모두 부호가 같지만, 0과 구별되는 변수는 8개에서 5개로 줄어 KOSPI·KOSDAQ·CD가 빠진다" % (cs[:7], smc["n"]),
-                "미국 통화정책 서프라이즈(2년물 +25bp)당 다음 영업일(k = 1) 반응. 파랑 = 전체 표본(결과 변수마다 90~208건), 회색 = 모든 결과 변수가 같은 %d건(원/위안 자료가 시작되는 %s 이후)을 쓴 추정. "
+    fig = frame(W, H, "표본을 %s 이후 %d건으로 통일해도 12개 모두 부호가 같지만, 유의한 변수는 8개에서 5개로 줄어 KOSPI·KOSDAQ·CD가 빠진다" % (cs[:7], smc["n"]),
+                "미국 통화정책 서프라이즈(2년물 +25bp)당 다음 영업일(k = 1) 반응. 파랑 = 전체 표본(결과변수마다 90~208건), 회색 = 모든 결과변수가 같은 %d건(원/위안 데이터가 시작되는 %s 이후)을 쓴 추정. "
                 "패널마다 x축 단위와 범위가 다르다." % (smc["n"], cs), "자료: Jarociński–Karadi 연준 충격(CC BY 4.0), 한국은행 ECOS",
                 legend=leg9, left=1.0, right=0.3, bottom=0.8, pad=0.6, hspace=0.78, wspace=0.14)
     axs = fig.subplots(3, 4, sharey=True)
@@ -371,7 +371,7 @@ def main():
             ax.plot([mu], [i], "o", color="#ffffff", ms=3.4, zorder=4)
         ax.axvline(0, color=AXIS, lw=1, zorder=1)
         ax.set_title("%s (%s)" % (L[o], unit(o)), fontsize=9, color=INK, loc="left", pad=15)
-        ax.text(0, 1.03, "n %d → %d" % (am[o]["n"][0], com[o]["n"][0]), transform=ax.transAxes, fontsize=7.5, color=SEC, va="bottom")
+        ax.text(0, 1.03, "n %d $\\rightarrow$ %d" % (am[o]["n"][0], com[o]["n"][0]), transform=ax.transAxes, fontsize=7.5, color=SEC, va="bottom")
         ax.set_ylim(1.6, -0.6)
         ax.spines["left"].set_visible(False)
         ax.tick_params(axis="y", length=0)
@@ -397,7 +397,7 @@ def main():
     W, H = 10.4, 5.5
     only_us = [o for o in ("kr_fx_d", "kr_kospi_d", "kr_kosdaq_d") if [t for (t, _), row in zip(tl, TT) if abs(row[OUTS.index(o)]) >= CRIT] == ["us_mp"]]
     assert only_us == ["kr_fx_d", "kr_kospi_d", "kr_kosdaq_d"] and tot == 24 and sum(v["rule"] == "same_day" for _, v in tl) == 3
-    title10 = "84칸 가운데 %d칸이 0과 구별되지만(우연이면 약 8칸), 원/달러·KOSPI·KOSDAQ에서 구별되는 유형은 미국 통화정책뿐이다" % tot
+    title10 = "84개 조합 중 %d개가 유의하지만(우연이면 약 8개), 원/달러·KOSPI·KOSDAQ에서 유의한 유형은 미국 통화정책뿐이다" % tot
     fig = frame(W, H, title10, SUB10 % (TT.size, tot, 0.1 * TT.size), src_id, left=2.2, right=0.2, bottom=0.95, pad=0.95)
     ax = fig.add_subplot(111)
     for i in pr_rows:
@@ -429,9 +429,9 @@ def main():
     print("완료:", fig_dir)
 
 
-SUB10 = ("첫 영업일 창(k = 1) 반응의 t통계량(추정치 ÷ 표준오차), 주 표본. 일본·한국 통화정책과 지정학 위험은 같은 날 창이고 나머지 네 유형은 다음 영업일 창이다. "
-         "굵은 글씨와 *는 |t| ≥ 1.645: %d칸 가운데 %d칸이고, 우연이라면 10%% 수준에서 약 %.0f칸이다. "
-         "한국·일본 통화정책 유형은 충격의 크기가 결정일의 금리 변화 자체여서, 금리 칸은 그날 금리가 함께 움직인 정도다(한국은 거의 기계적).")
+SUB10 = ("첫 영업일 시계(k = 1) 반응의 t-통계량(추정치 ÷ 표준오차), 주 표본. 일본·한국 통화정책과 지정학 위험은 같은 날 윈도우이고 나머지 네 유형은 다음 영업일 윈도우다. "
+         "굵은 글씨와 *는 |t| ≥ 1.645: %d개 조합 중 %d개이고, 우연이라면 10%% 수준에서 약 %.0f개다. "
+         "한국·일본 통화정책 유형은 충격의 크기가 결정일의 금리 변화 자체여서, 금리 조합은 그날 금리가 함께 움직인 정도다(한국은 거의 기계적).")
 
 if __name__ == "__main__":
     main()

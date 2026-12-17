@@ -20,7 +20,7 @@ import textwrap
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from common import (AXIS, BLUE, DPI, GRAY, INK, JK, MID, ORANGE, RED, ROOT, SEC, SRC, forest, frame, open_data, r4, sg, style)
+from common import (AXIS, BLUE, DPI, GRAY, INK, JK, MID, ORANGE, RED, ROOT, SEC, SRC, forest, frame, open_data, r4, sg, style, yearfmt)
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
@@ -125,7 +125,7 @@ def main():
     ax.axhline(0, color=AXIS, lw=0.8)
     ax.set_xlim(datetime.date(1999, 10, 1), datetime.date(2027, 9, 1))
     ax.xaxis.set_major_locator(mdates.YearLocator(4, month=1))
-    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+    ax.xaxis.set_major_formatter(yearfmt)
     ax.set_ylabel("서프라이즈 (2년물 bp 환산)")
     fig.savefig(os.path.join(fig_dir, "01_surprise_series.png"))
     num["series"] = {"n_dates": len(all_d), "first": all_d[0], "last": all_d[-1], "n_main": len(days), "n_after_old_end": n_new}
@@ -156,7 +156,7 @@ def main():
     # ---- 그림 3: κ ----
     b0 = ky.mean() - k_file * kx.mean()
     fig = frame(8, 4.5, "서프라이즈 1단위는 2년물 %.2f%%p에 해당한다 (환산 배수 κ)" % k_file,
-                "발표 30분 창의 2년물 금리 변화(세로, %%p)를 서프라이즈 pc1(가로)에 회귀. %s년 이후 발표 %d개, 기울기 %.3f, R² %.3f." % (
+                "발표 30분 윈도우의 2년물 금리 변화(세로, %%p)를 서프라이즈 pc1(가로)에 회귀. %s년 이후 발표 %d개, 기울기 %.3f, R$^2$ %.3f." % (
                     FROM[:4], n_k, k_file, r2_k), JK, left=0.75)
     ax = style(fig.add_subplot(111), "both")
     ax.scatter(kx, ky, s=14, color=BLUE, alpha=0.5, lw=0)
@@ -165,8 +165,8 @@ def main():
     ax.axhline(0, color=AXIS, lw=0.8)
     ax.axvline(0, color=AXIS, lw=0.8)
     ax.set_xlabel("서프라이즈 pc1")
-    ax.set_ylabel("30분 창 2년물 금리 변화 (%p)")
-    ax.text(0.03, 0.96, "κ = %.3f\nR² = %.3f (n = %d)" % (k_file, r2_k, n_k), transform=ax.transAxes, va="top", fontsize=8.5)
+    ax.set_ylabel("30분 윈도우 2년물 금리 변화 (%p)")
+    ax.text(0.03, 0.96, "κ = %.3f\nR$^2$ = %.3f (n = %d)" % (k_file, r2_k, n_k), transform=ax.transAxes, va="top", fontsize=8.5)
     fig.savefig(os.path.join(fig_dir, "03_kappa.png"))
 
     # ---- 그림 4: 발표 시각 ----
@@ -212,7 +212,7 @@ def main():
     hz = ev.HORIZONS
     leg = [Line2D([], [], color=BLUE, marker="o", ms=4, lw=1.8, label="점추정"),
            Patch(fc=BLUE, alpha=0.35, label="68% 구간"), Patch(fc=BLUE, alpha=0.15, label="90% 구간")]
-    fig = frame(8, 6.4, "환율·KOSPI 반응은 20영업일까지 0과 구별되고, 금리 반응은 길어야 2영업일까지 구별된다",
+    fig = frame(8, 6.4, "환율·KOSPI 반응은 20영업일까지 유의하고, 금리 반응은 길어야 2영업일까지 유의하다",
                 "2년물 +25bp당 반응, 발표 후 k영업일 누적. 주 표본 %d건, 표준오차 기준 구간." % len(days),
                 SRC, legend=leg, left=0.75, right=0.35, hspace=0.38, wspace=0.28)
     axs = fig.subplots(2, 2).ravel()
@@ -318,8 +318,8 @@ def main():
     num["types_tstat_skipped"] = skipped
     cm = LinearSegmentedColormap.from_list("div", [BLUE, "#9dc8f7", MID, "#f7a6a6", RED])
     lim = 6.0
-    fig = frame(8, 4.8, "네 변수 모두에서 0과 구별되는 사건 유형은 미국 통화정책뿐이다",
-                "첫 영업일 창(k = 1) 반응의 t통계량(추정치 ÷ 표준오차). 굵은 글씨와 *는 |t| ≥ 1.645(90% 수준). 주 표본.",
+    fig = frame(8, 4.8, "네 변수 모두에서 유의한 사건 유형은 미국 통화정책뿐이다",
+                "첫 영업일 시계(k = 1) 반응의 t-통계량(추정치 ÷ 표준오차). 굵은 글씨와 *는 |t| ≥ 1.645(90% 수준). 주 표본.",
                 "자료: K-Echo 모형 산출물 %s. 유형별 원자료 출처는 산출물에 있다" % mid, left=2.55, right=0.3, bottom=1.0)
     ax = fig.add_subplot(111)
     im = ax.imshow(np.clip(T, -lim, lim), cmap=cm, vmin=-lim, vmax=lim, aspect="auto")
@@ -346,7 +346,7 @@ def main():
     cb = fig.colorbar(im, cax=cax, orientation="horizontal", ticks=[-6, -3, 0, 3, 6])
     cb.outline.set_visible(False)
     cb.ax.tick_params(labelsize=7.5, length=2)
-    cb.set_label("t통계량 (±6 이상은 같은 색)", fontsize=7.5, color=SEC)
+    cb.set_label("t-통계량 (±6 이상은 같은 색)", fontsize=7.5, color=SEC)
     fig.savefig(os.path.join(fig_dir, "10_types_tstat.png"))
     num["types_tstat_n_sig"] = {t: int((abs(row) >= 1.645).sum()) for (t, _), row in zip(types, T)}
 

@@ -235,7 +235,7 @@ def build(con, when=None, spec=SPEC):
         if not kd:
             raise ValueError("%s: %s 기준 값이 없다" % (spec["kappa"], when))
         kp = max(kd)  # 가장 최근 달의 값
-        norm = {"method": "shock_size/kappa x Cov(u,z)/Var(z); kappa = 발표 30분 창 회귀 %s (FOMC 발표)"
+        norm = {"method": "shock_size/kappa x Cov(u,z)/Var(z); kappa = 발표 30분 윈도우 회귀 %s (FOMC 발표)"
                           % SERIES[spec["kappa"]][1].rsplit("/", 1)[1],
                 "kappa": round(kd[kp], DIGITS), "period": kp}
         res = fit(df, spec)

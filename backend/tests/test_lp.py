@@ -188,7 +188,7 @@ def test_block():
         e = b["types"][t]
         assert e["available"] and list(e["main"]) == outs == list(e["all"]) and e["target"] == outs[0]
         assert e["cells"] == cells == (len(outs) - 1) * len(TABLE) and round(e["crit"], 3) == crit
-        assert e["exclude"] == EX and len(e["limits"]) == 5 and e["limits"][1].startswith("월간 자료는")
+        assert e["exclude"] == EX and len(e["limits"]) == 5 and e["limits"][1].startswith("월간 데이터는")
         for bd, npre in ((e["main"], 3), (e["all"], 3), *((v["main"], 0 if v["id"] == "ctrl" else 3) for v in e["variants"])):
             for r in bd.values():
                 assert [len(r[k]) for k in ("mean", "se", "mde", "n", "lo", "hi", "pre_t")] == [13] * 6 + [npre]

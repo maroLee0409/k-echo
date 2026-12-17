@@ -43,7 +43,7 @@ export function IndicatorsTab({ version }: { version: string | null }) {
       <p className="note">
         {/* ponytail: 계절조정하지 않는 지표 이름을 글로 적었다. 지표 목록이 바뀌면 고칠 것 */}
         사건은 시장에 먼저 닿고(일별), 가계·기업·정부·국민의 지표에는 달이나 분기 단위로 늦게 나타난다. 이 표는 그 지표들의 지금 값이며 전망이 아니다.
-        '처음 받은 날'은 이 서비스가 그 지표를 처음 받은 날이다. 그 뒤로는 값이 고쳐져도 처음 받은 값을 지우지 않고 쌓는다.
+        '처음 수집한 날'은 이 서비스가 그 지표를 처음 수집한 날이다. 그 뒤로는 값이 개정돼도 처음 수집한 값을 지우지 않고 저장한다.
         수출액, 고용률, 실업률, 소비자물가는 계절조정하지 않은 값이라 직전 대비에 계절 변동이 섞여 있다. 1년 전 대비를 함께 본다.
       </p>
       {Object.entries(data.groups).map(([key, g]) => {
@@ -64,9 +64,9 @@ export function IndicatorsTab({ version }: { version: string | null }) {
                     <th scope="col" className="num">직전 대비</th>
                     <th scope="col" className="num">1년 전 대비</th>
                     <th scope="col">흐름</th>
-                    <th scope="col" className="num">자료 시작</th>
+                    <th scope="col" className="num">데이터 시작</th>
                     <th scope="col">주기</th>
-                    <th scope="col">발표</th>
+                    <th scope="col">공표</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -96,7 +96,7 @@ export function IndicatorsTab({ version }: { version: string | null }) {
                 </tbody>
               </table>
             </div>
-            {seen.length > 0 && <p className="dim small">처음 받은 날: {seen.map((x) => `${x.label} ${x.first_seen}`).join(' · ')}</p>}
+            {seen.length > 0 && <p className="dim small">처음 수집한 날: {seen.map((x) => `${x.label} ${x.first_seen}`).join(' · ')}</p>}
           </section>
         )
       })}
