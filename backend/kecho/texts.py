@@ -264,7 +264,7 @@ def plan_fedreg(dates, get):
         p = json.loads(get(FEDREG_URL + "?" + urllib.parse.urlencode(FEDREG_Q)))
         rs = p["results"]
         if p["count"] > len(rs):   # ponytail: per_page 1000을 넘으면 전부 실패로 친다. 그때 페이지를 나눈다
-            raise ValueError("전체 %d건 중 %d건만 받았다" % (p["count"], len(rs)))
+            raise ValueError("전체 %d건 중 %d건만 내려받았다" % (p["count"], len(rs)))
     except Exception as e:
         warn("fedreg", FEDREG_URL, e)
         return {}, set(dates)
@@ -371,7 +371,7 @@ def collect(con, tcon, types=events.TYPES, get=fetch, force=False):
         for d in todo:
             try:
                 if d in bad:
-                    raise ValueError("목록을 못 받았다")
+                    raise ValueError("목록을 내려받지 못했다")
                 if not items.get(d):
                     r["missing"].append(d)
                     continue

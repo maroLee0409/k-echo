@@ -111,7 +111,7 @@ def embed(model, masked=False, max_tokens=MAX_TOKENS, batch=4, out=None):
     t0, dd = time.time(), docs()
     keys = sorted(dd)
     if not keys:
-        raise SystemExit("글이 없다(%s)" % folder())
+        raise SystemExit("텍스트가 없다(%s)" % folder())
     raw = [body(dd[k]) for k in keys]
     m = SentenceTransformer(model, trust_remote_code=False)
     m.max_seq_length = max_tokens

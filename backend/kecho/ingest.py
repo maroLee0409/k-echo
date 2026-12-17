@@ -106,7 +106,7 @@ def ecos_rows(get):
         rows += body["row"]
         first += ECOS_PAGE
     if len(rows) != total:
-        raise ValueError("ECOS 행 수 불일치: 전체 %d행, 받은 행 %d" % (total, len(rows)))
+        raise ValueError("ECOS 행 수 불일치: 전체 %d행, 내려받은 행 %d" % (total, len(rows)))
     return rows
 
 

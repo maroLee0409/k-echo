@@ -193,7 +193,7 @@ def jk_fed_rows(text, *cols):
         except ValueError:
             raise ValueError("JK 연준 CSV 발표 시각 형식이 예상과 다르다: %r" % t) from None
         if t[11:] <= FED_QUIET_END:
-            raise ValueError("발표 %s(미 동부)가 %s 이하라 한국 종가 창 규칙이 성립하지 않는다" % (t, FED_QUIET_END))
+            raise ValueError("발표 %s(미 동부)가 %s 이하라 한국 종가 윈도우 규칙이 성립하지 않는다" % (t, FED_QUIET_END))
     return rows
 
 
@@ -216,7 +216,7 @@ def parse_jk_kappa(shocks, source):
     rows = jk_fed_rows(shocks, "pc1")
     src = list(csv.DictReader(io.StringIO(source)))
     if not src or not {"start", "TFUT02"} <= set(src[0]):
-        raise ValueError("JK 발표 창 CSV 열이 예상과 다르다: %r" % (list(src[0]) if src else None))
+        raise ValueError("JK 발표 윈도우 CSV 열이 예상과 다르다: %r" % (list(src[0]) if src else None))
     tf = by_period((r["start"][:16], float(r["TFUT02"])) for r in src if r["TFUT02"] != "")
     pairs = [(r["start"], float(r["pc1"]), tf[r["start"]]) for r in rows
              if r["pc1"] != "" and r["start"] in tf]
@@ -274,7 +274,7 @@ def parse_tariffs(data):
     p = json.loads(data)
     rs = p["results"]
     if p["count"] > len(rs):
-        raise ValueError("연방관보: 전체 %d건 중 %d건만 받았다(페이지를 나눠야 한다)" % (p["count"], len(rs)))
+        raise ValueError("연방관보: 전체 %d건 중 %d건만 내려받았다(페이지를 나눠야 한다)" % (p["count"], len(rs)))
     days = [r["signing_date"] for r in rs
             if not re.match(REPUBLISHED, r.get("document_number") or "") and (r.get("signing_date") or "") >= TRADE_FROM
             and classify("fedreg", {"subtype": r.get("subtype") or "", "title": r.get("title") or ""}) == "decision"]
