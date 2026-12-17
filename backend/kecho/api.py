@@ -154,8 +154,8 @@ def indicator(con, group, sid):
 
 @app.get("/api/indicators", dependencies=[Depends(artifact)])
 def indicators():
-    """주체별 대표 지표(series.INDICATORS) 묶음 순서대로: 최신 vintage 원자료의 첫·끝 기간·관측 수, 이 DB가 처음 받은 날(first_seen),
-    발표 시점 문구(release, 없으면 null), 끝에서 일 260·월 120·분기 40개(변환 전). 아직 수집 전인 지표도 싣는다(n 0).
+    """경제주체별 대표 지표(series.INDICATORS) 분류 순서대로: 최신 vintage 원자료의 첫·끝 기간·관측 수, 이 DB가 처음 수집한 날(first_seen),
+    공표 시점 문구(release, 없으면 null), 끝에서 일 260·월 120·분기 40개(변환 전). 아직 수집 전인 지표도 수록한다(n 0).
     groups는 events.groups(). version은 다른 엔드포인트와 같은 규칙으로 확인만 한다."""
     with closing(connect()) as con:
         return {"groups": groups(), "indicators": [indicator(con, g, s) for g, ids in INDICATORS.items() for s in ids]}
@@ -181,13 +181,13 @@ def event_studies(art: dict = Depends(artifact)):
 
 @app.get("/api/monthly-lp")
 def monthly_lp(art: dict = Depends(artifact)):
-    """월간 국지투영(아티팩트 monthly_lp 블록 그대로). 시리즈가 없는 유형은 available false와 reason."""
+    """월간 국소투영(아티팩트 monthly_lp 블록 그대로). 시리즈가 없는 유형은 available false와 reason."""
     return art["monthly_lp"]
 
 
 @app.get("/api/echo/meta")
 def echo_meta(art: dict = Depends(artifact)):
-    """유사 사건 검색의 설명·사건 목록(날짜와 크기)·지금의 국면·과거 검증(echo 블록에서 사건별 기록을 뺀 것)."""
+    """유사 사건 검색의 설명·사건 목록(날짜와 크기)·지금의 국면·표본 외 검증(echo 블록에서 사건별 기록을 뺀 것)."""
     return echo.meta(art["echo"])
 
 
@@ -195,21 +195,21 @@ def echo_meta(art: dict = Depends(artifact)):
 def echo_search(type: str = Query(pattern="^[a-z_]+$"), date: str = Query(pattern=r"^(now|\d{4}-\d{2}-\d{2})$"),
                 size: float | None = Query(None, ge=-1000, le=1000), k: int = Query(echo.K),
                 criterion: Literal["both", "text"] = Query("both"), art: dict = Depends(artifact)):
-    """유형 type의 사건 date(YYYY-MM-DD) 또는 지금(now)과 비슷한 과거 사건 k개와 그 뒤의 기록(echo.search). size는 now일 때만(없으면
-    국면만으로 찾는다; 크기가 없는 유형은 무시). criterion = both(숫자: 크기·국면, 기본) 또는 text(글: 공식 발표문의 임베딩 이웃).
-    없는 유형이나 사건이 아닌 날짜, 글이 없는 사건(text)은 404, size를 날짜와 함께 주거나 k가 5·10·20이 아니거나 date=now에 text면 422.
-    응답에 big(kecho.big.view: 평소 기준, 큰 움직임 수, 검증을 통과한 칸의 가능성)이 붙는다. 아티팩트에 big이 없으면 null."""
+    """유형 type의 사건 date(YYYY-MM-DD) 또는 지금(now)과 유사한 과거 사건 k개와 그 후의 기록(echo.search). size는 now일 때만(없으면
+    국면만으로 찾는다; 크기가 없는 유형은 무시). criterion = both(수치: 크기·국면, 기본) 또는 text(텍스트: 공식 발표문의 임베딩 기반 유사 사건).
+    없는 유형이나 사건이 아닌 날짜, 텍스트가 없는 사건(text)은 404, size를 날짜와 함께 주거나 k가 5·10·20이 아니거나 date=now에 text면 422.
+    응답에 big(kecho.big.view: 임계값, 큰 폭 변동 수, 검증을 통과한 조합의 확률)이 붙는다. 아티팩트에 big이 없으면 null."""
     if k not in echo.KS:
         raise HTTPException(422, "k는 %s 가운데 하나여야 한다" % ", ".join(map(str, echo.KS)))
     if size is not None and date != "now":
         raise HTTPException(422, "size는 date=now일 때만 쓴다")
     try:
-        res = echo.search(art["echo"], type, date, size, k, criterion, gap_days=0 if date == "now" else echo.GAP["daily"])   # 과거 사건: 이웃의 20영업일 기록이 기준 사건 전에 끝나게
-    except LookupError as e:   # 없는 유형(KeyError)과 사건이 아닌 날짜, 글이 없는 사건
+        res = echo.search(art["echo"], type, date, size, k, criterion, gap_days=0 if date == "now" else echo.GAP["daily"])   # 과거 사건: 유사 사건의 20영업일 기록이 기준 사건 전에 끝나게
+    except LookupError as e:   # 없는 유형(KeyError)과 사건이 아닌 날짜, 텍스트가 없는 사건
         raise HTTPException(404, e.args[0])
     except ValueError as e:   # date=now에 criterion=text
         raise HTTPException(422, e.args[0])
-    res["big"] = big.view(art["echo"], res)   # 큰 움직임(7단계). 아티팩트에 big이 없으면 null
+    res["big"] = big.view(art["echo"], res)   # 큰 폭 변동(7단계). 아티팩트에 big이 없으면 null
     return res
 
 

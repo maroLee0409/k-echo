@@ -1,9 +1,9 @@
-"""7단계 사건 뒤 큰 움직임: 그림 10장과 numbers.json.
+"""7단계 사건 후 큰 폭 변동: 그림 10장과 numbers.json.
 
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/07_big_moves/charts.py \
       [--artifact 모형산출물_id]
-기본은 data/models/current. 일별 원자료는 model.build와 같은 방법(events.load → events.apply)으로 읽고, 평소 기준·행·걸어가며 맞추기·평가는
+기본은 data/models/current. 일별 원자료는 model.build와 같은 방법(events.load → events.apply)으로 읽고, 임계값·행·워크포워드 추정·평가는
 kecho.big의 prep·at·rows·walk·score만 쓴다(같은 계산을 다시 짜지 않는다). DB와 산출물은 읽기만 한다.
 """
 import argparse
@@ -66,7 +66,7 @@ def ink_on(rgb):
 
 
 def heat(ax, M, cols, center, lim, rows=None, marks=None, fmt="%.2f", fs=8, cmap=cm):
-    """칸 색 = 발산(파랑 = center보다 낮음, 빨강 = 높음). 값이 None·NaN이면 흰 칸에 —. 06 그림 도구와 같다(cmap만 고를 수 있다)."""
+    """셀 색 = 발산(파랑 = center보다 낮음, 빨강 = 높음). 값이 None·NaN이면 흰 셀에 —. 06 그림 도구와 같다(cmap만 고를 수 있다)."""
     for i in range(len(M)):
         for j in range(len(cols)):
             v = M[i][j]
@@ -199,7 +199,7 @@ def main():
     RUN = {c: run(crit=c) for c in big.CRITS}
     RG = RUN["regime"]["cells"]
     SC = {c: RUN[c]["sc"] for c in big.CRITS}
-    lap("행·걸어가며 맞추기(regime, both)")
+    lap("행·워크포워드 추정(regime, both)")
 
     def getsc(crit, c, rk):
         return SC[crit][c]["all"] if rk == "all" else SC[crit][c]["types"][rk]
@@ -214,14 +214,14 @@ def main():
         return lambda x: "*" if x["t"][key] is not None and abs(x["t"][key]) >= T else ""
     skill = lambda x: 100 * (1 - x["brier"]["m1"] / x["brier"]["m0"]) if x["brier"]["m0"] else None   # noqa: E731
     is_sig = lambda x, key: x is not None and x["t"].get(key) is not None and x["t"][key] <= -T   # noqa: E731
-    vol_ok = lambda x: is_sig(x, "m1_m0") and is_sig(x, "m1_mc")   # 검증 통과(vol): 과거 비율과도, 같은 식으로 맞춘 과거 비율과도 유의하게 낫다   # noqa: E731
+    vol_ok = lambda x: is_sig(x, "m1_m0") and is_sig(x, "m1_mc")   # 검증 통과(vol): 기저율과도, 같은 식으로 적합한 기저율과도 유의하게 낫다   # noqa: E731
     rl = lambda crit: ["전체(유형 합)"] + [SH[t] + ("†" if crit == "both" and t in DAGT else "") for t in TY]   # noqa: E731
     sers = [SL[s] for s in SER]
     LOWT = [t for t in TY if all(SC["regime"][c]["types"][t] is None for c in CELLS)]
     NOTE4 = ("%s는 평가 사건이 %d건 미만이라 유형별 값을 제시하지 않는다(전체에는 들어 있다)." % ("·".join(SH[t] for t in LOWT), events.MIN_EVENTS)) if LOWT else ""
 
-    # 평소 기준 밖으로 나간 날의 비율(모든 날)
-    # 큰 움직임 = 반올림한 ratio(= |변화| ÷ 평소 기준)가 1 초과. big.at과 같은 규칙이라 기준과 정확히 같으면 넘지 않은 것이다
+    # 임계값 밖으로 나간 날의 비율(전체 관측일)
+    # 큰 폭 변동 = 반올림한 ratio(= |변화| ÷ 임계값)가 1 초과. big.at과 같은 규칙이라 임계값과 정확히 같으면 넘지 않은 것이다
     exceed = lambda a, th: np.round(a / th, echo.DIGITS) > 1   # noqa: E731
     BASE, TIES = {}, {}
     for c in CELLS:
@@ -245,8 +245,8 @@ def main():
     NUM["check"] = {crit: {ck(c): SC[crit][c] for c in CELLS} for crit in big.CRITS}
     NUM["coef_last"] = {crit: {ck(c): RUN[crit]["cells"][c]["coef"] for c in CELLS} for crit in big.CRITS}
     NUM["baseline_all_days"] = {ck(c): BASE[c] for c in CELLS}
-    # 평가에 든 행과 빠진 사건(regime 기준). eligible = 과거 후보가 MIN_PAST건 이상인 사건, rows = 평소 기준·이웃 비율이 있어 행이 된 사건,
-    # unlabeled = 행은 있으나 h영업일 뒤 값이 없어 라벨(y)이 없는 행, unfitted = 라벨은 있으나 걸어가며 맞춘 확률이 아직 없는 행(학습 표본 부족)
+    # 평가에 든 행과 빠진 사건(regime 기준). eligible = 과거 후보가 MIN_PAST건 이상인 사건, rows = 임계값·유사 사건 비율이 있어 행이 된 사건,
+    # unlabeled = 행은 있으나 h영업일 뒤 값이 없어 라벨(y)이 없는 행, unfitted = 라벨은 있으나 워크포워드로 추정한 확률이 아직 없는 행(학습 표본 부족)
     EVAL = {}
     for c in CELLS:
         sc_ = SC["regime"][c]["all"]
@@ -263,12 +263,12 @@ def main():
     for c in CELLS:
         TIES[c]["rows_tied"] = sum(r["ratio"] == 1.0 for r in RG[c]["rows"])
         TIES[c]["rows"] = len(RG[c]["rows"])
-    NUM["ties"] = {ck(c): TIES[c] for c in CELLS}   # 반올림한 ratio가 정확히 1.0인(= 기준과 같아 넘지 않은 것으로 센) 날·행
+    NUM["ties"] = {ck(c): TIES[c] for c in CELLS}   # 반올림한 ratio가 정확히 1.0인(= 임계값과 같아 넘지 않은 것으로 센) 날·행
 
-    # 강건성(그림에는 없다): 분기 묶음 t는 big.score의 값 그대로, 연도 묶음과 위기 분기를 뺀 t는 같은 행에서 새로 잰다
+    # 강건성(그림에는 없다): 분기 단위 군집 t는 big.score의 값 그대로, 연도 단위 군집과 위기 분기를 뺀 t는 같은 행에서 새로 잰다
     qtr = lambda pre: "%s-Q%d" % (pre[:4], (int(pre[5:7]) - 1) // 3 + 1)   # noqa: E731
     CRISIS = {"2008-Q3", "2008-Q4", "2009-Q1", "2009-Q2", "2020-Q1", "2020-Q2"}
-    PAIRS = {"m1_m0": ("p1", "m0"), "m1_mc": ("p1", "p0"), "m2_m1": ("p2", "p1")}   # 브라이어 차이 = (앞 − 실제)² − (뒤 − 실제)², 음수 = 앞 모형이 낫다
+    PAIRS = {"m1_m0": ("p1", "m0"), "m1_mc": ("p1", "p0"), "m2_m1": ("p2", "p1")}   # 브라이어 차이 = (앞 − 실현값)² − (뒤 − 실현값)², 음수 = 앞 모형이 낫다
     dl = lambda rs, a, b: [(r[a] - r["y"]) ** 2 - (r[b] - r["y"]) ** 2 for r in rs]   # noqa: E731
     ROB = {}
     for crit in big.CRITS:
@@ -285,7 +285,7 @@ def main():
                 "t_ex_crisis": dict({k_: big.cluster_t(dl(rx, *p), [qtr(r["pre"]) for r in rx]) for k_, p in PAIRS.items()}, rows=len(rx))}
     NUM["robust"] = ROB
 
-    # ================= 1. 평소 기준의 정의 =================
+    # ================= 1. 임계값의 정의 =================
     d = pp["kr_kospi_d"]
     x1 = pd.DatetimeIndex(d["dates"])
     a1, th1 = np.asarray(d["a"][1], float), np.asarray(d["thr"][1], float)
@@ -324,7 +324,7 @@ def main():
                    "thr_last_date": d["dates"][-1], "a_max": float(np.nanmax(a1[okk]))}
     lap(1)
 
-    # ================= 2. 사건 뒤 큰 움직임 비율 =================
+    # ================= 2. 사건 후 큰 폭 변동 비율 =================
     E2 = {}
     for t in TY:
         for c in CELLS:
@@ -419,7 +419,7 @@ def main():
                    "auc": {k_: {rk: {ck(c): (getsc("regime", c, rk) or {}).get("auc", {}).get(k_) for c in CELLS} for rk in RK} for k_, _ in MODELS}}
     lap(4)
 
-    # ================= 5. M1 기량 =================
+    # ================= 5. M1 브라이어 점수 감소율 =================
     nA = sum(is_sig(SC["regime"][c]["all"], "m1_m0") for c in CELLS)
     tyc = [(t, c) for t in TY for c in CELLS if SC["regime"][c]["types"][t] is not None and SC["regime"][c]["types"][t]["t"]["m1_m0"] is not None]
     nT = sum(is_sig(SC["regime"][c]["types"][t], "m1_m0") for t, c in tyc)
@@ -528,7 +528,7 @@ def main():
     NUM["fig7"] = {"criterion": "regime", "rows": len(rs7), "rate": float(y7.mean()) if len(y7) else None, "edges": EDG, "bins": B7}
     lap(7)
 
-    # ================= 8. 순위 상관: 원래 값 대 평소 기준으로 나눈 값 =================
+    # ================= 8. 순위상관: 원래 값 대 임계값으로 나눈 값 =================
     HI = {h: blk["horizons"]["daily"].index(h) for h in HS}
     EVD = {t: {e["date"]: e for e in TT[t]["events"]} for t in TY}
     NB = {}

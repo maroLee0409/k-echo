@@ -275,7 +275,7 @@ cd backend
 # 2) 모형 산출물 만들기
 .venv/bin/python -B -m kecho.model
 
-# 3) 이 문서의 그림과 numbers.json 다시 만들기 (순열 위약 때문에 1 ~ 2분 걸린다)
+# 3) 이 문서의 그림과 numbers.json 다시 만들기 (순열 플라시보 검정 때문에 1 ~ 2분 걸린다)
 cd ..
 uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/03_monthly_lp/charts.py
 ```

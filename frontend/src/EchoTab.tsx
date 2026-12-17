@@ -31,7 +31,7 @@ function Docs({ docs }: { docs: EchoDoc[] | null | undefined }) {
 
 const row = (k: string, v: string) => `<div class="tt-row"><span>${k}</span><b>${v}</b></div>`
 
-/** 경로 차트: 이웃(가는 회색 실선), 이웃 중앙값(굵은 점선), 기준 사건의 실제 경로(가장 굵은 강조색 실선). 모두 사건 직전 0에서 시작, null은 선을 끊는다 */
+/** 경로 차트: 유사 사건(가는 회색 실선), 유사 사건 중앙값(굵은 점선), 기준 사건의 실제 경로(가장 굵은 강조색 실선). 모두 사건 직전 0에서 시작, null은 선을 끊는다 */
 function echoOption(P: Palette, f: Freq, hs: number[], u: string, r: EchoResult, id: string): Option {
   const val = (v: number | null | undefined) => (v == null ? '—' : fmtSigned(v, fmtDigits(v)) + u)
   const path = (p: (number | null)[] | undefined) => (p?.some((v) => v != null) ? [0, ...p] : []) // 값이 하나도 없으면 원점의 점도 그리지 않는다
@@ -47,7 +47,7 @@ function echoOption(P: Palette, f: Freq, hs: number[], u: string, r: EchoResult,
       formatter: (ps: unknown) => {
         const i = ((Array.isArray(ps) ? ps[0] : ps) as { dataIndex: number }).dataIndex
         if (i === 0) return '<div class="tt-head">사건 직전 (값 0)</div>'
-        const c = echoCell(r.summary[f][id], i - 1, u) // 말풍선은 상자(높이 180px)에 들어가게 이웃별 줄은 빼고 요약만(이웃별 값은 표에 있다)
+        const c = echoCell(r.summary[f][id], i - 1, u) // 말풍선은 상자(높이 180px)에 들어가게 유사 사건별 줄은 빼고 요약만(유사 사건별 값은 표에 있다)
         return `<div class="tt-head">${echoWhen(f, hs[i - 1])}</div>` + row('유사 사건 중앙값', val(med[i])) + (act.length ? row('기준 사건', val(act[i])) : '') +
           (c ? row('유사 사건 최소~최대', c.band) + row('값이 있는 유사 사건', `${r.summary[f][id].n[i - 1]}개`) : '')
       },
@@ -93,7 +93,7 @@ function EchoCard({ P, f, id, o, hs, r }: { P: Palette; f: Freq; id: string; o: 
   )
 }
 
-/** 표 보기: 지표 × 지평, 칸 = 이웃 중앙값, [최소, 최대], 오른 사건 수/값이 있는 이웃 수. 묶음마다 tbody 하나 */
+/** 표 보기: 지표 × 시계, 셀 = 유사 사건 중앙값, [최소, 최대], 오른 사건 수/값이 있는 유사 사건 수. 분류마다 tbody 하나 */
 function EchoTable({ id, title, caption, f, meta, r }: { id: string; title: string; caption: string; f: Freq; meta: EchoMeta; r: EchoResult }) {
   const outs = meta.outcomes[f]
   const cols = meta.horizons[f].map((h, i) => ({ h, i })).filter((c) => f !== 'daily' || TABLE_DAILY_H.includes(c.h))
@@ -141,7 +141,7 @@ function EchoTable({ id, title, caption, f, meta, r }: { id: string; title: stri
 
 const bigCount = (b: [number, number], withPct: boolean) => (b[1] ? `${b[1]}건 중 ${b[0]}건${withPct ? ` (${pct(b[0] / b[1])})` : ''}` : '—')
 
-/** 큰 움직임 표: 지표 × 영업일(6행). 실제 열은 과거 사건을 기준으로 골랐을 때만. 가능성은 검증을 통과한 칸만 */
+/** 큰 폭 변동 표: 지표 × 영업일(6행). 실제 열은 과거 사건을 기준으로 골랐을 때만. 확률은 검증을 통과한 조합만 */
 function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResult }) {
   const rows = MARKET.filter((id) => big.cells[id]).flatMap((id) => big.hs.map((h, i) => ({ id, h, c: big.cells[id]?.[i] ?? null })))
   const cut = Math.round((1 - big.q) * 100)
@@ -196,7 +196,7 @@ function BigTable({ meta, big, r }: { meta: EchoMeta; big: EchoBig; r: EchoResul
   )
 }
 
-/** 큰 움직임 가능성의 과거 검증: 브라이어 점수가 줄어든 비율(%)과 t. t ≤ −t_star이면 * */
+/** 큰 폭 변동 확률의 표본 외 검증: 브라이어 점수 감소율(%)과 t. t ≤ −t_star이면 * */
 function BigCheck({ meta, bm, crit }: { meta: EchoMeta; bm: EchoBigMeta; crit: string }) {
   const star = (t: number) => t <= -bm.t_star // 음수가 나은 쪽이라 한쪽만
   const sk = (x: number | null) => (x == null ? '—' : `${fmtSigned(x * 100, 1)}%`)
@@ -247,7 +247,7 @@ function BigCheck({ meta, bm, crit }: { meta: EchoMeta; bm: EchoBigMeta; crit: s
   )
 }
 
-/** 아무 날과 견준 과거 검증: 아무 날 모형 대 평소 비율, 고른 유형의 사건 날 대 아무 날 모형. 값이 없으면 — */
+/** 전체 관측일 대비 표본 외 검증: 전체 관측일 모형 대 기저율, 고른 유형의 사건일 대 전체 관측일 모형. 값이 없으면 — */
 function PlainCheck({ meta, bm, type }: { meta: EchoMeta; bm: EchoBigMeta; type: string }) {
   const pm = bm.plain
   if (!pm) return null
@@ -317,7 +317,7 @@ function Fail({ err, onRetry }: { err: ApiError; onRetry: () => void }) {
   )
 }
 
-/** 유사 사건 탭: 같은 유형에서 크기와 국면이 가까운 과거 사건 뒤의 기록. 예측이 아니다 */
+/** 유사 사건 탭: 같은 유형에서 크기와 국면이 가까운 과거 사건 후의 기록. 예측이 아니다 */
 export function EchoTab({ version, s, update }: { version: string | null; s: UrlState; update: (p: Partial<UrlState>) => void }) {
   const P = useMemo(palette, [])
   const [meta, setMeta] = useState<EchoMeta | null>(null)
@@ -343,7 +343,7 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
   const { type, date } = meta ? echoPick(meta.types, s.echoType, s.echoDate) : { type: '', date: '' }
   const t = meta?.types[type]
   const size = date === 'now' && t?.size ? s.echoSize : null
-  // 글 기준을 쓸 수 없는 까닭(null이면 쓸 수 있다). eb=text여도 쓸 수 없으면 숫자 기준으로 찾는다
+  // 텍스트 기준을 쓸 수 없는 까닭(null이면 쓸 수 있다). eb=text여도 쓸 수 없으면 수치 기준으로 찾는다
   const tt = meta?.text?.types[type]
   const textWhy = !meta ? null
     : !meta.text ? '이 데이터에는 공식 발표문이 없어 텍스트로 찾을 수 없다.'
@@ -380,7 +380,7 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
   }
   const nowOk = !!meta.now && Object.values(meta.now.features).every((v) => v != null) // 지금 질의는 국면 특징이 모두 있어야 한다
   const chk = res && meta.check[res.type]
-  const sd = fmtDigits(t?.size_sd ?? 1) // 크기는 유형마다 한 자릿수로 통일(사건 목록, 요약, 이웃 표)
+  const sd = fmtDigits(t?.size_sd ?? 1) // 크기는 유형마다 한 자릿수로 통일(사건 목록, 요약, 유사 사건 표)
   const isText = res?.criterion === 'text'
   const bcrit = isText ? 'text' : 'regime'
   const src = meta.text?.sources[meta.text?.types[res?.type ?? '']?.source ?? ''] // 이 유형 발표문의 출처와 이용 조건
@@ -556,8 +556,8 @@ export function EchoTab({ version, s, update }: { version: string | null; s: Url
             <>
               <p className="small">
                 {meta.types[res.type].size ? '크기와 국면' : '국면'}을 기준으로{meta.types[res.type].size ? '' : '(이 유형은 크기가 없다)'} 유사 사건 {meta.k}개를 찾아 실현값과 비교한 결과다.
-                {meta.gap && ` 질의 사건보다 ${meta.gap.daily}일 넘게 앞선 사건만 후보로 썼고,`}
-                {meta.min_past != null && ` 후보가 ${meta.min_past}건 이상인 질의만 평가했다.`} 평가한 과거 사건은 {chk.n}건이다.{' '}
+                {meta.gap && ` 기준 사건보다 ${meta.gap.daily}일 넘게 앞선 사건만 후보로 썼고,`}
+                {meta.min_past != null && ` 후보가 ${meta.min_past}건 이상인 기준 사건만 평가했다.`} 평가한 과거 사건은 {chk.n}건이다.{' '}
                 제곱오차 비율이 1보다 크면 유사 사건의 평균이 '무변화 예측'보다 오차가 컸다는 뜻이다.
               </p>
               {(res.criterion !== (meta.types[res.type].size ? 'both' : 'regime') || res.k !== meta.k) && (

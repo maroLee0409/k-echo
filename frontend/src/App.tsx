@@ -148,7 +148,7 @@ export function App() {
     tabRefs.current[0]?.focus()
   }
 
-  // 일정 탭의 전체 분석 보기 → 이슈 탭의 유형별 과거 반응(열어 둔 상세는 닫는다). 이슈 탭이 자료를 받아 그린 뒤에 이동한다(IssuesView가 신호를 지운다)
+  // 일정 탭의 전체 분석 보기 → 이슈 탭의 유형별 과거 반응(열어 둔 상세는 닫는다). 이슈 탭이 데이터를 받아 그린 뒤에 이동한다(IssuesView가 신호를 지운다)
   const [typesJump, setTypesJump] = useState(false)
   useEffect(() => { if (s.tab !== 'issues') setTypesJump(false) }, [s.tab]) // 이슈 탭을 그리지 못한 채 떠나면 신호를 지운다
   const toTypes = (type: string) => {

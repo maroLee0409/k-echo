@@ -53,7 +53,7 @@ def forecast(B, S, df, spec):
         mean.append(m)
         hist = [m] + hist[:-1]
     mean, phi = np.array(mean), ma_rep(coefs, spec["horizons"])
-    # ponytail: 구간은 충격만 반영하고 계수 추정 오차는 뺀다. 적중률이 무너지면 사후 모의로 바꾼다.
+    # ponytail: 구간은 충격만 반영하고 계수 추정 오차는 뺀다. 포함률이 무너지면 사후 모의로 바꾼다.
     mse = np.cumsum(np.einsum("hij,jk,hlk->hil", phi, S, phi), axis=0)
     sd = np.sqrt(np.diagonal(mse, axis1=1, axis2=2))
     z68, z90 = NormalDist().inv_cdf(0.84), NormalDist().inv_cdf(0.95)

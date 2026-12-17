@@ -8,9 +8,9 @@ us_mps·us_mps_kappa는 패널·VAR 변수가 아니라 us_rate 충격의 식별
 *_d(일별, 기간 'YYYY-MM-DD')와 us_mps_fomc(발표일 'YYYY-MM-DD')는 월간 모델에 들어가지 않는다:
 *_d는 일별 사건 연구(events.py, OUTCOMES에 든 것과 그 파생(스프레드·외국인 순매수 비율)의 원료만)와 대시보드 머리글의 최신 일별 값에 쓴다. us_mps_fomc는 일별 사건 연구의
 주 서프라이즈(ev_us_mp, eventdata.py)가 아니라 이전 Bauer–Swanson 계열과의 비교용(variants)이다.
-kr_impp·kr_impp_oil·kr_tot·kr_loan_*는 월간 국지투영(lp.py)의 결과 변수로만 쓰는 월간 시리즈다(VAR 패널 밖).
-kr_ccsi·kr_bsi·kr_exp·kr_fxres·kr_emp·kr_unemp도 월간 국지투영의 주체 지표(AGENTS)이자 지표 탭(INDICATORS)의 시리즈다(VAR 패널 밖).
-주기 Q(분기, 기간 'YYYY-Qn')의 kr_gdp는 지표 탭에만 쓴다(VAR 패널·월간 국지투영 밖).
+kr_impp·kr_impp_oil·kr_tot·kr_loan_*는 월간 국소투영(lp.py)의 결과변수로만 쓰는 월간 시리즈다(VAR 패널 밖).
+kr_ccsi·kr_bsi·kr_exp·kr_fxres·kr_emp·kr_unemp도 월간 국소투영의 경제주체 지표(AGENTS)이자 지표 탭(INDICATORS)의 시리즈다(VAR 패널 밖).
+주기 Q(분기, 기간 'YYYY-Qn')의 kr_gdp는 지표 탭에만 쓴다(VAR 패널·월간 국소투영 밖).
 """
 
 SERIES = {
@@ -144,14 +144,14 @@ UNITS = {
     "kr_gdp": "십억원",
 }
 
-INDICATORS = {   # 묶음 → 대표 지표(화면 순서). 묶음 키와 설명은 events.GROUPS
+INDICATORS = {   # 분류 → 대표 지표(화면 순서). 분류 키와 설명은 events.GROUPS
     "market": ["kr_fx_d", "kr_rate3_d", "kr_kospi_d"],
     "household": ["kr_ccsi", "kr_loan_hh", "kr_cons"],
     "firm": ["kr_bsi", "kr_exp", "kr_spread_aa_d"],     # 스프레드는 저장하지 않는 파생(events.DERIVED)
     "government": ["kr_base_d", "kr_fxres"],
     "people": ["kr_cpi", "kr_emp", "kr_unemp", "kr_gdp"],
 }
-RELEASE = {      # id → 발표 시점 문구. 2026년 하반기 공식 발표일에서 읽었다(analysis/05 문서 4절). 없으면 API는 null
+RELEASE = {      # id → 공표 시점 문구. 2026년 하반기 공식 공표일에서 읽었다(analysis/05 문서 4절). 없으면 API는 null
     "kr_fx_d": "매 영업일", "kr_rate3_d": "매 영업일", "kr_kospi_d": "매 영업일", "kr_spread_aa_d": "매 영업일",
     "kr_ccsi": "그 달 하순", "kr_loan_hh": "다음 달 말",
     "kr_cons": "다음 달 말(보도 기준, 공식 일정 미확인)",

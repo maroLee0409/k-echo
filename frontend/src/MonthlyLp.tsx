@@ -4,7 +4,7 @@ import { byGroup, fmtDigits, fmtSigned, lpCounts, lpMark, preTMax, responseUnit 
 
 const nRange = (n: number[]) => (Math.min(...n) === Math.max(...n) ? String(n[0]) : `${Math.min(...n)}~${Math.max(...n)}`)
 
-/** family = 별 기준(칸 수, crit)을 정하는 표 묶음. 기본은 유형의 주 표, 주체 지표는 자기 칸으로 따로 센다 */
+/** family = 별 기준(조합 수, crit)을 정하는 표 묶음. 기본은 유형의 주 표, 경제주체 지표는 자기 조합으로 따로 센다 */
 function LpTable({ id, label, m, t, main, family = t, showN = false }: { id: string; label: string; m: MonthlyLp; t: LpType; main: Record<string, LpBand>; family?: { cells?: number; crit?: number }; showN?: boolean }) {
   const idx = m.table.map((h) => m.horizons.indexOf(h))
   const cells = family.cells ?? 0
@@ -73,7 +73,7 @@ function LpTable({ id, label, m, t, main, family = t, showN = false }: { id: str
   )
 }
 
-/** 월간 반응(시범): 충격이 있은 달부터 12개월 뒤까지 월간 지표의 국지투영 */
+/** 월간 반응 (파일럿): 충격이 있은 달부터 12개월 뒤까지 월간 지표의 국소투영 */
 export function MonthlyLpSection({ m, t }: { m: MonthlyLp; t: LpType }) {
   const head = <h3>월간 반응 (파일럿)</h3>
   if (!t.available || !t.main || !t.shock) return <>{head}<p className="small dim">{t.reason ?? '아직 결과가 없다.'}</p></>

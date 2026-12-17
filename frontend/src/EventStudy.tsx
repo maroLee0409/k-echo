@@ -11,7 +11,7 @@ import {
 export interface Daily { response: number[]; lo68: number[]; hi68: number[]; lo90: number[]; hi90: number[]; n: number[] }
 
 const row = (k: string, v: string) => `<div class="tt-row"><span>${k}</span><b>${v}</b></div>`
-/** 시차 i 한 칸의 소수 자릿수(작은 값은 넷째 자리) */
+/** 시차 i 한 셀의 소수 자릿수(작은 값은 넷째 자리) */
 const dg = (b: Daily, i: number) => fmtDigits(b.response[i], b.lo90[i], b.hi90[i])
 const nRange = (n: number[]) => (Math.min(...n) === Math.max(...n) ? String(n[0]) : `${Math.min(...n)}~${Math.max(...n)}`)
 
@@ -54,7 +54,7 @@ export function dailyOption(b: Daily, hs: number[], u: string, P: Palette, over?
   }
 }
 
-/** 경제 주체 묶음의 제목(이름이 없는 묶음은 제목 없음) */
+/** 경제주체 분류의 제목(이름이 없는 분류는 제목 없음) */
 const GroupHead = ({ label, note, H = 'h4' }: { label: string; note: string; H?: 'h3' | 'h4' }) => label ? (
   <>
     <H className="grp">{label}</H>
@@ -62,7 +62,7 @@ const GroupHead = ({ label, note, H = 'h4' }: { label: string; note: string; H?:
   </>
 ) : null
 
-/** 결과마다 작은 차트 하나, 경제 주체별로 묶어서. from = 유형 표본 시작(이보다 늦게 시작하는 자료만 시작월을 보인다) */
+/** 결과마다 작은 차트 하나, 경제주체별로 묶어서. from = 유형 표본 시작(이보다 늦게 시작하는 데이터만 시작월을 보인다) */
 export function DailyGrid({ outcomes, groups, bands, hs, over, overLabel, busy, from, H }: {
   outcomes: Record<string, Outcome>; groups?: Groups; bands: Record<string, Daily>; hs: number[]; over?: Record<string, Daily>; overLabel?: string; busy?: boolean; from?: string; H?: 'h3' | 'h4'
 }) {
@@ -99,7 +99,7 @@ export function DailyGrid({ outcomes, groups, bands, hs, over, overLabel, busy, 
   )
 }
 
-/** 결과 × 시차 표: 점추정 + [68% 구간], * = 90% 구간이 0을 벗어남, n. 경제 주체마다 tbody 하나 */
+/** 결과 × 시차 표: 점추정 + [68% 구간], * = 90% 구간이 0을 벗어남, n. 경제주체마다 tbody 하나 */
 export function DailyTable({ id, caption, outcomes, groups, bands, hs, busy, from }: {
   id: string; caption: ReactNode; outcomes: Record<string, Outcome>; groups?: Groups; bands: Record<string, Daily>; hs: number[]; busy?: boolean; from?: string
 }) {
@@ -143,7 +143,7 @@ export function DailyTable({ id, caption, outcomes, groups, bands, hs, busy, fro
   )
 }
 
-/** 표 안의 경제 주체 머리줄 */
+/** 표 안의 경제주체 머리줄 */
 export const GroupRow = ({ label, note, span }: { label: string; note: string; span: number }) => (
   <tr><th scope="rowgroup" colSpan={span} className="grp wrap">{label}{note && <> <span className="dim small">{note}</span></>}</th></tr>
 )

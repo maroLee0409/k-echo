@@ -133,7 +133,7 @@ def test_main_ids():
 
 
 def test_us_builders():
-    """BUILDERS의 미국 4개: 파일 2개를 받아 파서로 넘긴다. 환산 배수는 값 1개({달: 기울기}), 사건 수 자리 = 회귀 n, 줄 끝에 R²."""
+    """BUILDERS의 미국 4개: 파일 2개를 내려받아 파서로 넘긴다. 환산 배수는 값 1개({달: 기울기}), 사건 수 자리 = 회귀 n, 줄 끝에 R²."""
     src = ("start,Event,TFUT02\n2005-05-03 14:15:00,x,2\n2008-10-08 07:00:00,x,7\n2010-05-09 21:15:00,x,8\n"
            "2013-01-30 14:00:00,x,4\n")
     files = {ev.JKFED_URL: JKF.replace("2005-05-03 16:00,0.25", "2013-01-30 14:00,0.25").encode(), ev.JKFED_SRC_URL: src.encode()}
@@ -154,7 +154,7 @@ def test_run_fetches_once():
     get = lambda url: calls.append(url) or JKF.encode()  # noqa: E731
     code, _ = run_quiet(con, {k: ev.BUILDERS[k] for k in ("ev_us_mp", "ev_us_mp_pure", "ev_us_mp_info")}, get=get)
     assert code == 0 and calls == [ev.JKFED_URL]
-    assert run_quiet(con, {"ev_us_mp": ev.BUILDERS["ev_us_mp"]}, get=get)[0] == 0 and len(calls) == 2   # 다음 실행은 다시 받는다
+    assert run_quiet(con, {"ev_us_mp": ev.BUILDERS["ev_us_mp"]}, get=get)[0] == 0 and len(calls) == 2   # 다음 실행은 다시 내려받는다
 
 
 def test_boj_dates():
@@ -226,8 +226,8 @@ def test_parse_tariffs():
 def test_gpr_innovation():
     days = pd.date_range("2000-01-01", periods=32, freq="D")
     level = pd.Series([10.0] * 30 + [13.0, 10.0], index=days)
-    # 31일째: 13 − 앞 30일 평균 10 = 3.  32일째: 10 − (2~31일: 29×10 + 13)/30 = −0.1 (첫날은 창 밖, 당일은 창 밖).
-    # 표준편차(ddof 1, 구간 = 31·32일째) = 3.1/√2. 1일째는 창이 비어 빠지고, 2~30일은 start(31일째) 전이라 빠진다.
+    # 31일째: 13 − 앞 30일 평균 10 = 3.  32일째: 10 − (2~31일: 29×10 + 13)/30 = −0.1 (첫날은 윈도우 밖, 당일은 윈도우 밖).
+    # 표준편차(ddof 1, 구간 = 31·32일째) = 3.1/√2. 1일째는 윈도우가 비어 빠지고, 2~30일은 start(31일째) 전이라 빠진다.
     window = ("2000-01-31", "2000-02-01")
     z = ev.gpr_innovation(level, start="2000-01-31", sd_window=window)
     assert list(z) == ["2000-01-31", "2000-02-01"]

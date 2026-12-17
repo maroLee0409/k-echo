@@ -296,10 +296,10 @@ K-Echo 9단계 분석 기록 · 데이터 기준일 2026-12-13 · 모형 산출�
 ## 12. 재현
 
 ```bash
-# 1) 모형 산출물 만들기 (backend/ 에서. 아무 날 모형은 따로 켜지 않아도 들어간다)
+# 1) 모형 산출물 만들기 (backend/ 에서. 전체 관측일 모형은 따로 켜지 않아도 들어간다)
 .venv/bin/python -B -m kecho.model
 
-# 2) 이 문서의 그림과 numbers.json 다시 만들기 (7분쯤 걸린다. 가짜 사건 200번이 대부분이다)
+# 2) 이 문서의 그림과 numbers.json 다시 만들기 (7분쯤 걸린다. 플라시보 사건 200번이 대부분이다)
 cd ..
 uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/09_any_day/charts.py
 ```

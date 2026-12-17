@@ -66,13 +66,13 @@ export interface StudyBand extends Band {
   r2: number[]
 }
 export interface Outcome { label: string; unit: string; transform?: string; group?: string; start?: string; note?: string }
-/** 묶음(시장·가계·기업·정부·국민). 키 순서가 화면 순서다. 옛 자료에는 없다 */
+/** 분류(시장·가계·기업·정부·국민). 키 순서가 화면 순서다. 옛 데이터에는 없다 */
 export type Groups = Record<string, { label: string; note: string }>
 interface StudySample { start: string; end: string; n: number; exclude: Range[] }
 export interface EventStudyMeta {
   method: string
   instrument: string
-  window: string // 창 규칙 문장
+  window: string // 윈도우 규칙 문장
   horizons: number[]
   outcomes: Record<string, Outcome>
   groups?: Groups
@@ -92,9 +92,9 @@ export interface TypeVariant {
   n_events: number
   main: Record<string, TypeBand>
 }
-/** 표본 밖 검증 한 칸(결과 변수 × 지평). 계산할 수 없는 칸은 null */
+/** 표본 외 검증 한 조합(결과변수 × 시계). 계산할 수 없는 조합은 null */
 export interface OosCell { n: (number | null)[]; ratio: (number | null)[]; cw: (number | null)[]; sign: (number | null)[]; cover68: (number | null)[]; cover90: (number | null)[] }
-/** 기간별 안정성 한 칸: 뒤 기간 반응 − 앞 기간 반응(충격 1단위당)과 표준오차 */
+/** 기간별 안정성 한 조합: 뒤 기간 반응 − 앞 기간 반응(충격 1단위당)과 표준오차 */
 export interface StabCell { n_before: (number | null)[]; n_after: (number | null)[]; before: (number | null)[]; after: (number | null)[]; diff: (number | null)[]; se: (number | null)[] }
 export interface TypeStudy {
   available: boolean
@@ -248,7 +248,7 @@ export interface LpType {
   available: boolean; label: string; reason?: string
   unit?: string; shock?: LpShock; exclude?: Range[]; target?: string; cells?: number; crit?: number
   main?: Record<string, LpBand>; all?: Record<string, LpBand>; variants?: LpVariant[]; limits?: string[]
-  agents?: { cells: number; crit: number; main: Record<string, LpBand>; note: string } // 주체별 대표 지표(주 표본만)
+  agents?: { cells: number; crit: number; main: Record<string, LpBand>; note: string } // 경제주체별 대표 지표(주 표본만)
 }
 export interface MonthlyLp {
   horizons: number[]; table: number[]; lags: number; pre: number[]; mde_factor: number
@@ -256,7 +256,7 @@ export interface MonthlyLp {
 }
 export const fetchMonthlyLp = (signal: AbortSignal) => get<MonthlyLp>('monthly-lp', {}, signal)
 
-/** 주체별 대표 지표 한 개. recent = 끝에서 일 260·월 120·분기 40개(오름차순, 변환 전 원자료). 아직 수집 전이면 n 0, 날짜 null, recent [] */
+/** 경제주체별 대표 지표 한 개. recent = 끝에서 일 260·월 120·분기 40개(오름차순, 변환 전 원자료). 아직 수집 전이면 n 0, 날짜 null, recent [] */
 export interface Indicator {
   id: string; group: string; label: string; unit: string; transform: 'log' | 'level'; freq: 'D' | 'M' | 'Q'; source: string
   start: string | null; end: string | null; n: number; first_seen: string | null; release: string | null; recent: [string, number][]
@@ -291,7 +291,7 @@ export type Freq = 'daily' | 'monthly' | 'quarterly'
 export interface EchoOutcome extends Outcome { seasonal?: boolean; release?: string | null }
 export interface EchoCell { n: number; ratio_zero: number | null; ratio_all: number | null; cover: number | null; cover_exp?: number | null; rank: number | null }
 export type EchoCheck = { available: boolean; reason?: string; n?: number; cells?: Record<string, Record<string, EchoCell>> }
-/** 발표문 한 건: 제목과 원문 주소만(본문은 싣지 않는다) */
+/** 발표문 한 건: 제목과 원문 주소만(본문은 수록하지 않는다) */
 export interface EchoDoc { source: string; kind: string; title: string; url: string }
 export interface EchoTextMeta {
   model: string; dim: number; max_tokens: number; masked: boolean; top: number; gap: number; created: string
@@ -301,7 +301,7 @@ export interface EchoTextMeta {
 }
 export interface EchoMeta {
   k: number; ks: number[]; w_size: number; look: number; vol: number; cpi_lag: number
-  gap?: Record<Freq, number>; min_past?: number // 믿을 만한가의 조건(예전 API에는 없을 수 있다)
+  gap?: Record<Freq, number>; min_past?: number // 표본 외 검증 결과의 조건(예전 API에는 없을 수 있다)
   features: Record<string, { label: string; unit: string; note: string }>
   horizons: Record<Freq, number[]>
   outcomes: Record<Freq, Record<string, EchoOutcome>>
@@ -316,7 +316,7 @@ export interface EchoMeta {
   text?: EchoTextMeta | null // 8단계. 옛 아티팩트에는 없다
   big?: EchoBigMeta | null
 }
-/** 큰 움직임(평소 기준의 몇 배): 7단계. 옛 아티팩트에는 없다 */
+/** 큰 폭 변동(임계값의 몇 배): 7단계. 옛 아티팩트에는 없다 */
 export interface EchoBigScore {
   n: number; rate: number; groups: number
   brier: { m0: number; mc: number; e: number; m1: number; m2: number }
@@ -326,13 +326,13 @@ export interface EchoBigScore {
 export interface EchoBigCheck { all: EchoBigScore | null; types: Record<string, EchoBigScore | null>; verified: { vol: boolean; echo: boolean }; coef: { m1: number[]; m2: number[] } | null }
 export interface EchoBigMeta {
   q: number; win: number; lam: number; hs: number[]; series: string[]; min_train: number; t_star: number; k: number
-  crits?: string[] // regime·both·text(글이 있을 때). 옛 아티팩트에는 없다
+  crits?: string[] // regime·both·text(텍스트가 있을 때). 옛 아티팩트에는 없다
   now: Record<string, { date: string; thr: (number | null)[]; v: (number | null)[] } | null> | null
-  check: Record<string, Record<string, Record<string, EchoBigCheck>>> // 기준 → 지표 → 영업일(문자열) → 칸
+  check: Record<string, Record<string, Record<string, EchoBigCheck>>> // 기준 → 지표 → 영업일(문자열) → 조합
   limits: string[]
   plain?: { min_days: number; step: number; types: string[]; check: Record<string, Record<string, EchoPlainCheck>> } | null // 9단계. 옛 산출물에는 없다
 }
-/** 아무 날 모형과 견준 검증: 9단계 */
+/** 전체 관측일 모형과 비교한 검증: 9단계 */
 export interface EchoPlainScore { n: number; rate: number; groups: number; brier: Record<string, number>; t: Record<string, number | null>; auc?: Record<string, number | null>; excess?: number; t_excess?: number | null }
 export interface EchoPlainCheck {
   days: EchoPlainScore | null

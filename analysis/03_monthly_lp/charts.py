@@ -1,10 +1,10 @@
-"""월간 국지투영 시범(energy·us_mp): 분석용 그림 10장과 numbers.json.
+"""월간 국소투영 파일럿(energy·us_mp): 분석용 그림 10장과 numbers.json.
 
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/03_monthly_lp/charts.py \
       [--artifact 모형산출물_id]
-기본은 data/models/current. 산출물(monthly_lp)에 있는 숫자는 산출물에서 읽고, 시작할 때 kecho.lp 함수로 main 칸(mean·se·n)을
-다시 계산해 1e-6 안에서 같지 않으면 비정상 종료한다. 산출물에 없는 것(순열 위약, 튼튼함)만 kecho.lp로 계산한다.
+기본은 data/models/current. 산출물(monthly_lp)에 있는 숫자는 산출물에서 읽고, 시작할 때 kecho.lp 함수로 main 조합(mean·se·n)을
+다시 계산해 1e-6 안에서 같지 않으면 비정상 종료한다. 산출물에 없는 것(순열 플라시보 검정, 강건성 점검)만 kecho.lp로 계산한다.
 DB와 산출물은 읽기만 한다.
 """
 import argparse
@@ -64,7 +64,7 @@ def mark(t, crit, target=False):
     return "**" if (abs(t) >= crit and not target) else ("*" if abs(t) >= 1.96 else "")
 
 
-# ---------- 순열 위약용 빠른 t (lp.estimate와 같은 식) ----------
+# ---------- 순열 플라시보 검정용 빠른 t (lp.estimate와 같은 식) ----------
 def base_x(y, idx):
     """설계 행렬 가운데 충격과 무관한 열: 상수, Δy 시차 12개, 월 더미."""
     n = len(y)
@@ -172,7 +172,7 @@ def main():
     SRAW = lp.series(ev.INSTRUMENT, raw, mon, idx)
     Y = {o: lp.series(o, raw, mon, idx) for o in lp.OUTCOMES}
 
-    # ---- 산출물과 같은지: main 칸 mean·se·n (두 유형 + raw + ctrl 제외하고 main) ----
+    # ---- 산출물과 같은지: main 조합 mean·se·n (두 유형 + raw + ctrl 제외하고 main) ----
     def check(blk, s, c, outs, label):
         for o in outs:
             r = [lp.estimate(Y[o], s, h, idx, ex) for h in HZ]
@@ -188,7 +188,7 @@ def main():
     outs_of = {t: [T[t]["target"]] + [o for o in T[t]["main"] if o != T[t]["target"]] for t in T}
     assert outs_of["energy"] == ["kr_impp_oil", "kr_impp", "kr_cpi", "kr_tot"], outs_of
     assert outs_of["us_mp"] == ["us_rate", "kr_rate", "kr_loan_hh", "kr_loan_firm", "kr_spread_aa"], outs_of
-    # ---- 순열 위약 ----
+    # ---- 순열 플라시보 검정 ----
     out_m = lp.inside(idx, ex)
     PERM = {}
     for key, t_, s, nm in (("energy", "energy", S["energy"], "energy 주 결과"), ("us_mp", "us_mp", S["us_mp"], "us_mp 주 결과"), ("us_mp_raw", "us_mp", SRAW, "us_mp raw")):
@@ -214,9 +214,9 @@ def main():
         PERM[key] = {"name": nm, "actual": float(act.max()), "q95": float(np.quantile(mx, 0.95)), "p": (1 + int((mx >= act.max()).sum())) / 1000,
                      "any_196": float((mx >= 1.96).mean()), "n_cells": int(act.size), "n_over_196": int((act >= 1.96).sum()), "n_over_crit": int((act >= T[t_]["crit"]).sum()),
                      "perm_max": mx.tolist()}
-    print("순열 위약 %.1fs" % (time.time() - t0))
+    print("순열 플라시보 검정 %.1fs" % (time.time() - t0))
 
-    # ---- 튼튼함: energy kr_impp, kr_cpi × h 1·6 ----
+    # ---- 강건성 점검: energy kr_impp, kr_cpi × h 1·6 ----
     RB, RH = ["kr_impp", "kr_cpi"], [1, 6]
     c_e = CC["energy"]
     en = T["energy"]
@@ -236,7 +236,7 @@ def main():
                                       "lags6": mk(o, h, lags=6),
                                       "pre2013": mk(o, h, ex=ex + [["2013-01", "2099-12"]]),
                                       "post2013": mk(o, h, ex=ex + [["2000-01", "2012-12"]])}
-    print("튼튼함 %.1fs" % (time.time() - t0))
+    print("강건성 점검 %.1fs" % (time.time() - t0))
     figures(**{k: v for k, v in locals().items() if k not in ("t", "s", "o", "h", "key", "blk", "sx", "mx", "r", "sp", "ok", "vals", "rng", "oi", "ref", "act", "Bs", "outs", "t_", "nm", "k", "v", "i", "q")})
     print("전체 %.1fs" % (time.time() - t0))
 
@@ -368,7 +368,7 @@ def figures(**g):
     fig.savefig(out("04_us_mp_irf.png"))
     N["fig4"] = {"over_1645": over}
 
-    # ================= 5. 탐지 한계 =================
+    # ================= 5. 최소 탐지 효과 =================
     d3 = art["event_studies"]["types"]["us_mp"]["main"]["kr_rate3_d"]
     assert art["event_studies"]["outcomes"]["kr_rate3_d"]["unit"] == "percentage points"
     daily_mde = d3["se"][0] * lp.MDE_FACTOR
@@ -475,7 +475,7 @@ def figures(**g):
     fig.savefig(out("07_raw_vs_orth.png"))
     N["fig7"] = {"raw_loan_firm_6": lf, "raw_loan_firm_6_t": rawm["kr_loan_firm"]["mean"][6] / rawm["kr_loan_firm"]["se"][6]}
 
-    # ================= 8. 하나씩 빼기 =================
+    # ================= 8. 하나씩 제외 =================
     for o in outs_of["energy"]:
         m = en["main"][o]
         for h in HZ:
@@ -496,7 +496,7 @@ def figures(**g):
         ax.set_title("%s (%s)%s" % (lab(o), unit_of(o, M), " · 충격 확인" if o == en["target"] else ""), fontsize=9, color=INK, loc="left", pad=8)
     fig.savefig(out("08_leave_one_out.png"))
 
-    # ================= 9. 순열 위약 =================
+    # ================= 9. 순열 플라시보 검정 =================
     P = PERM
     assert all(P[k]["actual"] < P[k]["q95"] and P[k]["p"] > 0.05 for k in P)
     title = nb("충격의 달을 섞어도 비슷한 크기의 t가 나온다: 세 추정 모두 실제 최대 |t|가 순열 95%% 분위를 넘지 못한다(p = %.2f, %.2f, %.3f)"
@@ -519,7 +519,7 @@ def figures(**g):
     axs[0].set_ylabel("순열 횟수")
     fig.savefig(out("09_placebo.png"))
 
-    # ================= 10. 튼튼함 =================
+    # ================= 10. 강건성 점검 =================
     allm = [(k, a_, v_) for k, d_ in ROB.items() for a_, v_ in d_.items()]
     assert len(allm) == 24 and all(v_["mean"] > 0 for _, _, v_ in allm)
     zero = lambda v_: v_["mean"] - 1.645 * v_["se"] <= 0   # noqa: E731

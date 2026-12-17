@@ -261,7 +261,7 @@ cd backend
 .venv/bin/python -B -m kecho.ingest
 .venv/bin/python -B -m kecho.eventdata
 
-# 2) 모형 산출물 만들기 (BVAR 기준 전망, 검증 표, 사건 표본 밖 검증이 함께 계산된다)
+# 2) 모형 산출물 만들기 (BVAR 기준 전망, 검증 표, 사건 표본 외 검증이 함께 계산된다)
 .venv/bin/python -B -m kecho.model
 
 # 3) 이 문서의 그림과 numbers.json 다시 만들기 (1분쯤 걸린다)

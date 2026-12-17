@@ -1,4 +1,4 @@
-"""발표문 임베딩·글 이웃(embed.py) 점검 (네트워크·실제 DB·sentence_transformers 없음, 손으로 만든 작은 벡터).
+"""발표문 임베딩·텍스트 기반 유사 사건(embed.py) 점검 (네트워크·실제 DB·sentence_transformers 없음, 수작업으로 만든 작은 벡터).
 
 실행: cd backend && .venv/bin/python -B tests/test_embed.py
 """
@@ -133,7 +133,7 @@ def test_attach_default_folder():
     try:
         with tempfile.TemporaryDirectory() as f:
             os.environ["KECHO_TEXTS"] = f
-            assert embed.attach(blk())["text"] is None       # 폴더가 비어 있으면 글 기준만 꺼진다
+            assert embed.attach(blk())["text"] is None       # 폴더가 비어 있으면 텍스트 기준만 꺼진다
             make_db(f, [("us_mp", "2020-01-01", 0, "fed", "statement", "u1", "T1", "first")])
             np.savez(embed.path(), keys=np.array(["us_mp|2020-01-01"]), emb=np.array([[1, 0]], dtype="float32"), tokens=np.array([3]), meta=json.dumps(META))
             b = embed.attach(blk())
@@ -169,7 +169,7 @@ def test_digest():
 
 def test_paths():
     assert embed.slug("a/b") == "a__b"
-    assert embed.TOP >= max(echo.KS)   # 화면이 고를 수 있는 k만큼은 글 이웃을 남긴다
+    assert embed.TOP >= max(echo.KS)   # 화면이 고를 수 있는 k만큼은 텍스트 기반 유사 사건을 남긴다
     old = os.environ.get("KECHO_TEXTS")
     os.environ["KECHO_TEXTS"] = "/x"
     try:

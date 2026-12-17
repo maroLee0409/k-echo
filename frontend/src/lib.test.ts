@@ -119,7 +119,7 @@ describe('기준 전망 RMSE 비율과 DM 표시', () => {
     expect(benchCells(short, 'rw')).toEqual([{ ratio: 1.1, dm: 2 }, { ratio: 1.2, dm: null }])
     expect(benchCells(short, 'best')[1]).toEqual({ ratio: 1.2, dm: null })
   })
-  it('칸 수: 정확히 1은 지는 칸도 이기는 칸도 아니고, null dm은 *가 아니다', () => {
+  it('조합 수: 정확히 1은 지는 조합도 이기는 조합도 아니고, null dm은 *가 아니다', () => {
     expect(benchCounts(benchCells(score, 'var'))).toEqual({ lose: 1, loseStar: 0, win: 1, winStar: 1, total: 4 })
     expect(benchCounts(benchCells(score, 'best'))).toEqual({ lose: 3, loseStar: 2, win: 1, winStar: 1, total: 4 })
     expect(benchCounts([])).toEqual({ lose: 0, loseStar: 0, win: 0, winStar: 0, total: 0 })
@@ -132,7 +132,7 @@ describe('기준 전망 RMSE 비율과 DM 표시', () => {
   })
 })
 
-describe('사건 반응의 표본 밖 검증·기간별 안정성', () => {
+describe('사건 반응의 표본 외 검증·기간별 안정성', () => {
   const cell = (o: Partial<OosCell>) => ({ n: [], ratio: [], cw: [], sign: [], cover68: [], cover90: [], ...o }) as OosCell
   const oos = {
     a: cell({ ratio: [0.9, 1, null, 0.5], cw: [2, 5, 3, 1.645], sign: [0.6, null, 0.5, 0.8], cover68: [0.7, 0.6, null, 0.8], cover90: [0.9, null, null, 1] }),
@@ -151,7 +151,7 @@ describe('사건 반응의 표본 밖 검증·기간별 안정성', () => {
     expect(oosStar(null, 5)).toBe(false)
     expect(oosStar(0.5, null)).toBe(false)
   })
-  it('oosCounts: 비율 < 1인 칸, 그중 *, 계산된 칸(비율 null 제외)', () => {
+  it('oosCounts: 비율 < 1인 조합, 그중 *, 계산된 조합(비율 null 제외)', () => {
     expect(oosCounts(oos)).toEqual({ better: 2, star: 1, total: 4 })
     expect(oosCounts({})).toEqual({ better: 0, star: 0, total: 0 })
   })
@@ -173,7 +173,7 @@ describe('사건 반응의 표본 밖 검증·기간별 안정성', () => {
     expect(stabSig(null, 1)).toBe(false)
     expect(stabSig(1, null)).toBe(false)
   })
-  it('stabCounts: * 칸과 계산된 칸(diff·se가 모두 있는 칸), 빈 입력', () => {
+  it('stabCounts: * 조합과 계산된 조합(diff·se가 모두 있는 조합), 빈 입력', () => {
     expect(stabCounts({ a: stab([1.96, -1.96, 0.5, null, 1, 2], [1, 1, 1, 1, 0, null]), b: stab([3], [1]) })).toEqual({ star: 3, total: 5 })
     expect(stabCounts({})).toEqual({ star: 0, total: 0 })
   })
@@ -300,7 +300,7 @@ describe('주기 갱신', () => {
 
 describe('자동 수집 한 줄', () => {
   const now = Date.parse('2026-11-25T07:35:00Z')
-  it('간격·마지막(얼마 전)·다음·시장 자료, 꺼져 있거나 없으면 null', () => {
+  it('간격·마지막(얼마 전)·다음·시장 데이터, 꺼져 있거나 없으면 null', () => {
     const a = { enabled: true, interval_min: 10, last: '2026-11-25T07:32:00Z', next: '2026-11-25T07:42:00Z' }
     expect(autoLine(a, now)).toBe('자동 수집 10분마다 · 마지막 16:32 (3분 전) · 다음 16:42')
     expect(autoLine({ ...a, market_last: '2026-11-25T07:00:00Z' }, now)).toBe('자동 수집 10분마다 · 마지막 16:32 (3분 전) · 다음 16:42 · 시장 데이터 16:00')
@@ -319,7 +319,7 @@ describe('링크', () => {
 })
 
 describe('구간 표시(*)', () => {
-  it('90% 구간이 0을 벗어난 칸만 센다, 칸을 고를 수 있다', () => {
+  it('90% 구간이 0을 벗어난 조합만 센다, 조합을 고를 수 있다', () => {
     const b = [{ lo90: [0.1, -0.2, -3], hi90: [0.5, 0.3, -1] }, { lo90: [-1, 0, 2], hi90: [1, 1, 4] }]
     expect(countExcl(b)).toBe(3)
     expect(countExcl(b, [0, 1])).toBe(1)
@@ -463,7 +463,7 @@ describe('이슈 상세', () => {
     const [x] = reaction(t, { a: { label: 'A', unit: 'percentage points' } }).rows
     expect([x.value, x.band, x.weak]).toEqual([`${MINUS}0.0028%p`, `[${MINUS}0.0040, ${MINUS}0.0015]`, false])
   })
-  it('경제 주체별 묶기: groups 순서, 묶음 안은 결과 순서, 모르는 묶음은 이름 없는 마지막, groups가 없으면 하나', () => {
+  it('경제주체별 분류: groups 순서, 분류 안은 결과 순서, 모르는 분류는 이름 없는 마지막, groups가 없으면 하나', () => {
     const o = (group?: string) => ({ label: 'L', unit: 'percent', group })
     const outs = { a: o('firm'), b: o('household'), c: o('firm'), d: o('?'), e: o() }
     const groups = { household: { label: '가계', note: 'n1' }, firm: { label: '기업', note: 'n2' }, people: { label: '국민', note: '' } }
@@ -471,7 +471,7 @@ describe('이슈 상세', () => {
     expect(byGroup(outs, groups, ['c', 'a']).map((g) => g.ids)).toEqual([['c', 'a']])
     expect(byGroup(outs, undefined).map((g) => g.ids)).toEqual([['a', 'b', 'c', 'd', 'e']])
   })
-  it('과거 반응 묶음: 주체별 행, 없는 지표는 자료 없음, 작은 값은 넷째 자리', () => {
+  it('과거 반응 분류: 경제주체별 행, 없는 지표는 데이터 없음, 작은 값은 넷째 자리', () => {
     const band = (m: number, lo: number, hi: number) => ({ mean: [m], se: [], lo68: [], hi68: [], lo90: [lo], hi90: [hi], n: [90], r2: [] })
     const outs = {
       cd: { label: 'CD', unit: 'percentage points', group: 'household' }, fx: { label: '원/달러', unit: 'percent', group: 'market' },
@@ -495,7 +495,7 @@ describe('이슈 상세', () => {
     expect(outcomeExtra({ label: 'x', unit: 'percent', start: '2000-01-01' }, '2000-01-04')).toBe('')
     expect(outcomeExtra({ label: 'x', unit: 'percent', start: '2000-02-01' }, '2000-01-04')).toBe('2000-02부터')
   })
-  it('창 규칙과 표본 문구', () => {
+  it('윈도우 규칙과 표본 문구', () => {
     expect(windowText('next_day', 1)).toBe('다음 영업일 윈도우: 발표일 종가 → 1영업일 뒤 종가')
     expect(windowText('same_day', 1)).toBe('당일 윈도우: 전 영업일 종가 → 발표일 종가')
     const t = { available: true, label: 'x', category: null, sample: { start: '2000-01', end: '2020-12' }, n_events: { main: 40, all: 50 } }
@@ -543,15 +543,15 @@ describe('일정 cal 키·타일 계열', () => {
   })
 })
 
-describe('계열 비교표 칸 variantCell', () => {
+describe('계열 비교표 셀 variantCell', () => {
   const vb = { mean: [1.41, -0.05], se: [0.28, 0.02], lo68: [], hi68: [], lo90: [0.95, -0.09], hi90: [1.87, 0.01], n: [208, 208], r2: [0, 0] }
-  it('계열 비교 칸: 양수, 2자리, 90% 구간이 0을 벗어나면 별표', () => {
+  it('계열 비교 셀: 양수, 2자리, 90% 구간이 0을 벗어나면 별표', () => {
     expect(variantCell(vb, 0, 'percent')).toEqual({ text: '+1.41% (0.28)', star: true })
   })
-  it('계열 비교 칸: 작은 값은 4자리, 구간이 0을 포함하면 별표 없음, 음수 부호', () => {
+  it('계열 비교 셀: 작은 값은 4자리, 구간이 0을 포함하면 별표 없음, 음수 부호', () => {
     expect(variantCell(vb, 1, 'pp')).toEqual({ text: `${MINUS}0.0500%p (0.0200)`, star: false })
   })
-  it('계열 비교 칸: band나 그 시차 값이 없으면 null', () => {
+  it('계열 비교 셀: band나 그 시차 값이 없으면 null', () => {
     expect(variantCell(undefined, 0, 'percent')).toBeNull()
     expect(variantCell(vb, 5, 'percent')).toBeNull()
   })
@@ -572,7 +572,7 @@ describe('월간 반응 표시', () => {
     expect(preTMax([])).toBeNull()
     expect(preTMax(undefined)).toBeNull()
   })
-  it('lpCounts: target 제외, 표 시차 칸만, ** 와 * 따로', () => {
+  it('lpCounts: target 제외, 표 시차 조합만, ** 와 * 따로', () => {
     const bands = {
       t: { mean: [9, 9], se: [1, 1] },
       a: { mean: [3, 2, 0.5], se: [1, 1, 1] },
@@ -661,7 +661,7 @@ describe('유사 사건 화면 값', () => {
     expect(echoX([1, 2, 5], 0)).toEqual(['0', '1', '2', '5'])
     expect(echoX([0, 1, 3], -1)).toEqual([MINUS + '1', '0', '1', '3'])
   })
-  it('지평 이름', () => {
+  it('시계 이름', () => {
     expect([echoH('daily', 5), echoH('monthly', 0), echoH('monthly', 6), echoH('quarterly', 0), echoH('quarterly', 4)]).toEqual(['5영업일', '당월', '6개월', '당분기', '4분기'])
   })
   it('크기·국면 값 서식', () => {
@@ -677,13 +677,13 @@ describe('유사 사건 화면 값', () => {
     expect([echoWhen('monthly', 0), echoWhen('monthly', 3), echoWhen('quarterly', 0), echoWhen('daily', 1)]).toEqual(['당월', '3개월 뒤', '당분기', '1영업일 뒤'])
   })
   const sum = { n: [10, 0], median: [0.1234, null], min: [-0.5, null], max: [0.9, null], up: [6, 0] }
-  it('요약 표 칸과 차트 낭독 문장', () => {
+  it('요약 표 셀과 차트 낭독 문장', () => {
     expect(echoCell(sum, 0, '%')).toEqual({ est: '+0.12%', band: `[${MINUS}0.50, +0.90]`, up: '오른 사건 6/10' })
     expect(echoCell(sum, 1, '%')).toBe(null)
     expect(echoSummary('원/달러 환율', '%', '1영업일 뒤', sum, 0)).toBe('원/달러 환율: 값이 있는 유사 사건 10개 가운데 1영업일 뒤까지 오른 사건 6개, 중앙값 +0.12%.')
     expect(echoSummary('원/달러 환율', '%', '20영업일 뒤', sum, 1)).toBe('원/달러 환율: 20영업일 뒤에 값이 있는 유사 사건이 없다.')
   })
-  it('믿을 만한가 문장: 칸이 없으면 null, 값이 없으면 —', () => {
+  it('표본 외 검증 결과 문장: 조합이 없으면 null, 값이 없으면 —', () => {
     expect(echoCheckLine('KOSPI', 1, undefined)).toBe(null)
     expect(echoCheckLine('KOSPI', 1, { n: 190, ratio_zero: 1.024, ratio_all: 0.99, cover: 0.8, rank: 0.2 }))
       .toBe("KOSPI 1영업일: 유사 사건 최소~최대 범위 안에 실현값이 든 비율 80%, 유사 사건 평균의 제곱오차는 무변화 예측의 1.02배(과거 사건 190건).")
@@ -692,8 +692,8 @@ describe('유사 사건 화면 값', () => {
   })
 })
 
-describe('큰 움직임 숫자', () => {
-  it('퍼센트와 브라이어 기량: 값이 없거나 기준이 0이면 없음', () => {
+describe('큰 폭 변동 수치', () => {
+  it('퍼센트와 브라이어 점수 감소율: 값이 없거나 기준이 0이면 없음', () => {
     expect(pct(0.256)).toBe('26%')
     expect(pct(null)).toBe('—')
     expect(bigSkill(0.18, 0.2)).toBeCloseTo(0.1, 10)
@@ -702,7 +702,7 @@ describe('큰 움직임 숫자', () => {
   })
 })
 
-describe('아무 날과 견주기 표시', () => {
+describe('전체 관측일 대비 표시', () => {
   it('t에 별표: 한쪽은 t ≤ −t*, 양쪽은 |t| ≥ t*', () => {
     expect(tMark(-2.5, 1.96)).toBe(`${MINUS}2.50*`)
     expect(tMark(2.5, 1.96)).toBe('+2.50')
@@ -715,7 +715,7 @@ describe('아무 날과 견주기 표시', () => {
     expect(ppDiff(-0.05)).toBe(`${MINUS}5.0%p`)
     expect(ppDiff(undefined)).toBe('—')
   })
-  it('사건 뒤가 달랐다는 말은 ev_diff가 참일 때만', () => {
+  it('사건 후가 달랐다는 말은 ev_diff가 참일 때만', () => {
     expect(plainDiffLine(true)).toBe('이 유형은 과거에 사건 후가 전체 관측일과 유의하게 달랐다')
     expect(plainDiffLine(false)).toBe('')
     expect(plainDiffLine(undefined)).toBe('')

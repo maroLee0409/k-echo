@@ -1,4 +1,4 @@
-"""큰 움직임(big.py) 점검 (네트워크·실제 DB 없음, 손으로 계산한 합성 자료와 변동성이 순환하는 합성 시장).
+"""큰 폭 변동(big.py) 점검 (네트워크·실제 DB 없음, 수작업으로 계산한 합성 데이터와 변동성이 순환하는 합성 시장).
 
 실행: cd backend && KECHO_REFRESH_MIN=0 .venv/bin/python -B tests/test_big.py
 """
@@ -53,7 +53,7 @@ def lg(p):
     return math.log(p / (1 - p))
 
 
-# ---------------------------------------------------------------- 손으로 센 prep·at
+# ---------------------------------------------------------------- 수작업으로 계산한 prep·at
 
 HN = 40
 HD = weekdays(HN)
@@ -65,8 +65,8 @@ HP = big.prep(HRAW, q=0.5, win=4, lam=0.5)
 
 
 def test_prep_by_hand():
-    """변화 1, 3 교대. EWMA(감쇠 0.5): s2[20] = (10·1 + 10·9)/20 = 5, 21 → 3, 22 → 6, 23 → 3.5, 24 → 6.25, 25 → 3.625.
-    a1[j] = j가 짝수면 1, 홀수면 3. 창 4개(두 개씩 1, 3)의 중앙값 = 2. a5[j] = 짝수 9, 홀수 11 → 중앙값 10."""
+    """변화 1, 3 교대. EWMA(감쇠계수 0.5): s2[20] = (10·1 + 10·9)/20 = 5, 21 → 3, 22 → 6, 23 → 3.5, 24 → 6.25, 25 → 3.625.
+    a1[j] = j가 짝수면 1, 홀수면 3. 윈도우 4개(두 개씩 1, 3)의 중앙값 = 2. a5[j] = 짝수 9, 홀수 11 → 중앙값 10."""
     assert list(HP) == ["kr_kospi_d"]            # raw에 없는 계열은 뺀다
     x = HP["kr_kospi_d"]
     close(list(x["y"]), HY, 1e-9)
@@ -78,7 +78,7 @@ def test_prep_by_hand():
     assert np.isnan(x["thr"][1][:4]).all() and np.isnan(x["thr"][5][:8]).all()          # p − h − win + 1 ≥ 0이어야 한다
     close(list(x["thr"][1][4:]), [2.0] * (HN - 4))
     close(list(x["thr"][5][8:]), [10.0] * (HN - 8))
-    # 분위는 선형 보간: q = 0.8이면 창 [1, 3, 1, 3]의 정렬 [1, 1, 3, 3]에서 위치 0.8·3 = 2.4 → 3
+    # 분위는 선형 보간: q = 0.8이면 윈도우 [1, 3, 1, 3]의 정렬 [1, 1, 3, 3]에서 위치 0.8·3 = 2.4 → 3
     close(float(big.prep(HRAW, q=0.8, win=4, lam=0.5)["kr_kospi_d"]["thr"][1][10]), 3.0)
     lv = big.prep({"kr_rate3_d": {d: y for d, y in zip(HD, HY)}}, q=0.5, win=4)["kr_rate3_d"]      # level 계열은 값 그대로
     close(list(lv["y"]), HY)
@@ -96,7 +96,7 @@ def test_at_by_hand():
     s = big.at(HP, "kr_kospi_d", 1, d, "same_day")        # same_day의 pre = 전날(24번째), a1[24] = 1
     assert (s["p"], s["post"]) == (24, HD[25])
     close([s["v"], s["ratio"]], [math.log(math.sqrt(6.25) / 2), 0.5])
-    end = big.at(HP, "kr_kospi_d", 1, HD[HN - 1], "next_day")   # 자료 끝: 기준은 있고 post·ratio는 없다
+    end = big.at(HP, "kr_kospi_d", 1, HD[HN - 1], "next_day")   # 데이터 끝: 임계값은 있고 post·ratio는 없다
     assert end["post"] is None and end["ratio"] is None and abs(end["thr"] - 2.0) < 1e-9
     e5 = big.at(HP, "kr_kospi_d", 5, HD[HN - 3], "next_day")
     assert e5["post"] is None and e5["ratio"] is None
@@ -131,14 +131,14 @@ def test_auc():
 
 
 def test_cluster_t():
-    d = [float(k) for k in range(10) for _ in range(2)]             # 묶음 k마다 값이 k인 행 2개
+    d = [float(k) for k in range(10) for _ in range(2)]             # 군집 k마다 값이 k인 행 2개
     g = [k for k in range(10) for _ in range(2)]
     # d̄ = 4.5, S_k = 2(k − 4.5), ΣS² = 330, N = 20: var = 10/9 · 330 / 400
     close(big.cluster_t(d, g), 4.5 / math.sqrt(10 / 9 * 330 / 400))
     close(big.cluster_t([-x for x in d], g), -4.5 / math.sqrt(10 / 9 * 330 / 400))
-    assert big.cluster_t(d[:18], g[:18]) is None                    # 묶음 9개 < MIN_GROUPS
+    assert big.cluster_t(d[:18], g[:18]) is None                    # 군집 9개 < MIN_GROUPS
     assert big.cluster_t([2.0] * 20, g) is None                     # 분산 0
-    close(big.cluster_t(d, [str(k) for k in g]), big.cluster_t(d, g))   # 묶음 이름은 무엇이든 된다
+    close(big.cluster_t(d, [str(k) for k in g]), big.cluster_t(d, g))   # 군집 이름은 무엇이든 된다
 
 
 # ---------------------------------------------------------------- walk
@@ -176,7 +176,7 @@ def test_walk_sample():
     close(coef["m1"], list(big.fit(X1, y)), 1e-6)
     close(coef["m2"], list(big.fit(X2, y)), 1e-6)
     assert len(coef["m1"]) == 3 and len(coef["m2"]) == 4
-    # y가 없는 행(자료 끝)은 학습에서 빠진다: 마지막 행의 y를 None으로 두면 coef는 앞 행들로만
+    # y가 없는 행(데이터 끝)은 학습에서 빠진다: 마지막 행의 y를 None으로 두면 coef는 앞 행들로만
     rs2 = hand_rows()
     rs2[-1]["y"] = None
     _, coef2 = big.walk(rs2, min_train=20)
@@ -249,7 +249,7 @@ def synth_raw(seed=7):
 
 
 def synth_blk(seed=11):
-    """유형 2개(us_mp는 next_day에 크기 있음, trade는 same_day에 크기 없음), 8영업일마다 사건. 국면 특징·크기는 잡음이다(이웃은 정보가 없다)."""
+    """유형 2개(us_mp는 next_day에 크기 있음, trade는 same_day에 크기 없음), 8영업일마다 사건. 국면 특징·크기는 잡음이다(유사 사건은 정보가 없다)."""
     rng = np.random.default_rng(seed)
 
     def evs(off, sized):
@@ -269,7 +269,7 @@ BLK["big"] = G
 
 
 def text_blk():
-    """synth_blk와 같은 사건에 글 이웃을 단 것. us_mp는 후보 가운데 20개를 무작위로 골라 유사도 순으로 달고, trade는 글이 없다."""
+    """synth_blk와 같은 사건에 텍스트 기반 유사 사건을 단 것. us_mp는 후보 가운데 20개를 무작위로 골라 유사도 순으로 달고, trade는 텍스트가 없다."""
     b = synth_blk()
     rng = np.random.default_rng(5)
     evs = b["types"]["us_mp"]["events"]
@@ -298,7 +298,7 @@ ROWS = walked(BLK, PP)
 
 
 def test_rows_by_hand():
-    """한 사건의 6칸: 이웃은 한 번 구하고 칸마다 같이 쓴다. 센 수는 후보·이웃의 ratio > 1을 직접 센 값과 같다."""
+    """한 사건의 6개 조합: 유사 사건은 한 번 구하고 조합마다 같이 쓴다. 센 수는 후보·유사 사건의 ratio > 1을 직접 센 값과 같다."""
     assert list(ROWS) == CELLS
     evs = BLK["types"]["us_mp"]["events"]
     e = evs[200]
@@ -354,10 +354,10 @@ def test_no_leak_prep_and_rows():
 def test_block_shape():
     g = G
     assert list(g) == ["q", "win", "lam", "hs", "series", "min_train", "t_star", "k", "now", "crits", "check", "limits", "plain"]
-    assert g["crits"] == ["regime", "both"] == list(big.crits(BLK)) and big.CRITS == ("regime", "both")   # 글이 없으면 text 기준은 없다
+    assert g["crits"] == ["regime", "both"] == list(big.crits(BLK)) and big.CRITS == ("regime", "both")   # 텍스트가 없으면 text 기준은 없다
     assert (g["q"], g["win"], g["lam"], g["hs"], g["series"], g["min_train"], g["t_star"], g["k"]) == \
         (0.8, 250, 0.94, [1, 5], ["kr_fx_d", "kr_rate3_d", "kr_kospi_d"], 200, 1.96, echo.K)
-    assert g["limits"] == big.LIMITS and len(g["limits"]) == 8 and g["limits"][0].startswith("방향은 말하지 않는다")   # 글이 없으면 글 기준 문장도 없다
+    assert g["limits"] == big.LIMITS and len(g["limits"]) == 8 and g["limits"][0].startswith("방향은 말하지 않는다")   # 텍스트가 없으면 텍스트 기준 문장도 없다
     assert g["limits"][6].startswith("\"전체 관측일 기준\"은 사건이 있든 없든") and g["limits"][7].startswith("다루지 않는 발표")      # 9단계가 더한 두 줄
     assert list(g["now"]) == list(big.SERIES) and g["now"]["kr_fx_d"]["date"] == DAYS[-1]
     assert len(g["now"]["kr_fx_d"]["thr"]) == 2 and all(x > 0 for s in big.SERIES for x in g["now"][s]["thr"])
@@ -380,7 +380,7 @@ def test_block_shape():
 
 
 def test_block_signal():
-    """변동성이 순환하면 최근 변동성(v)이 큰 움직임을 알려 준다: M1이 M0보다 낫고, 검증을 통과한다. 이웃은 잡음이라 M2의 통과 여부는 보지 않는다."""
+    """변동성이 순환하면 최근 변동성(v)이 큰 폭 변동을 알려 준다: M1이 M0보다 낫고, 검증을 통과한다. 유사 사건은 잡음이라 M2의 통과 여부는 보지 않는다."""
     for s in big.SERIES:
         for h in ("1", "5"):
             c = G["check"]["regime"][s][h]
@@ -390,7 +390,7 @@ def test_block_signal():
 
 
 def test_block_events():
-    """사건마다 b: 6칸의 thr·ratio·p_vol, p_echo는 기준별. 걸어가며 구한 행의 값과 같다(반올림)."""
+    """사건마다 b: 6개 조합의 thr·ratio·p_vol, p_echo는 기준별. 워크포워드로 추정한 행의 값과 같다(반올림)."""
     for t, ty in BLK["types"].items():
         for e in ty["events"]:
             assert list(e["b"]) == list(big.SERIES) and list(e["b"]["kr_kospi_d"]) == ["thr", "ratio", "p_vol", "p_echo", "p_plain"]
@@ -453,26 +453,26 @@ def test_view_past():
             assert c["thr"] == e["b"][s]["thr"][i] and c["ratio"] == e["b"][s]["ratio"][i] and c["ratio"] is not None
             assert c["base"] == counts(cands, s, i) and c["nb"] == counts(nbs, s, i)
             row = next(r for r in ROWS[s, h] if r["type"] == "us_mp" and r["date"] == e["date"])
-            assert tuple(c["base"]) == row["base"] and tuple(c["nb"]) == row["nb"]                 # 걸어가며 쓴 수와 같다
+            assert tuple(c["base"]) == row["base"] and tuple(c["nb"]) == row["nb"]                 # 워크포워드 추정에 쓴 수와 같다
             assert c["p_vol"] == e["b"][s]["p_vol"][i] is not None and c["p_echo"] == e["b"][s]["p_echo"]["regime"][i] is not None
     assert json.dumps(v, allow_nan=False)
-    v2 = big.view(b, search_like(b, "us_mp", e["date"], "both"))                                    # both 기준: 검증을 통과해도 p_echo는 싣지 않는다
+    v2 = big.view(b, search_like(b, "us_mp", e["date"], "both"))                                    # both 기준: 검증을 통과해도 p_echo는 수록하지 않는다
     assert all(v2["cells"][s][i]["p_echo"] is None and v2["cells"][s][i]["p_vol"] == v["cells"][s][i]["p_vol"] for s in big.SERIES for i in range(2))
     r3 = search_like(b, "us_mp", e["date"], k=5)                                                    # k ≠ echo.K: p_echo 없음, p_vol은 그대로
     v3 = big.view(b, r3)
     assert all(v3["cells"][s][i]["p_echo"] is None and v3["cells"][s][i]["p_vol"] == v["cells"][s][i]["p_vol"] for s in big.SERIES for i in range(2))
     v4 = big.view(b, dict(search_like(b, "us_mp", e["date"], "all"), criterion="all"))              # CRITS 밖 기준: p_echo 없음
     assert all(v4["cells"][s][i]["p_echo"] is None for s in big.SERIES for i in range(2))
-    nv = forced(False)                                                                              # 검증을 통과하지 못한 칸: 확률은 None
+    nv = forced(False)                                                                              # 검증을 통과하지 못한 조합: 확률은 None
     v5 = big.view(nv, search_like(nv, "us_mp", e["date"]))
     assert all(c["p_vol"] is None and c["p_echo"] is None and c["thr"] is not None for cs in v5["cells"].values() for c in cs)
-    half = forced()                                                                                 # 이웃 반영만 통과 못 하면 p_vol만
+    half = forced()                                                                                 # 유사 사건 반영만 통과 못 하면 p_vol만
     for s in half["big"]["check"]["regime"].values():
         for cell in s.values():
             cell["verified"]["echo"] = False
     v6 = big.view(half, search_like(half, "us_mp", e["date"]))
     assert all(c["p_vol"] is not None and c["p_echo"] is None for cs in v6["cells"].values() for c in cs)
-    # 과거 후보가 없는 첫 사건: 센 수는 0건, 이웃도 없다
+    # 과거 후보가 없는 첫 사건: 센 수는 0건, 유사 사건도 없다
     early = big.view(b, search_like(b, "us_mp", evs[0]["date"]))
     assert early["neighbors"] == {} and early["cells"]["kr_fx_d"][0]["base"] == [0, 0]
     nob = copy.deepcopy(BLK)
@@ -502,11 +502,11 @@ def test_view_now():
     assert all(c["p_vol"] is None and c["p_echo"] is None for cs in v2["cells"].values() for c in cs)
     t = big.view(b, search_like(b, "trade", None, now=True))                                       # 크기 없는 유형도 같다
     assert all(len(cs) == 2 for cs in t["cells"].values()) and json.dumps(t, allow_nan=False)
-    empty = copy.deepcopy(b)                                                                       # 사건이 없는 유형: 칸은 있고 후보 0 → 확률 None
+    empty = copy.deepcopy(b)                                                                       # 사건이 없는 유형: 조합은 있고 후보 0 → 확률 None
     empty["types"]["trade"]["events"] = []
     te = big.view(empty, search_like(empty, "trade", None, now=True))
     assert all(c["base"] == [0, 0] and c["nb"] == [0, 0] and c["p_vol"] is None and c["p_echo"] is None for cs in te["cells"].values() for c in cs)
-    gone = copy.deepcopy(b)                                                                        # 지금의 기준이 없는 계열은 칸이 None
+    gone = copy.deepcopy(b)                                                                        # 지금의 임계값이 없는 계열은 조합이 None
     gone["big"]["now"]["kr_rate3_d"] = None
     assert big.view(gone, search_like(gone, "us_mp", None, now=True))["cells"]["kr_rate3_d"] == [None, None]
 
@@ -514,7 +514,7 @@ def test_view_now():
 def test_view_edges():
     b = forced()
     e = b["types"]["us_mp"]["events"][200]
-    b2 = copy.deepcopy(b)                                                    # 과거 사건의 thr가 없는 칸(자료 시작 부근 등)은 None
+    b2 = copy.deepcopy(b)                                                    # 과거 사건의 thr가 없는 조합(데이터 시작 부근 등)은 None
     next(x for x in b2["types"]["us_mp"]["events"] if x["date"] == e["date"])["b"]["kr_rate3_d"]["thr"][1] = None
     v = big.view(b2, search_like(b2, "us_mp", e["date"]))
     assert v["cells"]["kr_rate3_d"][1] is None and v["cells"]["kr_rate3_d"][0] is not None and v["cells"]["kr_fx_d"][1] is not None
@@ -524,10 +524,10 @@ def test_view_edges():
     assert c["thr"] is not None and c["p_vol"] is None and c["p_echo"] is None
 
 
-# ---------------------------------------------------------------- 글 기준(8단계)
+# ---------------------------------------------------------------- 텍스트 기준(8단계)
 
 def test_walk_ekeys():
-    """기본 ekeys는 지금과 같은 숫자. 열을 더하면 M2의 계수가 늘고 손으로 맞춘 값과 같다. 빈 ekeys의 M2는 M1과 같다."""
+    """기본 ekeys는 지금과 같은 숫자. 열을 더하면 M2의 계수가 늘고 수작업으로 추정한 값과 같다. 빈 ekeys의 M2는 M1과 같다."""
     a, b = hand_rows(), hand_rows()
     big.walk(a, min_train=20)
     _, cb = big.walk(b, min_train=20, ekeys=("e",))
@@ -549,9 +549,9 @@ def test_walk_ekeys():
 
 def test_text_rows():
     assert big.crits(BLK) == big.CRITS and big.crits(TB) == big.CRITS + ("text",) and big.crits(dict(TB, text=None)) == big.CRITS
-    assert big.rows(TB, PP, "regime") == big.rows(BLK, PP, "regime")          # 글을 달아도 숫자 기준은 그대로
+    assert big.rows(TB, PP, "regime") == big.rows(BLK, PP, "regime")          # 텍스트를 달아도 숫자 기준은 그대로
     rs = big.rows(TB, PP, "text")
-    assert list(rs) == CELLS and all({r["type"] for r in c} == {"us_mp"} for c in rs.values())   # trade는 글이 없어 행이 없다
+    assert list(rs) == CELLS and all({r["type"] for r in c} == {"us_mp"} for c in rs.values())   # trade는 텍스트가 없어 행이 없다
     evs = TB["types"]["us_mp"]["events"]
     e = evs[200]
     cands = echo._cands(evs, e["date"], echo.GAP["daily"])
@@ -563,9 +563,9 @@ def test_text_rows():
         ns = [a["ratio"] > 1 for a in (big.at(PP, s, h, c["date"], "next_day") for c, *_ in picks) if a and a["ratio"] is not None]
         assert row["nb"] == (sum(ns), len(ns)), (s, h)
         close([row["m0"], row["e"]], [(row["base"][0] + 0.5) / (row["base"][1] + 1), (sum(ns) + 0.5) / (len(ns) + 1)])
-    assert next(r for r in rs[("kr_fx_d", 1)] if r["date"] == e["date"])["base"] == reg[("us_mp", e["date"])]["base"]   # m0는 같은 유형의 앞선 사건 전부
+    assert next(r for r in rs[("kr_fx_d", 1)] if r["date"] == e["date"])["base"] == reg[("us_mp", e["date"])]["base"]   # m0는 같은 유형의 이전 사건 전부
     few = copy.deepcopy(TB)
-    few["types"]["us_mp"]["events"][200]["tx"]["n"] = echo.MIN_PAST - 1       # 글이 있는 후보가 모자란 사건은 건너뛴다
+    few["types"]["us_mp"]["events"][200]["tx"]["n"] = echo.MIN_PAST - 1       # 텍스트가 있는 후보가 모자란 사건은 건너뛴다
     none = copy.deepcopy(TB)
     del none["types"]["us_mp"]["events"][201]["tx"]
     for blk, d in ((few, e["date"]), (none, evs[201]["date"])):
@@ -576,18 +576,18 @@ def test_text_rows():
 def test_text_block():
     g = GT
     assert g["crits"] == ["regime", "both", "text"] and list(g["check"]) == ["regime", "both", "text"]
-    assert g["limits"] == big.LIMITS + [big.TEXT_LIMIT]   # 글이 있을 때만 글 기준 문장이 붙는다
+    assert g["limits"] == big.LIMITS + [big.TEXT_LIMIT]   # 텍스트가 있을 때만 텍스트 기준 문장이 붙는다
     assert json.dumps(g, allow_nan=False) and all(x == round(x, 6) and math.isfinite(x) for x in floats(g))
     for s in big.SERIES:
         for h, cell in g["check"]["text"][s].items():
             assert list(cell) == ["all", "types", "verified", "coef"] and list(cell["verified"]) == ["vol", "echo"] and len(cell["coef"]["m2"]) == 4
-            assert cell["types"]["trade"] is None and cell["types"]["us_mp"] is not None and cell["all"]["n"] > 30   # 글이 있는 유형만으로 검증
+            assert cell["types"]["trade"] is None and cell["types"]["us_mp"] is not None and cell["all"]["n"] > 30   # 텍스트가 있는 유형만으로 검증
             t = cell["all"]["t"]["m2_m1"]
             assert cell["verified"]["echo"] == (t is not None and t <= -1.96)
     assert g["check"]["regime"] == G["check"]["regime"] and g["check"]["both"] == G["check"]["both"]   # 숫자 기준의 검증은 그대로
     evs = TB["types"]["us_mp"]["events"]
     assert all(list(e["b"]["kr_fx_d"]["p_echo"]) == ["regime", "both", "text"] for e in evs)
-    assert all(e["b"][s]["p_echo"]["text"] == [None, None] for e in TB["types"]["trade"]["events"] for s in big.SERIES)   # 글이 없는 유형
+    assert all(e["b"][s]["p_echo"]["text"] == [None, None] for e in TB["types"]["trade"]["events"] for s in big.SERIES)   # 텍스트가 없는 유형
     rs = big.rows(TB, PP, "text")
     for c in rs:
         big.walk(rs[c])
@@ -614,7 +614,7 @@ def test_view_text():
             assert c["p_echo"] == e["b"][s]["p_echo"]["text"][i] is not None and c["p_vol"] == e["b"][s]["p_vol"][i]
     r5 = big.view(b, search_like(b, "us_mp", e["date"], "text", k=5))          # k ≠ echo.K: p_echo 없음
     assert all(c["p_echo"] is None for cs in r5["cells"].values() for c in cs)
-    half = forced(src=TB)                                                      # 글 기준의 검증만 통과 못 하면 text의 p_echo만 없다
+    half = forced(src=TB)                                                      # 텍스트 기준의 검증만 통과 못 하면 text의 p_echo만 없다
     for s in half["big"]["check"]["text"].values():
         for cell in s.values():
             cell["verified"]["echo"] = False
@@ -624,14 +624,14 @@ def test_view_text():
     assert all(c["p_echo"] is not None for cs in vr["cells"].values() for c in cs)
     nv = forced(False, TB)
     assert all(c["p_echo"] is None and c["p_vol"] is None for cs in big.view(nv, search_like(nv, "us_mp", e["date"], "text"))["cells"].values() for c in cs)
-    old = forced(src=BLK)                                                      # 글이 없는 블록(check에 text 없음)에 text 응답이 와도 p_echo는 없다
+    old = forced(src=BLK)                                                      # 텍스트가 없는 블록(check에 text 없음)에 text 응답이 와도 p_echo는 없다
     assert all(c["p_echo"] is None for cs in big.view(old, dict(search_like(old, "us_mp", e["date"]), criterion="text"))["cells"].values() for c in cs)
 
 
 # ---------------------------------------------------------------- 동률 라벨, 불변식, 음성 대조
 
 def test_ties():
-    """호가 단위 0.01의 수준 계열은 |변화|가 평소 기준과 정확히 같은 날이 많다. 정확히 같으면 큰 움직임이 아니다(y = 0).
+    """호가 단위 0.01의 수준 계열은 |변화|가 임계값과 정확히 같은 날이 많다. 정확히 같으면 큰 폭 변동이 아니다(y = 0).
     라벨(rows)과 화면의 센 수(view)는 같은 값을 써야 한다. 반올림 전의 ratio로 라벨을 정하던 코드는 이 시험이 실패한다."""
     n = 1200
     days = weekdays(n)
@@ -654,12 +654,12 @@ def test_ties():
                 continue
             c = big.view(blk, search_like(blk, "us_mp", e["date"]))["cells"]["kr_rate3_d"][(1, 5).index(h)]
             assert tuple(c["base"]) == byd[e["date"]]["base"] and tuple(c["nb"]) == byd[e["date"]]["nb"], (h, e["date"])
-    assert big.view(blk, search_like(blk, "us_mp", evs[100]["date"]))["cells"]["kr_fx_d"] == [None, None]     # 자료가 없는 계열은 칸이 None
+    assert big.view(blk, search_like(blk, "us_mp", evs[100]["date"]))["cells"]["kr_fx_d"] == [None, None]     # 데이터가 없는 계열은 조합이 None
 
 
 def test_invariants():
-    """모든 행에서: 후보(가장 늦은 것)와 이웃의 창이 그 행의 pre 전에 끝난다. 학습 표본은 post ≤ pre인 행뿐이고, 직접 고른 표본으로
-    맞춘 p1과 같다(표본이 min_train 미만이면 p가 없다). 같은 날 규칙(trade)도 지난다."""
+    """모든 행에서: 후보(가장 늦은 것)와 유사 사건의 윈도우가 그 행의 pre 전에 끝난다. 학습 표본은 post ≤ pre인 행뿐이고, 직접 고른 표본으로
+    추정한 p1과 같다(표본이 min_train 미만이면 p가 없다). 같은 날 규칙(trade)도 지난다."""
     byd = {t: {e["date"]: e for e in ty["events"]} for t, ty in BLK["types"].items()}
     picks = {}
     for (s, h), rs in ROWS.items():
@@ -685,8 +685,8 @@ def test_invariants():
 
 
 def test_negative_echo():
-    """이웃의 국면 특징·크기가 잡음이면 이웃 비율은 쓸모가 없다: 두 기준 모두 6칸 어디서도 verified.echo가 참이 아니다.
-    잡음 변수를 더하면 표본 밖 오차는 나빠지는 쪽이라, 씨앗에 아슬아슬하게 걸리지 않는다."""
+    """유사 사건의 국면 특징·크기가 잡음이면 유사 사건 비율은 쓸모가 없다: 두 기준 모두 6개 조합 어디서도 verified.echo가 참이 아니다.
+    잡음 변수를 더하면 표본 외 브라이어 점수는 나빠지는 쪽이라, 시드에 아슬아슬하게 걸리지 않는다."""
     for crit in G["check"]:
         for s in big.SERIES:
             for h, c in G["check"][crit][s].items():
@@ -695,7 +695,7 @@ def test_negative_echo():
 
 
 def test_negative_vol():
-    """변동성이 일정한 합성 시장(변화가 독립)에서는 v가 큰 움직임과 무관하다: verified.vol이 6칸 모두 거짓, v의 AUC는 0.5 근처.
+    """변동성이 일정한 합성 시장(변화가 독립)에서는 v가 큰 폭 변동과 무관하다: verified.vol이 6개 조합 모두 거짓, v의 AUC는 0.5 근처.
     판정은 M1이 M0와 보정만 한 M0′ 둘 다 이겨야 서므로, M0가 잡음으로 어긋나도 v 없이 보정만으로 통과하지 못한다."""
     rng = np.random.default_rng(21)
     raw = {s: {d: float(1000 * math.exp(v / 100) if events.kind(s) == "log" else 50 + v) for d, v in zip(DAYS, np.cumsum(rng.standard_normal(N)))}
@@ -709,17 +709,17 @@ def test_negative_vol():
                 assert a["t"]["m1_mc"] is None or a["t"]["m1_mc"] > -1.96, (crit, s, h, a["t"])
 
 
-# ---------------------------------------------------------------- 9단계: 아무 날과 견주기
+# ---------------------------------------------------------------- 9단계: 전체 관측일과 비교
 
 def test_days_by_hand():
-    """HP(관측 40일, kospi만, 일별 변화 1·3 교대)에서 유형 a(next_day, HD[25]·HD[27])와 b(same_day, HD[26]·HD[30])의 사건 날을 손으로 센다.
+    """HP(관측 40일, kospi만, 일별 변화 1·3 교대)에서 유형 a(next_day, HD[25]·HD[27])와 b(same_day, HD[26]·HD[30])의 사건일을 수작업으로 계산한다.
     직전 관측 색인 p: a → 25, 27 / b → 25(HD[26]의 전날), 29. 그래서 ev: p=25 (a, b), 27 (a), 29 (b). 평가할 수 있는 날은 sig가 있는 p = 20..39.
     h=1: 짝수 p는 ratio 0.5(y 0), 홀수 p는 1.5(y 1), p = 39는 post·y 없음. h=5: 짝수 0.9, 홀수 1.1, p ≥ 35는 post·y 없음.
     mid(p < q < p + h인 사건 직전 관측 q = 25, 27, 29가 있는 날): h=5에서 p = 21..28뿐, h=1은 없다."""
     blk = {"types": {"a": {"rule": "next_day", "events": [{"date": HD[25]}, {"date": HD[27]}]},
                      "b": {"rule": "same_day", "events": [{"date": HD[26]}, {"date": HD[30]}]}}}
     D = big.days(blk, HP)
-    assert list(D) == [("kr_kospi_d", 1), ("kr_kospi_d", 5)]       # raw에 없는 계열은 칸이 없다
+    assert list(D) == [("kr_kospi_d", 1), ("kr_kospi_d", 5)]       # raw에 없는 계열은 조합이 없다
     want = {HD[25]: ("a", "b"), HD[27]: ("a",), HD[29]: ("b",)}
     for h in (1, 5):
         d = D["kr_kospi_d", h]
@@ -772,7 +772,7 @@ def wx_data(n=120, seed=4):
 
 
 def test_walk_x_no_leak():
-    """min_train = 30, step = 10: 학습 행이 30개가 되는 i = 32에서 처음 맞추고, 그 뒤 i = 42, 52, 62, 72에서 다시 맞춘다.
+    """min_train = 30, step = 10: 학습 행이 30개가 되는 i = 32에서 처음 추정하고, 그 뒤 i = 42, 52, 62, 72에서 다시 추정한다.
     미래 행의 y(j ≥ 60)를 뒤집어도 i ≤ 71의 p는 그대로(i = 72에서 처음 j = 60..69를 쓴다), 그 뒤는 달라진다."""
     X, y, pre, post = wx_data()
     p, coef = big.walk_x(X, y, pre, post, min_train=30, step=10)
@@ -780,9 +780,9 @@ def test_walk_x_no_leak():
     b0 = big.fit(X[:30], y[:30])
     for i in (32, 41):                                               # 표본이 10개 미만으로 늘어난 행은 앞 계수를 그대로 쓴다
         close(p[i], sigmoid(float(X[i] @ b0)), 1e-9)
-    assert abs(p[41] - sigmoid(float(X[41] @ big.fit(X[:39], y[:39])))) > 1e-5      # 매 행 다시 맞췄다면 달랐을 값
-    close(p[42], sigmoid(float(X[42] @ big.fit(X[:40], y[:40]))), 1e-6)            # 10개 늘면 다시 맞춘다
-    close(p[119], sigmoid(float(X[119] @ big.fit(X[:110], y[:110]))), 1e-6)         # i = 112에서 맞춘 계수(학습 행 110개)
+    assert abs(p[41] - sigmoid(float(X[41] @ big.fit(X[:39], y[:39])))) > 1e-5      # 매 행 다시 추정했다면 달랐을 값
+    close(p[42], sigmoid(float(X[42] @ big.fit(X[:40], y[:40]))), 1e-6)            # 10개 늘면 다시 추정한다
+    close(p[119], sigmoid(float(X[119] @ big.fit(X[:110], y[:110]))), 1e-6)         # i = 112에서 추정한 계수(학습 행 110개)
     close(coef, list(big.fit(X[:117], y[:117])), 1e-6)               # coef = y가 있는 모든 행
     y2 = y.copy()
     y2[60:117] = 1 - y2[60:117]
@@ -796,7 +796,7 @@ def test_walk_x_no_leak():
 
 
 def test_walk_x_separation():
-    """표시 열(dummy)의 처음 10개 1이 모두 y = 0이면 첫 맞춤에서 그 열은 완전 분리다(행 20, 40, ..., 200, 학습 행 250개일 때 처음 맞춘다).
+    """더미 열(dummy)의 처음 10개 1이 모두 y = 0이면 첫 추정에서 그 열은 완전 분리다(행 20, 40, ..., 200, 학습 행 250개일 때 처음 추정한다).
     열마다 ridge [1e-6, 1e-6, 1.0]이면 계수가 날아가지 않고, 그 뒤 y = 1이 5개 가운데 2개(40%)로 섞여 들어오면 확률이 따라온다.
     (스칼라 1e-6일 때 확률이 0·1로 붙는 것은 이 구성만으로 결정적이라고 말할 수 없어 단언하지 않는다.)"""
     rng = np.random.default_rng(8)
@@ -844,7 +844,7 @@ def test_score_x_by_hand():
     close(s3["t"]["c_a"], -s["t"]["a_c"])
     close(s3["t"]["x_a"], big.cluster_t([(r["px"] - r["y"]) ** 2 - (r["pa"] - r["y"]) ** 2 for r in rs[:24]], qs))
     assert big.score_x([], {"a": "pa"}, []) is None and big.score_x(rs[24:], {"a": "pa"}, []) is None
-    assert big.score_x(rs[:2], {"a": "pa"}, [("a", "a")])["t"] == {"a_a": None}                # 묶음이 MIN_GROUPS 미만이면 t는 None
+    assert big.score_x(rs[:2], {"a": "pa"}, [("a", "a")])["t"] == {"a_a": None}                # 군집이 MIN_GROUPS 미만이면 t는 None
 
 
 def test_plain_block():
@@ -878,11 +878,11 @@ def test_plain_block():
         used = [r for r in rs if r["y"] is not None and r["pc"] is not None and r["pa"] is not None]
         assert len(used) == pl["check"][s][str(h)]["days"]["n"]
         close(pl["check"][s][str(h)]["days"]["rate"], sum(r["y"] for r in used) / len(used), 1e-6)
-        for r in rs[::300]:                                          # 평소 비율은 post ≤ pre인 행의 수를 직접 센 값
+        for r in rs[::300]:                                          # 기저율은 post ≤ pre인 행의 수를 직접 센 값
             tr = [x for x in rs if x["y"] is not None and x["post"] is not None and x["post"] <= r["pre"]]
             close(r["pc"], (sum(x["y"] for x in tr) + 0.5) / (len(tr) + 1) if tr else None)
             assert (r["pa"] is not None) == (len(tr) >= big.MIN_DAYS), (s, h, r["pre"], len(tr))
-    rs = list(look["kr_fx_d", 1].values())                           # 처음으로 pa가 생기는 행은 학습 행이 꼭 MIN_DAYS개: 그 행들로 맞춘 값과 같다
+    rs = list(look["kr_fx_d", 1].values())                           # 처음으로 pa가 생기는 행은 학습 행이 꼭 MIN_DAYS개: 그 행들로 추정한 값과 같다
     i = next(k for k, r in enumerate(rs) if r["pa"] is not None)
     tr = [x for x in rs if x["y"] is not None and x["post"] is not None and x["post"] <= rs[i]["pre"]]
     assert len(tr) == big.MIN_DAYS
@@ -898,13 +898,13 @@ def test_plain_block():
                     a = big.at(PP, s, h, e["date"], ty["rule"])
                     want = echo._r(look[s, h][a["pre"]]["pa"])
                     assert e["b"][s]["p_plain"][j] == want and (want is None) == (k == 0), (t, k, s, h)
-    ng = big.block(copy.deepcopy(BLK), {s: o for s, o in RAW.items() if s != "kr_rate3_d"})["plain"]      # 없는 계열은 칸이 없다
+    ng = big.block(copy.deepcopy(BLK), {s: o for s, o in RAW.items() if s != "kr_rate3_d"})["plain"]      # 없는 계열은 조합이 없다
     assert list(ng["check"]) == ["kr_fx_d", "kr_kospi_d"]
 
 
 def test_plain_m1_values():
-    """m1 비교의 값: regime 행 r에 look[s, h][r["pre"]]["pa"]를 붙이고 p1·pa·y가 모두 있는 행에서 n과 브라이어를 직접 구한 값과 같다(전체와 trade).
-    pre 대신 date로 붙이면(same_day인 trade는 pre = 사건 전날) 아무 날 모형 쪽 브라이어가 달라져 이 시험이 실패한다. 아래에서 그 차이가 실제로 있음을 본다."""
+    """m1 비교의 값: regime 행 r에 look[s, h][r["pre"]]["pa"]를 붙이고 p1·pa·y가 모두 있는 행에서 n과 브라이어 점수를 직접 구한 값과 같다(전체와 trade).
+    pre 대신 date로 붙이면(same_day인 trade는 pre = 사건 전날) 전체 관측일 모형 쪽 브라이어 점수가 달라져 이 시험이 실패한다. 아래에서 그 차이가 실제로 있음을 본다."""
     pl, look = big.plain(BLK, PP, ROWS)
 
     def stat(s, h, key, t=None):
@@ -927,7 +927,7 @@ def test_plain_m1_values():
 
 
 def test_plain_min_events():
-    """사건이 MIN_EVENTS 미만인 유형: events.types와 m1.types는 None, verified.event는 거짓. 사건 표시 열은 설계 행렬에 그대로 들어가 다른 유형의 값은 유한하다.
+    """사건이 MIN_EVENTS 미만인 유형: events.types와 m1.types는 None, verified.event는 거짓. 사건 더미 열은 설계 행렬에 그대로 들어가 다른 유형의 값은 유한하다.
     few = 사건 10개(events.types 문턱), tiny = 사건 40개를 늦게 두어 m1 행이 몇 개뿐(m1.types 문턱: 행은 있으나 n < 30)."""
     rng = np.random.default_rng(13)
     mk = lambda ix: [{"date": DAYS[i], "size": None, "f": [float(x) for x in rng.standard_normal(7)]} for i in ix]   # noqa: E731
@@ -951,9 +951,9 @@ def test_plain_min_events():
 
 
 def signal_data(seed=31, boost=3.0):
-    """변동성 순환(synth_raw와 같다)에 사건 날의 충격만 boost배로 한 합성 시장. 열두 날마다 us_mp(next_day)는 k + 0..2, trade(same_day)는 k + 5..8에
-    사건이 있다. us_mp의 직전 관측은 그 날 i, 큰 충격은 다음 날(i + 1)의 변화. trade의 직전 관측은 k + 4..7이라 5영업일 창(p + 1..p + 5 ≤ k + 12)에는
-    us_mp의 큰 충격(k + 13 이후)도 앞선 큰 충격(k + 3 이전)도 없다. trade 날은 아무 날과 같아야 한다."""
+    """변동성 순환(synth_raw와 같다)에 사건일의 충격만 boost배로 한 합성 시장. 열두 날마다 us_mp(next_day)는 k + 0..2, trade(same_day)는 k + 5..8에
+    사건이 있다. us_mp의 직전 관측은 그 날 i, 큰 충격은 다음 날(i + 1)의 변화. trade의 직전 관측은 k + 4..7이라 5영업일 윈도우(p + 1..p + 5 ≤ k + 12)에는
+    us_mp의 큰 충격(k + 13 이후)도 앞선 큰 충격(k + 3 이전)도 없다. trade 날은 전체 관측일과 같아야 한다."""
     rng = np.random.default_rng(seed)
     ks = range(300, N - 40, 12)
     us = [k + int(rng.integers(0, 3)) for k in ks]
@@ -975,9 +975,9 @@ def signal_data(seed=31, boost=3.0):
 
 
 def test_plain_signal():
-    """(1) 변동성이 순환하는 합성 시장(G): v가 아무 날의 큰 움직임을 알려 준다 → 6칸 모두 verified.plain. 사건 표시는 잡음이라 어느 유형도 verified.event가 아니다.
-    (2) 사건 날의 충격만 3배로 한 시장: us_mp는 아무 날 모형이 말한 것보다 큰 움직임이 잦다(excess > 0, 1영업일 칸은 verified.event와 t_excess도 통과).
-    사건 날이 아무 날과 같은 trade는 verified.event가 거짓이고 excess가 0 근처다."""
+    """(1) 변동성이 순환하는 합성 시장(G): v가 전체 관측일의 큰 폭 변동을 알려 준다 → 6개 조합 모두 verified.plain. 사건 더미는 잡음이라 어느 유형도 verified.event가 아니다.
+    (2) 사건일의 충격만 3배로 한 시장: us_mp는 전체 관측일 모형이 말한 것보다 큰 폭 변동 빈도가 높다(excess > 0, 1영업일 조합은 verified.event와 t_excess도 통과).
+    사건일이 전체 관측일과 같은 trade는 verified.event가 거짓이고 excess가 0 근처다."""
     for s in big.SERIES:
         for h in ("1", "5"):
             c = G["plain"]["check"][s][h]
@@ -998,7 +998,7 @@ def test_plain_signal():
 
 
 def fplain(blk, plain=True, ev=None):
-    """검증 통과 여부를 고정한 블록 복사본: 모든 칸의 verified.plain = plain, verified.event = ev(기본 us_mp만 참)."""
+    """검증 통과 여부를 고정한 블록 복사본: 모든 조합의 verified.plain = plain, verified.event = ev(기본 us_mp만 참)."""
     b = copy.deepcopy(blk)
     for s in b["big"]["plain"]["check"].values():
         for c in s.values():
@@ -1029,7 +1029,7 @@ def test_view_plain():
     nv = fplain(BLK, False)                                                 # plain 검증이 거짓: p_plain은 None, ev_diff는 사건 검증만 본다
     for src in (search_like(nv, "us_mp", e["date"]), search_like(nv, "us_mp", None, now=True)):
         assert all(c["p_plain"] is None and c["ev_diff"] is True and c["thr"] is not None for cs in big.view(nv, src)["cells"].values() for c in cs)
-    one = fplain(BLK)                                                       # 한 칸만 거짓
+    one = fplain(BLK)                                                       # 한 조합만 거짓
     one["big"]["plain"]["check"]["kr_fx_d"]["1"]["verified"]["plain"] = False
     for src in (search_like(one, "us_mp", e["date"]), search_like(one, "us_mp", None, now=True)):
         vv = big.view(one, src)["cells"]

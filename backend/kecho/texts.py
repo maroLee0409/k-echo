@@ -1,13 +1,13 @@
-"""사건의 공식 발표문 수집 (8단계). 유형별로 사건일의 글을 받아 <글 폴더>/texts.sqlite의 doc 테이블에 남긴다.
+"""사건의 공식 발표문 수집 (8단계). 유형별로 사건일의 텍스트를 내려받아 <텍스트 폴더>/texts.sqlite의 doc 테이블에 남긴다.
 
-받는 것: us_mp 연준 FOMC 성명, eu_mp ECB 결정문과 기자회견 모두발언(질의응답 제외), jp_mp 일본은행 성명,
+내려받는 것: us_mp 연준 FOMC 성명, eu_mp ECB 결정문과 기자회견 모두발언(질의응답 제외), jp_mp 일본은행 성명,
 trade 미국 연방관보의 관세 조치 포고문·행정명령(API와 raw_text_url만 쓴다).
 이용 조건은 kecho.issues.LABELS["source_note"]의 문구를 따른다.
-한국은행(kr_mp)과 OPEC(energy)은 이용 조건 때문에 받지 않고, 두 누리집에는 요청을 보내지 않는다.
+한국은행(kr_mp)과 OPEC(energy)은 이용 조건 때문에 내려받지 않고, 두 누리집에는 요청을 보내지 않는다.
 
 실행: cd backend && .venv/bin/python -B -m kecho.texts [유형 ...] [--force]   (유형: us_mp eu_mp jp_mp trade, 없으면 전부)
 사건일 = 사건 DB(KECHO_DB, 없으면 <저장소>/data/kecho.sqlite, 읽기 전용)의 유형별 사건 날짜.
-글 폴더: 환경변수 KECHO_TEXTS, 없으면 <저장소>/data/texts. 받은 페이지는 메모리에서만 읽고 doc 테이블의 글만 남긴다.
+텍스트 폴더: 환경변수 KECHO_TEXTS, 없으면 <저장소>/data/texts. 내려받은 페이지는 메모리에서만 읽고 doc 테이블의 텍스트만 남긴다.
 ECB는 robots.txt의 Crawl-delay에 맞춰 요청 사이를 5초 둔다(나머지는 eventdata.GAP).
 """
 import datetime
@@ -81,7 +81,7 @@ def tidy(s):
 
 
 def plain(html):
-    """HTML → 태그를 뺀 글. script·style·nav·header·footer·title은 건너뛰고 블록 태그마다 줄을 나눈다."""
+    """HTML → 태그를 뺀 텍스트. script·style·nav·header·footer·title은 건너뛰고 블록 태그마다 줄을 나눈다."""
     p = _Text()
     p.feed(html)
     p.close()
@@ -98,7 +98,7 @@ def part(s, *pats):
 
 
 def title_of(s):
-    """첫 h1~h3의 글, 없으면 <title>의 글, 없으면 빈 문자열."""
+    """첫 h1~h3의 텍스트, 없으면 <title>의 텍스트, 없으면 빈 문자열."""
     m = re.search(r"<h[1-3][^>]*>(.*?)</h[1-3]>", s, re.S | re.I) or re.search(r"<title[^>]*>(.*?)</title>", s, re.S | re.I)
     return " ".join(unescape(re.sub(r"<[^>]+>", " ", m.group(1))).split()) if m else ""
 
@@ -205,7 +205,7 @@ def plan_ecb(dates, get):
         dec = [u for u in us if ECB_NAME.search(u).group(1) != "is"][:2]
         out[d] = [("decision", u, u, parse_ecb, "") for u in dec] + [
             ("intro", u, u, parse_ecb_intro, "") for u in [u for u in us if ECB_NAME.search(u).group(1) == "is"][:1]]
-    return out, ba | bb   # 목록 둘 중 하나라도 못 받은 해는 실패(일부만 저장하지 않는다)
+    return out, ba | bb   # 목록 둘 중 하나라도 내려받지 못한 해는 실패(일부만 저장하지 않는다)
 
 
 # ---- 일본은행 ----
@@ -311,7 +311,7 @@ OPENER = urllib.request.build_opener(_Redirect())
 
 
 def guard(get):
-    """모든 요청 전에 check. get이 fetch면 리디렉트도 검사하는 OPENER로 받고 SLOW 호스트는 쉰다(대역 get은 쉬지 않는다)."""
+    """모든 요청 전에 check. get이 fetch면 리디렉트도 검사하는 OPENER로 내려받고 SLOW 호스트는 쉰다(대역 get은 쉬지 않는다)."""
     def g(url):
         check(url)
         if get is not fetch:
@@ -330,7 +330,7 @@ def warn(what, where, e):
 
 
 def lists(dates, listurl, parse_list, get):
-    """연도별 목록을 한 번씩 받아 ({날짜: 목록의 항목}, 목록을 못 받은 해의 날짜 집합)."""
+    """연도별 목록을 한 번씩 내려받아 ({날짜: 목록의 항목}, 목록을 내려받지 못한 해의 날짜 집합)."""
     memo, idx, bad = {}, {}, set()
     for d in dates:
         u = listurl(d[:4])
@@ -348,14 +348,14 @@ def lists(dates, listurl, parse_list, get):
 
 
 def grab(items, get):
-    """항목 (kind, 보일 주소, 받을 주소, 파서, 제목) → [(kind, url, title, text)]. 하나라도 받기·파싱에 실패하면 예외(그 사건 전체가 실패)."""
+    """항목 (kind, 보일 주소, 내려받을 주소, 파서, 제목) → [(kind, url, title, text)]. 하나라도 내려받기·파싱에 실패하면 예외(그 사건 전체가 실패)."""
     return [(kind, url, title or t or kind, tidy(x)[:MAX_CHARS])
             for kind, url, src, parse, title in items for t, x in [parse(get(src))]]
 
 
 def collect(con, tcon, types=events.TYPES, get=fetch, force=False):
-    """유형마다 {"events", "have", "new", "missing", "failed"}. 글이 있는 사건 수(have)에는 이번에 받은 것도 든다.
-    missing = 목록에 글이 없는 사건, failed = 목록을 못 받은 해의 사건, 문서 하나라도 받기·파싱에 실패한 사건(하나도 저장하지 않는다),
+    """유형마다 {"events", "have", "new", "missing", "failed"}. 텍스트가 있는 사건 수(have)에는 이번에 내려받은 것도 든다.
+    missing = 목록에 텍스트가 없는 사건, failed = 목록을 내려받지 못한 해의 사건, 문서 하나라도 내려받기·파싱에 실패한 사건(하나도 저장하지 않는다),
     허용하지 않은 호스트로 가야 하는 사건, 짧은 본문(MIN_CHARS 미만)을 빼고 남은 문서가 없는 사건. 실패 까닭은 stderr에 한 줄씩 남는다."""
     get = guard(get)
     tcon.execute(DDL)
@@ -407,7 +407,7 @@ def main(argv=None):
     try:
         for t, r in collect(con, tcon, types or list(PLAN), force=force).items():
             miss = r["missing"]
-            print("%-6s 사건 %4d  글 있는 사건 %4d  새로 %4d  못 찾음 %3d%s  실패 %3d" % (
+            print("%-6s 사건 %4d  텍스트 있는 사건 %4d  새로 %4d  못 찾음 %3d%s  실패 %3d" % (
                 t, r["events"], r["have"], r["new"], len(miss), " (%s%s)" % (", ".join(miss[:5]), ", ..." if len(miss) > 5 else "")
                 if miss else "", len(r["failed"])))
     finally:

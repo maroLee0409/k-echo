@@ -1,12 +1,12 @@
-"""큰 움직임: 사건 뒤 h영업일 동안 시장(원/달러, 국고채 3년, KOSPI)이 "평소보다 크게" 움직일지를 미리 알 수 있는가.
-평소 기준 = 지난 WIN개 h영업일 |변화|의 Q분위. 크게 움직임 = 사건 뒤 |변화|가 그 기준을 넘음. 방향은 보지 않는다.
-점수를 걸어가며(walk-forward) 견준다: M0 = 같은 유형 과거 사건의 비율, M0′ = M0만 보정한 로지스틱, M1 = M0와 최근 변동성(EWMA)의 로지스틱,
-M2 = M1 + 이웃의 비율. 변동성이 쓸모 있다는 판정(verified.vol)은 M1이 M0와 M0′ 둘 다 이길 때만 선다.
-이웃은 echo의 것을 그대로 쓴다(echo는 이 모듈을 가져다 쓰지 않는다). 글 기준 이웃은 embed.attach가 사건에 적은 것(e["tx"])을 읽는다. LLM은 쓰지 않는다.
+"""큰 폭 변동: 사건 후 h영업일 동안 시장(원/달러, 국고채 3년, KOSPI)이 큰 폭으로 움직일지를 미리 알 수 있는가.
+임계값 = 지난 WIN개 h영업일 |변화|의 Q분위. 큰 폭 변동 = 사건 후 |변화|가 그 임계값을 넘음. 방향은 보지 않는다.
+점수를 워크포워드(walk-forward)로 비교한다: M0 = 같은 유형 과거 사건의 기저율, M0′ = M0만 보정한 로지스틱, M1 = M0와 최근 변동성(EWMA)의 로지스틱,
+M2 = M1 + 유사 사건의 비율. 변동성이 쓸모 있다는 판정(verified.vol)은 M1이 M0와 M0′ 둘 다 이길 때만 선다.
+유사 사건은 echo의 것을 그대로 쓴다(echo는 이 모듈을 가져다 쓰지 않는다). 텍스트 기준 유사 사건은 embed.attach가 사건에 적은 것(e["tx"])을 읽는다. LLM은 쓰지 않는다.
 
-9단계(아무 날과 견주기): 같은 변동성의 아무 날(사건이 있든 없든 모든 관측일)에도 큰 움직임이 그만큼 잦은지 본다(days, walk_x, plain).
+9단계(전체 관측일과 비교): 같은 변동성의 전체 관측일(사건이 있든 없든 모든 날)에도 큰 폭 변동이 그만큼 자주 나타나는지 본다(days, walk_x, plain).
 
-시간 누수 없음: thr[h][p]와 sig[p]는 y[..p]만 쓰고, 행 i의 학습 표본은 창이 pre_i 이전에 끝난 행뿐이다.
+시간 누수 없음: thr[h][p]와 sig[p]는 y[..p]만 쓰고, 행 i의 학습 표본은 윈도우가 pre_i 이전에 끝난 행뿐이다.
 """
 import bisect
 import itertools
@@ -17,17 +17,17 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 from kecho import echo, events
 
-Q, WIN, LAM = 0.8, 250, 0.94     # 평소 기준 = 지난 WIN개 h영업일 |변화|의 Q분위, EWMA 감쇠(RiskMetrics). 자료로 고른 값이 아니다
+Q, WIN, LAM = 0.8, 250, 0.94     # 임계값 = 지난 WIN개 h영업일 |변화|의 Q분위, EWMA 감쇠계수(RiskMetrics). 데이터로 고른 값이 아니다
 INIT = 20                        # EWMA 분산의 첫 값 = 처음 INIT개 일별 변화 제곱의 평균
 HS = (1, 5)                      # 영업일. events.HORIZONS의 부분집합
 SERIES = echo.MARKET             # ("kr_fx_d", "kr_rate3_d", "kr_kospi_d")
-MIN_TRAIN = 200                  # 결합 모형을 맞추는 데 필요한 과거 행 수(유형을 합쳐서). 자료로 고른 값이 아니다
-CRITS = ("regime", "both")       # 이웃을 고르는 기준. regime = 사건 전에 아는 정보만, both = 크기를 안다고 가정. 글이 있으면 text가 더해진다(crits)
+MIN_TRAIN = 200                  # 결합 모형을 추정하는 데 필요한 과거 행 수(유형을 합쳐서). 데이터로 고른 값이 아니다
+CRITS = ("regime", "both")       # 유사 사건을 고르는 기준. regime = 사건 전에 아는 정보만, both = 크기를 안다고 가정. 텍스트가 있으면 text가 더해진다(crits)
 T_STAR = 1.96
-MIN_DAYS = 250                   # 아무 날 모형을 맞추는 데 필요한 과거 날 수. 자료로 고른 값이 아니다
-RIDGE_EV = 1.0                   # 사건 표시 계수를 0 쪽으로 당기는 세기(로그 오즈에 분산 1의 사전 분포를 둔 것과 같다). 자료로 고른 값이 아니다
-STEP = 20                        # 아무 날 모형은 학습 행이 이만큼 늘 때마다 다시 맞춘다(한 달쯤)
-MIN_GROUPS = 10                  # 분기 묶음이 이보다 적으면 t는 None
+MIN_DAYS = 250                   # 전체 관측일 모형을 추정하는 데 필요한 과거 날 수. 데이터로 고른 값이 아니다
+RIDGE_EV = 1.0                   # 사건 더미 계수를 0 쪽으로 당기는 세기(로그 오즈에 분산 1의 사전 분포를 둔 것과 같다). 데이터로 고른 값이 아니다
+STEP = 20                        # 전체 관측일 모형은 학습 행이 이만큼 늘 때마다 다시 추정한다(한 달쯤)
+MIN_GROUPS = 10                  # 분기 단위 군집이 이보다 적으면 t는 None
 LIMITS = [
     "방향은 말하지 않는다. 크게 움직일지만 본다.",
     "임계값은 지난 %d개 h영업일 변화의 상위 %d%% 경계다. 이 정의(%d, %d%%)는 데이터로 고른 값이 아니다." % (WIN, round(100 * (1 - Q)), WIN, round(100 * (1 - Q))),
@@ -38,17 +38,17 @@ LIMITS = [
     "\"전체 관측일 기준\"은 사건이 있든 없든 모든 관측일로 추정한 값이다. 비사건일만 고른 것이 아니고, 5영업일 윈도우에는 다른 사건이 들어 있는 날이 많다.",
     "다루지 않는 발표(미국 고용·물가 등)가 있는 날도 전체 관측일에 들어 있다.",
 ]
-TEXT_LIMIT = "텍스트 기준의 검증은 공식 발표문이 있는 유형의 사건만으로 한다. 발표문은 사건 때 나오므로 텍스트 기준은 사전 추정이 아니다."   # 글이 있을 때만 블록의 limits에 붙인다
+TEXT_LIMIT = "텍스트 기준의 검증은 공식 발표문이 있는 유형의 사건만으로 한다. 발표문은 사건 때 나오므로 텍스트 기준은 사전 추정이 아니다."   # 텍스트가 있을 때만 블록의 limits에 붙인다
 
 
 def crits(blk):
-    """이웃을 고르는 기준들. 블록에 글 이웃(blk["text"])이 있으면 text가 더해진다."""
+    """유사 사건을 고르는 기준들. 블록에 텍스트 기반 유사 사건(blk["text"])이 있으면 text가 더해진다."""
     return CRITS + (("text",) if blk.get("text") else ())
 
 
 def prep(raw, q=Q, win=WIN, lam=LAM):
     """계열 s마다 {"dates", "y", "sig", "a": {h}, "thr": {h}}. raw = events.apply를 거친 일별 원자료. 없는 계열은 뺀다.
-    sig[j](EWMA 변동성)와 thr[h][p](평소 기준)는 y[..j], y[..p]만 쓴다. 자료가 모자란 곳은 NaN."""
+    sig[j](EWMA 변동성)와 thr[h][p](임계값)는 y[..j], y[..p]만 쓴다. 데이터가 모자란 곳은 NaN."""
     out = {}
     for s in SERIES:
         if s not in raw:
@@ -71,16 +71,16 @@ def prep(raw, q=Q, win=WIN, lam=LAM):
             a[h], thr[h] = np.full(n, np.nan), np.full(n, np.nan)
             if n > h:
                 a[h][:n - h] = np.abs(y[h:] - y[:n - h])
-            if n - h >= win:   # p의 창 = a[p−h−win+1 .. p−h]: j + h ≤ p인 마지막 win개
+            if n - h >= win:   # p의 윈도우 = a[p−h−win+1 .. p−h]: j + h ≤ p인 마지막 win개
                 thr[h][h + win - 1:] = np.quantile(sliding_window_view(a[h][:n - h], win), q, axis=1)
         out[s] = {"dates": dates, "y": y, "sig": sig, "a": a, "thr": thr}
     return out
 
 
 def at(pp, s, h, day, rule):
-    """사건일 day의 한 칸(s, h) 값 {"p", "pre", "post", "thr", "v", "ratio"}. pre = echo와 같은 사건 직전 관측.
-    기준이 없으면(자료 시작 부근) None. post·ratio는 자료 끝을 넘으면 None. v = ln(sig·√h / thr). ratio > 1이 큰 움직임.
-    ratio는 여기서 한 번만 6자리로 반올림하고 라벨·b·view가 모두 이 값을 쓴다. 호가 단위 때문에 |변화|가 기준과 정확히 같은 날이 있어
+    """사건일 day의 한 조합(s, h) 값 {"p", "pre", "post", "thr", "v", "ratio"}. pre = echo와 같은 사건 직전 관측.
+    임계값이 없으면(데이터 시작 부근) None. post·ratio는 데이터 끝을 넘으면 None. v = ln(sig·√h / thr). ratio > 1이 큰 폭 변동.
+    ratio는 여기서 한 번만 6자리로 반올림하고 라벨·b·view가 모두 이 값을 쓴다. 호가 단위 때문에 |변화|가 임계값과 정확히 같은 날이 있어
     부동소수 잡음(1.0000000000000075)으로 라벨이 갈리지 않게 한 것이다. 정확히 같으면 "넘지 않음"이다."""
     x = pp.get(s)
     if x is None:
@@ -97,8 +97,8 @@ def at(pp, s, h, day, rule):
 
 
 def rows(blk, pp, criterion="regime", k=echo.K):
-    """{(s, h): [행]} (pre, 유형 순). 이웃은 사건마다 한 번만 구하고 6칸이 같이 쓴다(echo의 _cands·_rank 그대로).
-    라벨 = 그 사건 자신의 ratio > 1. base = (후보 중 큰 움직임 수, 라벨 있는 후보 수), nb = 이웃에서 같은 것."""
+    """{(s, h): [행]} (pre, 유형 순). 유사 사건은 사건마다 한 번만 구하고 6개 조합이 같이 쓴다(echo의 _cands·_rank 그대로).
+    라벨 = 그 사건 자신의 ratio > 1. base = (후보 중 큰 폭 변동 수, 라벨 있는 후보 수), nb = 유사 사건에서 같은 것."""
     cells = [(s, h) for s in SERIES for h in HS]
     out = {c: [] for c in cells}
     for t, ty in blk["types"].items():
@@ -142,8 +142,8 @@ def _lg(p):
 
 def fit(X, y, ridge=1e-6, iters=25, b0=None):
     """로지스틱 회귀 계수(뉴턴법, IRLS). β = b0(없으면 0)에서 시작, 최대 변화 < 1e-8이면 멈춘다. ridge는 분리돼도 풀리게 하는 아주 작은 값."""
-    # ponytail: statsmodels Logit은 완전 분리에서 예외를 내고 수천 번 맞추기에 느려서 직접 푼다(테스트에서 Logit과 견준다).
-    # b0는 걸어가며 맞출 때 앞 계수에서 이어 시작하려는 것이다.
+    # ponytail: statsmodels Logit은 완전 분리에서 예외를 내고 수천 번 추정하기에 느려서 직접 푼다(테스트에서 Logit과 비교한다).
+    # b0는 워크포워드로 추정할 때 앞 계수에서 이어 시작하려는 것이다.
     X, y = np.asarray(X, float), np.asarray(y, float)
     b = np.zeros(X.shape[1]) if b0 is None else np.array(b0, float)
     for _ in range(iters):
@@ -157,10 +157,10 @@ def fit(X, y, ridge=1e-6, iters=25, b0=None):
 
 
 def walk(rows, min_train=MIN_TRAIN, ekeys=("e",)):
-    """걸어가며 맞추기. rows = 한 칸의 행((pre, 유형) 순). 행마다 p0(M0′ = [1, logit(m0)] 로지스틱), p1(M1), p2(M2)를 적는다
-    (M2의 이웃 열 = logit(r[k]) for k in ekeys. 기본은 "e"뿐이고, 분석에서 열을 더해 쓸 수 있다)
+    """워크포워드 추정. rows = 한 조합의 행((pre, 유형) 순). 행마다 p0(M0′ = [1, logit(m0)] 로지스틱), p1(M1), p2(M2)를 적는다
+    (M2의 유사 사건 열 = logit(r[k]) for k in ekeys. 기본은 "e"뿐이고, 분석에서 열을 더해 쓸 수 있다)
     (학습 표본이 min_train 미만이면 None). M0′는 보정만 한 모형이라 coef에는 넣지 않는다.
-    행 i의 학습 표본 = y가 있고 post ≤ pre_i인 행. 표본은 post 순 포인터로 늘려 간다. → (rows, coef): coef = y 있는 모든 행으로 맞춘
+    행 i의 학습 표본 = y가 있고 post ≤ pre_i인 행. 표본은 post 순 포인터로 늘려 간다. → (rows, coef): coef = y 있는 모든 행으로 추정한
     {"m1", "m2"} 마지막 계수(질의용), 행이 min_train 미만이면 None."""
     lm, lv = (np.array([f(r) for r in rows], float) for f in (lambda r: _lg(r["m0"]), lambda r: r["v"]))
     le = [np.array([_lg(r[k]) for r in rows], float) for k in ekeys]
@@ -174,7 +174,7 @@ def walk(rows, min_train=MIN_TRAIN, ekeys=("e",)):
         if ptr < min_train:
             r["p0"] = r["p1"] = r["p2"] = None
             continue
-        if ptr != done:   # 표본이 그대로면 다시 맞추지 않는다
+        if ptr != done:   # 표본이 그대로면 다시 추정하지 않는다
             tr = order[:ptr]
             b0, b1, b2 = fit(X0[tr], y[tr], b0=b0), fit(X1[tr], y[tr], b0=b1), fit(X2[tr], y[tr], b0=b2)
             done = ptr
@@ -196,8 +196,8 @@ def auc(score, y):
 
 
 def cluster_t(d, groups):
-    """묶음(groups[i] = 행 i의 묶음 이름)으로 묶은 강건 t. var = G/(G−1)·ΣS_g²/N², S_g = 묶음 안 (d − d̄)의 합.
-    묶음이 MIN_GROUPS 미만이거나 var ≤ 0이면 None."""
+    """군집(groups[i] = 행 i의 군집 이름) 강건 t. var = G/(G−1)·ΣS_g²/N², S_g = 군집 안 (d − d̄)의 합.
+    군집이 MIN_GROUPS 미만이거나 var ≤ 0이면 None."""
     d = np.asarray(d, float)
     gs = sorted(set(groups))
     if len(gs) < MIN_GROUPS:
@@ -230,7 +230,7 @@ def score(rows):
 
 
 def _rr(x):
-    """아티팩트에 싣는 값: 숫자는 echo._r(NaN은 None), 튜플은 리스트, numpy 타입은 파이썬 타입으로."""
+    """아티팩트에 수록하는 값: 숫자는 echo._r(NaN은 None), 튜플은 리스트, numpy 타입은 파이썬 타입으로."""
     if isinstance(x, dict):
         return {k: _rr(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
@@ -247,8 +247,8 @@ def _ok(t):
 
 
 def days(blk, pp):
-    """{(s, h): [행]} 모든 관측일의 행(날짜순). 계열이 pp에 없으면 그 칸은 없다. 기준(thr)·변동성(sig)이 없는 날은 뺀다(at과 같은 조건).
-    행 = {"pre", "post"(자료 끝이면 None), "y", "ratio"(at과 같은 값), "v", "ev": 그날이 직전 관측일인 사건의 유형들(blk["types"] 순), "mid": 창 안에서 다른 사건이 시작하는가}."""
+    """{(s, h): [행]} 모든 관측일의 행(날짜순). 계열이 pp에 없으면 그 조합은 없다. 임계값(thr)·변동성(sig)이 없는 날은 뺀다(at과 같은 조건).
+    행 = {"pre", "post"(데이터 끝이면 None), "y", "ratio"(at과 같은 값), "v", "ev": 그날이 직전 관측일인 사건의 유형들(blk["types"] 순), "mid": 윈도우 안에서 다른 사건이 시작하는가}."""
     out = {}
     for s in SERIES:
         x = pp.get(s)
@@ -277,7 +277,7 @@ def days(blk, pp):
 
 
 def past_share(y, pre, post):
-    """행마다 평소 비율: post_j ≤ pre_i이고 y_j가 있는 행 j에서 (큰 수 + 0.5) ÷ (행 수 + 1). 그런 행이 없으면 None.
+    """행마다 기저율: post_j ≤ pre_i이고 y_j가 있는 행 j에서 (큰 폭 변동 수 + 0.5) ÷ (행 수 + 1). 그런 행이 없으면 None.
     행은 pre 순이라 post 순이기도 하다(post가 None인 행은 끝에만 있다). 포인터 하나로 센다."""
     out, ptr, nb, n = [], 0, 0, 0
     for i in range(len(pre)):
@@ -290,9 +290,9 @@ def past_share(y, pre, post):
 
 
 def walk_x(X, y, pre, post, min_train=MIN_DAYS, step=STEP, ridge=1e-6):
-    """아무 날 모형의 걸어가며 맞추기. X = 설계 행렬(상수항 포함), y = 0/1 또는 NaN, pre·post = 날짜 문자열(post는 None 가능), 행은 pre 순.
-    p[i] = post_j ≤ pre_i이고 y_j가 있는 행으로 맞춘 로지스틱의 확률(그런 행이 min_train 미만이면 None). 학습 행이 앞 맞춤보다 step 이상 늘 때만
-    다시 맞추고(앞 계수에서 이어 시작) 그 사이 행은 앞 계수를 쓴다. ridge = fit의 ridge(열마다 다른 배열도 된다). → (p, coef): coef = y 있는 모든 행으로 맞춘 계수, min_train 미만이면 None."""
+    """전체 관측일 모형의 워크포워드 추정. X = 설계 행렬(상수항 포함), y = 0/1 또는 NaN, pre·post = 날짜 문자열(post는 None 가능), 행은 pre 순.
+    p[i] = post_j ≤ pre_i이고 y_j가 있는 행으로 추정한 로지스틱의 확률(그런 행이 min_train 미만이면 None). 학습 행이 앞 추정보다 step 이상 늘 때만
+    다시 추정하고(앞 계수에서 이어 시작) 그 사이 행은 앞 계수를 쓴다. ridge = fit의 ridge(열마다 다른 배열도 된다). → (p, coef): coef = y 있는 모든 행으로 추정한 계수, min_train 미만이면 None."""
     X, y = np.asarray(X, float), np.asarray(y, float)
     ok = ~np.isnan(y)
     order = sorted((i for i in range(len(y)) if ok[i] and post[i] is not None), key=lambda i: post[i])
@@ -314,7 +314,7 @@ def _use(rows, keys):
 
 
 def score_x(rows, keys, pairs):
-    """y와 keys(싣는 이름 → 행의 키)의 값이 모두 있는 행에서 {"n", "rate", "groups", "brier": 평균 (p − y)², "t": {"a_b": 브라이어 차 a − b의 분기 묶음 t}}.
+    """y와 keys(수록하는 이름 → 행의 키)의 값이 모두 있는 행에서 {"n", "rate", "groups", "brier": 평균 (p − y)², "t": {"a_b": 브라이어 차 a − b의 분기 단위 군집 t}}.
     음수 = a가 낫다. pairs = [(a, b)]. 행이 없으면 None."""
     rs = _use(rows, keys.values())
     if not rs:
@@ -327,8 +327,8 @@ def score_x(rows, keys, pairs):
 
 
 def plain(blk, pp, reg):
-    """아무 날 모형(변동성만)과 사건 표시를 더한 모형을 모든 날로 걸어가며 맞추고 7단계 M1과 견준다. reg = {(s, h): walk를 거친 regime 행}.
-    → (아티팩트 블록, look). look[s, h] = {pre: 행}(행에 pc·pa·px). 행의 pre 이후 자료는 쓰지 않는다(past_share, walk_x)."""
+    """전체 관측일 모형(변동성만)과 사건 더미를 더한 모형을 모든 날로 워크포워드 추정하고 7단계 M1과 비교한다. reg = {(s, h): walk를 거친 regime 행}.
+    → (아티팩트 블록, look). look[s, h] = {pre: 행}(행에 pc·pa·px). 행의 pre 이후 데이터는 쓰지 않는다(past_share, walk_x)."""
     types, D = list(blk["types"]), days(blk, pp)
     look, check = {}, {}
     for (s, h), d in D.items():
@@ -337,7 +337,7 @@ def plain(blk, pp, reg):
         XX = np.column_stack([XA, *[np.array([float(t in r["ev"]) for r in d]) for t in types]])
         y, pre, post = [r["y"] for r in d], [r["pre"] for r in d], [r["post"] for r in d]
         pa, ca = walk_x(XA, y, pre, post)
-        px, cx = walk_x(XX, y, pre, post, ridge=np.array([1e-6, 1e-6] + [RIDGE_EV] * len(types)))   # 표시 열은 한쪽 라벨뿐이어도 계수가 날아가지 않게 당긴다
+        px, cx = walk_x(XX, y, pre, post, ridge=np.array([1e-6, 1e-6] + [RIDGE_EV] * len(types)))   # 더미 열은 한쪽 라벨뿐이어도 계수가 날아가지 않게 당긴다
         for r, c, a, x in zip(d, past_share(y, pre, post), pa, px):
             r["pc"], r["pa"], r["px"] = c, a, x
         look[s, h] = by = {r["pre"]: r for r in d}
@@ -413,14 +413,14 @@ def block(blk, raw):
 
 
 def _count(evs, s, i):
-    """사건 목록 evs의 칸(s, 기간 i)에서 [큰 움직임 수, 라벨 있는 수]."""
+    """사건 목록 evs의 조합(s, 시계 i)에서 [큰 폭 변동 수, 라벨 있는 수]."""
     rs = [e["b"][s]["ratio"][i] for e in evs]
     return [sum(r > 1 for r in rs if r is not None), sum(r is not None for r in rs)]
 
 
 def view(blk, res):
-    """검색 응답 res(echo.search)에 붙일 큰 움직임 요약(계약 2.8). blk에 big이 없으면 None.
-    검증을 통과하지 못한 칸의 확률(p_vol, p_echo)은 None이다. p_echo는 찾은 기준이 regime 또는 text이고 k가 echo.K일 때만 싣는다(그 기준의 검증을 쓴다)."""
+    """검색 응답 res(echo.search)에 붙일 큰 폭 변동 요약(계약 2.8). blk에 big이 없으면 None.
+    검증을 통과하지 못한 조합의 확률(p_vol, p_echo)은 None이다. p_echo는 검색 기준이 regime 또는 text이고 k가 echo.K일 때만 수록한다(그 기준의 검증을 쓴다)."""
     big = blk.get("big")
     if big is None:
         return None
@@ -447,14 +447,14 @@ def view(blk, res):
             if ck["verified"]["vol"] and m0 is not None:
                 c = ck["coef"]["m1"] if ck["coef"] else None
                 pv = (float(_sig(np.dot([1, _lg(m0), nw["v"][i]], c))) if c else None) if now else q[s]["p_vol"][i]
-            # 이웃을 반영한 값은 국면만으로 고른 이웃(regime)일 때만 싣는다. 크기를 쓰는 기준(both)의 검증에는 결정일 시장에서 잰
-            # 크기(한국·일본 통화정책)가 섞여 있어 미리 한 추정이 아니다. both의 평가는 check와 사건의 p_echo["both"]에 기록으로만 남는다.
-            # 글 기준(text)도 같은 조건이다. 그 기준의 검증(check[crit])과 사건의 p_echo[crit]을 쓴다.
+            # 유사 사건을 반영한 값은 국면만으로 고른 유사 사건(regime)일 때만 수록한다. 크기를 쓰는 기준(both)의 검증에는 결정일 시장에서 잰
+            # 크기(한국·일본 통화정책)가 섞여 있어 사전 추정이 아니다. both의 평가는 check와 사건의 p_echo["both"]에 기록으로만 남는다.
+            # 텍스트 기준(text)도 같은 조건이다. 그 기준의 검증(check[crit])과 사건의 p_echo[crit]을 쓴다.
             ce = big["check"].get(crit) if crit in ("regime", "text") else None
             if ce and ce[s][str(h)]["verified"]["echo"] and res["k"] == echo.K and m0 is not None and e_ is not None:
                 c = ce[s][str(h)]["coef"]["m2"] if ce[s][str(h)]["coef"] else None
                 pe = (float(_sig(np.dot([1, _lg(m0), nw["v"][i], _lg(e_)], c))) if c else None) if now else q[s]["p_echo"][crit][i]
-            # 아무 날 모형(9단계): 그 칸의 검증을 통과했을 때만 싣는다. 옛 산출물에는 plain이 없다.
+            # 전체 관측일 모형(9단계): 그 조합의 검증을 통과했을 때만 수록한다. 옛 산출물에는 plain이 없다.
             pk = (((big.get("plain") or {}).get("check") or {}).get(s) or {}).get(str(h))
             pa = None
             if pk and pk["verified"]["plain"]:

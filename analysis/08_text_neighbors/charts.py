@@ -1,9 +1,9 @@
-"""8단계 글 이웃: 발표문 임베딩으로 찾은 이웃이 7단계 변동성 모형(M1)에 더하는 것이 있는가. 그림 10장과 numbers.json.
+"""8단계 텍스트 기반 유사 사건: 발표문 임베딩으로 찾은 유사 사건이 7단계 변동성 모형(M1)에 더하는 것이 있는가. 그림 10장과 numbers.json.
 
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/08_text_neighbors/charts.py \
       [--artifact 모형산출물_id]
-DB·산출물·임베딩 파일은 읽기만 한다. 평소 기준·행·걸어가며 맞추기·평가는 kecho.big의 prep·at·rows·walk·score·cluster_t만 쓰고,
+DB·산출물·임베딩 파일은 읽기만 한다. 임계값·행·워크포워드 추정·평가는 kecho.big의 prep·at·rows·walk·score·cluster_t만 쓰고,
 그림 도구(heat·grid·col_heads·rd·top_in·plim·mean)는 7단계 charts.py를 불러 쓴다.
 """
 import argparse
@@ -50,7 +50,7 @@ def cp(b):
 
 
 def reblock(b, f):
-    """글 있는 사건의 e["tx"]["nb"]를 f(글 있는 후보 날짜 목록, 날짜순)가 돌려주는 순서(앞 TOP개, 유사도 0.0)로 바꾼 사본. n은 그대로."""
+    """텍스트가 있는 사건의 e["tx"]["nb"]를 f(텍스트가 있는 후보 날짜 목록, 날짜순)가 돌려주는 순서(앞 TOP개, 유사도 0.0)로 바꾼 사본. n은 그대로."""
     nb = cp(b)
     for ty in nb["types"].values():
         evs = ty["events"]
@@ -74,7 +74,7 @@ def main():
     assert "echo" in art, "산출물에 echo 블록이 없다"
     blk = art["echo"]
     if not blk.get("text"):
-        print("산출물에 글 이웃이 없다")
+        print("산출물에 텍스트 기반 유사 사건이 없다")
         return
     fig_dir = os.path.join(HERE, "figures")
     os.makedirs(fig_dir, exist_ok=True)
@@ -131,16 +131,16 @@ def main():
     # ---------- 계산 ----------
     key = lambda r: (r["type"], r["date"])   # noqa: E731
     RT, RR = big.rows(B0, pp, "text", K), big.rows(B0, pp, "regime", K)
-    BREC = reblock(B0, lambda txd: txd[::-1][:TOP])   # 가장 최근의 글 있는 후보부터
+    BREC = reblock(B0, lambda txd: txd[::-1][:TOP])   # 가장 최근의 텍스트가 있는 후보부터
     RC = big.rows(BREC, pp, "text", K)
-    RRND = []   # 무작위 씨앗마다 행
+    RRND = []   # 무작위 추출 시드마다 행
     for sd in SEEDS:
         rng = np.random.default_rng(sd)
         RRND.append(big.rows(reblock(B0, lambda txd: [txd[i] for i in rng.permutation(len(txd))[:TOP]]), pp, "text", K))
     RMOD = {k_: big.rows(block(k_), pp, "text", K) for k_ in EMB}   # 임베딩 파일마다 행
     ks = lambda rws, c: {key(r) for r in rws[c]}   # noqa: E731
-    # 평가 집합: 이웃 비율이 안 나오는(라벨 있는 이웃이 0개라 big.rows가 버린) 사건이 기준마다 달라 M1 학습 표본이 갈리지 않도록,
-    # 글·국면·최근·무작위 씨앗·임베딩 파일 모두에 행이 있는 사건만 쓴다. 빠진 사건 수는 numbers.json의 set_dropped, 까닭은 set_dropped_by.
+    # 평가 집합: 유사 사건 비율이 안 나오는(라벨 있는 유사 사건이 0개라 big.rows가 버린) 사건이 기준마다 달라 M1 학습 표본이 갈리지 않도록,
+    # 텍스트·국면·직전·무작위 시드·임베딩 파일 모두에 행이 있는 사건만 쓴다. 빠진 사건 수는 numbers.json의 set_dropped, 까닭은 set_dropped_by.
     S = {c: ks(RT, c) & ks(RR, c) & ks(RC, c) & set.intersection(*(ks(x, c) for x in RRND)) & set.intersection(*(ks(x, c) for x in RMOD.values())) for c in CELLS}
 
     def fit(rws, ekeys=("e",), pre=None, keep=None):
@@ -170,7 +170,7 @@ def main():
             o[c] = x if x and x["n"] >= events.MIN_EVENTS else None
         return o
 
-    def same_p1(a, b):   # m0·v는 이웃과 무관하니 같은 사건 집합이면 M1 확률이 같아야 한다
+    def same_p1(a, b):   # m0·v는 유사 사건과 무관하니 같은 사건 집합이면 M1 확률이 같아야 한다
         for c in CELLS:
             x, y = ([np.nan if r["p1"] is None else r["p1"] for r in w[c]] for w in (a, b))
             if len(x) != len(y) or not np.allclose(x, y, equal_nan=True):
@@ -181,11 +181,11 @@ def main():
     W_ = {"text": fit(RT), "regime": fit(RR), "recent": fit(RC),
           "joint": fit(big.rows(B0, pp, "text", K), ekeys=("e", "e2"), pre=lambda c, r: r.update(e2=RRe[c][key(r)]))}
     for n in ("regime", "recent", "joint"):
-        assert same_p1(W_["text"], W_[n]), "M1 확률이 %s와 글 기준에서 다르다(사건 집합이 다르다)" % n
+        assert same_p1(W_["text"], W_[n]), "M1 확률이 %s와 텍스트 기준에서 다르다(사건 집합이 다르다)" % n
     RND, rnd_same = {c: [] for c in CELLS}, True
     for sd, rws in zip(SEEDS, RRND):
         w = fit(rws)
-        assert same_p1(W_["text"], w), "무작위 씨앗 %d에서 M1 확률이 글 기준과 다르다" % sd
+        assert same_p1(W_["text"], w), "무작위 시드 %d에서 M1 확률이 텍스트 기준과 다르다" % sd
         rnd_same &= same_p1(W_["text"], w)
         for c in CELLS:
             RND[c].append(stat(w[c]))
@@ -206,9 +206,9 @@ def main():
     npass = lambda r: sum(sig(r[c]) for c in CELLS)   # noqa: E731
     mchg = lambda r: mean([r[c]["change_pct"] for c in CELLS if r[c]])   # noqa: E731
     PASS = {n: npass(R[n]) for n in MAINS}
-    lap("계산(글·국면·최근·무작위·결합)")
+    lap("계산(텍스트·국면·직전·무작위·결합)")
 
-    # 강건성: (a) 연도로 묶은 t, (b) 위기 구간을 평가에서 뺀 t(분기 묶음), (c) 유사도로 가중한 이웃 비율
+    # 강건성: (a) 연도 단위 군집 t, (b) 위기 구간을 평가에서 뺀 t(분기 단위 군집), (c) 유사도로 가중한 유사 사건 비율
     def robust(w):
         o = {}
         for c in CELLS:
@@ -234,18 +234,18 @@ def main():
     ROB = {n: robust(W_[n]) for n in ("text", "regime", "recent", "joint", "weighted")}
     lap("강건성")
 
-    # 임베딩 파일마다 글 이웃 기준 결과
+    # 임베딩 파일마다 텍스트 기반 유사 사건 기준 결과
     MS, MP1 = {}, {}
     TXD = {}
     for k_ in EMB:
         b = block(k_)
         w = fit(RMOD[k_])
-        assert same_p1(W_["text"], w), "임베딩 %s에서 M1 확률이 글 기준과 다르다" % (k_,)
+        assert same_p1(W_["text"], w), "임베딩 %s에서 M1 확률이 텍스트 기준과 다르다" % (k_,)
         MS[k_], MP1[k_] = stats(w), same_p1(W_["text"], w)
         TXD[k_] = {(t, e["date"]): [d for d, _ in e["tx"]["nb"][:K]] for t in TY for e in b["types"][t]["events"] if e.get("tx") and e["tx"]["n"] >= MINP}
     EVU = sorted(set().union(*S.values()))
     ovl = lambda a, b: mean([len(set(TXD[a][x]) & set(TXD[b][x])) for x in EVU if x in TXD[a] and x in TXD[b]])   # noqa: E731
-    lap("모델·가린 글")
+    lap("모델·마스킹한 텍스트")
 
     # k에 따른 변화
     KR, KN = {}, {}
@@ -254,15 +254,15 @@ def main():
             KR[k], KN[k] = {n: R[n] for n in ("text", "regime", "recent")}, {ck(c): 0 for c in CELLS}
             continue
         rk = {"text": big.rows(B0, pp, "text", k), "regime": big.rows(B0, pp, "regime", k), "recent": big.rows(BREC, pp, "text", k)}
-        # k가 작으면 라벨 있는 이웃이 없어 빠지는 행이 기준마다 다르다. 세 기준에 모두 있는 사건만 쓴다.
+        # k가 작으면 라벨 있는 유사 사건이 없어 빠지는 행이 기준마다 다르다. 세 기준에 모두 있는 사건만 쓴다.
         Sk = {c: S[c] & {key(r) for r in rk["text"][c]} & {key(r) for r in rk["regime"][c]} & {key(r) for r in rk["recent"][c]} for c in CELLS}
         wk = {n: fit(rk[n], keep=Sk) for n in rk}
         for n in ("regime", "recent"):
-            assert same_p1(wk["text"], wk[n]), "k=%d에서 M1 확률이 %s와 글 기준에서 다르다" % (k, n)
+            assert same_p1(wk["text"], wk[n]), "k=%d에서 M1 확률이 %s와 텍스트 기준에서 다르다" % (k, n)
         KR[k], KN[k] = {n: stats(wk[n]) for n in wk}, {ck(c): len(S[c]) - len(Sk[c]) for c in CELLS}
     lap("k")
 
-    # 이웃의 시간 거리와 겹침(주 모델 원문)
+    # 유사 사건의 시간 거리와 겹침(주 모델 원문)
     YR, OV = {}, {}
     yrs = lambda a, b: (Date.fromisoformat(a) - Date.fromisoformat(b)).days / 365.25   # noqa: E731
     for t, d in EVU:
@@ -284,7 +284,7 @@ def main():
         fig = frame(W, top_in(W, title, sub, pad) + nr * row_h + bottom, title, sub, src_, left=left, right=0.3, bottom=bottom, pad=pad, wspace=0.12)
         return fig, fig.subplots(1, 2, gridspec_kw={"width_ratios": ratios})
 
-    # ================= 1. 글이 있는 사건 =================
+    # ================= 1. 텍스트가 있는 사건 =================
     WT = B0["text"]["types"]
     nev, nwt = {t: WT[t]["n"] for t in TY}, {t: WT[t]["with_text"] for t in TY}
     kinds = {}
@@ -312,7 +312,7 @@ def main():
     NUM["fig1"] = {"events": nev, "with_text": nwt, "kinds": {t: {s: sorted(k) for s, k in kinds.get(t, {}).items()} for t in TY}, "no_text_types": notxt}
     lap(1)
 
-    # ================= 2. 글 길이 =================
+    # ================= 2. 텍스트 길이 =================
     z = np.load(embed.path(embed.MAIN, False), allow_pickle=False)
     mt = int(EMB[MK][0]["max_tokens"])
     TK = {}
@@ -329,7 +329,7 @@ def main():
     ax = style(axs[0][0], "x")
     ax.set_xscale("log")
     hi = max(max(v) for v in TK.values())
-    xr = max(hi, mt) * 1.3   # 숫자 라벨 위치: 읽는 한도 선과 가장 긴 글의 오른쪽
+    xr = max(hi, mt) * 1.3   # 숫자 라벨 위치: 읽는 한도 선과 가장 긴 텍스트의 오른쪽
     ax.set_xlim(min(min(v) for v in TK.values()) * 0.7, xr * 2.2)
     for i, t in enumerate(TY):
         if t not in TK:
@@ -346,7 +346,7 @@ def main():
     NUM["fig2"] = {"max_tokens": mt, "by_type": tstat, "truncated": ntr, "texts": nall}
     lap(2)
 
-    # ================= 3. 이웃은 얼마나 가까운 때의 사건인가 =================
+    # ================= 3. 유사 사건은 얼마나 가까운 때의 사건인가 =================
     SN = [("text", "텍스트 기반"), ("regime", "국면 기반"), ("recent", "직전 사건"), ("all", "모든 후보")]
     SC3 = dict(COL, all=INK)
     med = lambda ys: float(np.median(ys)) if ys else None   # noqa: E731
@@ -374,7 +374,7 @@ def main():
     NUM["fig3"] = {"median_years": Y3, "pairs": {t: {n: len(YR[t][n]) for n, _ in SN} for t in TYT}}
     lap(3)
 
-    # ================= 4. 이웃이 겹치는 정도 =================
+    # ================= 4. 유사 사건이 겹치는 정도 =================
     O4 = {t: {k: float(np.mean(v)) for k, v in OV[t].items()} | {"events": len(OV[t]["tr"])} for t in TYT}
     OP = {k: float(np.mean([x for t in TYT for x in OV[t][k]])) for k in ("tr", "tc", "exp_tr", "exp_tc")}
     title = "텍스트 기반 유사 사건 %d건 가운데 국면 기반과 평균 %.1f건, 직전 사건과 평균 %.1f건이 겹친다(우연이면 각각 %.1f건, %.1f건)" % (K, OP["tr"], OP["tc"], OP["exp_tr"], OP["exp_tc"])
@@ -465,7 +465,7 @@ def main():
                    "overlap": {a: {b: O7[i][j] for j, b in enumerate(mods)} for i, a in enumerate(mods)}, "p1_same": {nm: MP1[(nm, False)] for nm in mods}}
     lap(7)
 
-    # ================= 8. 가린 글과 원문 =================
+    # ================= 8. 마스킹한 텍스트와 원문 =================
     ks8 = [(nm, mk) for nm in mods for mk in (False, True) if (nm, mk) in EMB]
     rows8 = ["%s %s" % (nm, "마스킹" if mk else "원문") for nm, mk in ks8]
     M8 = [[MS[k_][c]["change_pct"] if MS[k_][c] else None for c in CELLS] + [mchg(MS[k_])] for k_ in ks8]
@@ -509,7 +509,7 @@ def main():
         ax.set_xlim(-0.2, len(KS) - 1 + 0.2)
         ax.set_xlabel("유사 사건 수 k")
         ax.set_ylabel(yl)
-    axs[0][1].set_ylim(-0.3, len(CELLS) + 0.3)   # 칸 수는 0~6의 정수다
+    axs[0][1].set_ylim(-0.3, len(CELLS) + 0.3)   # 조합 수는 0~6의 정수다
     axs[0][1].set_yticks(range(len(CELLS) + 1))
     axs[0][0].legend(handles=[Line2D([], [], marker="o", color=COL[n], lw=1.6, ms=5, label=NM[n].split("(")[0]) for n in COL], loc="lower left",
                      bbox_to_anchor=(0, 1.0), ncol=len(COL), frameon=False, fontsize=8, labelcolor=SEC)
@@ -518,7 +518,7 @@ def main():
                    "cells": {str(k): {n: {ck(c): cellnum(KR[k][n][c]) for c in CELLS} for n in COL} for k in KS}}
     lap(9)
 
-    # ================= 10. 점수 하나만의 구분력 =================
+    # ================= 10. 점수 하나만의 판별력 =================
     SC10 = [("기저율(M0)", lambda c: R["text"][c]["auc"]["m0"]), ("변동성 지표", lambda c: R["text"][c]["auc"]["v"]), ("텍스트 기반 유사 사건 비율", lambda c: R["text"][c]["auc"]["e"]),
             ("국면 기반 유사 사건 비율", lambda c: R["regime"][c]["auc"]["e"]), ("직전 사건 비율", lambda c: R["recent"][c]["auc"]["e"]), ("무작위 추출 비율(평균)", lambda c: R["random"][c]["auc"]["e"])]
     M10 = [[f(c) for c in CELLS] for _, f in SC10]

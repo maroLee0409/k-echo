@@ -37,7 +37,7 @@ export interface UrlState {
   echoDate: string | null // 'now' 또는 'YYYY-MM-DD'
   echoSize: number | null // 날짜가 now일 때만 쓴다
   echoK: number // 5·10·20
-  echoBasis: 'num' | 'text' // eb. 찾는 기준: 숫자(크기·국면) 또는 글(공식 발표문). 기본 num은 주소에서 뺀다
+  echoBasis: 'num' | 'text' // eb. 검색 기준: 수치(크기·국면) 또는 텍스트(공식 발표문). 기본 num은 주소에서 뺀다
 }
 
 export const ECHO_TYPES = ['us_mp', 'eu_mp', 'jp_mp', 'kr_mp', 'energy', 'trade']
@@ -153,7 +153,7 @@ export function fmtChange(last: number | null | undefined, prev: number | null |
   return { text: fmtSigned(d) + u, sr: r === 0 ? '변동 없음' : `${Math.abs(r).toFixed(2)}${u} ${r > 0 ? '상승' : '하락'}` }
 }
 
-/** 지표 변화 한 칸: log 변환은 % 변화율, level은 차이(단위 %는 %p, 지수는 p, 그 밖은 단위 그대로). 비교 값이 없거나 log인데 0 이하면 null */
+/** 지표 변화 한 셀: log 변환은 % 변화율, level은 차이(단위 %는 %p, 지수는 p, 그 밖은 단위 그대로). 비교 값이 없거나 log인데 0 이하면 null */
 function indChange(x: Indicator, last: number, base: number | undefined): string | null {
   if (base === undefined || (x.transform === 'log' && (base <= 0 || last <= 0))) return null
   if (x.transform === 'log') return fmtSigned((last / base - 1) * 100) + '%'
@@ -205,10 +205,10 @@ export const horizonLabel = (h: number) => (h === 0 ? '당월' : `${h}개월`)
 export type BenchChoice = Bench | 'var' | 'best'
 export const BENCHES: Bench[] = ['rw', 'rw_drift', 'ar1']
 
-/** t값의 절댓값이 crit 이상인가(null이면 아니다). Diebold–Mariano·기간 차이 모두 1.96 */
+/** t-통계량의 절댓값이 crit 이상인가(null이면 아니다). Diebold–Mariano·기간 차이 모두 1.96 */
 export const tSig = (t: number | null | undefined, crit = 1.96) => t != null && Math.abs(t) >= crit
 
-/** BVAR RMSE ÷ 비교 모형 RMSE와 DM t값(시차별). best = 단순 모형 셋(var 제외) 가운데 비율이 가장 큰 것, dm도 그 모형의 값 */
+/** BVAR RMSE ÷ 비교 모형 RMSE와 DM t-통계량(시차별). best = 단순 모형 셋(var 제외) 가운데 비율이 가장 큰 것, dm도 그 모형의 값 */
 export function benchCells(score: TargetScore, bench: BenchChoice): { ratio: number; dm: number | null }[] {
   return score.ratio.rw.map((_, i) => {
     const m = bench === 'best' ? BENCHES.reduce((a, b) => (score.ratio[b][i] > score.ratio[a][i] ? b : a)) : bench
@@ -216,7 +216,7 @@ export function benchCells(score: TargetScore, bench: BenchChoice): { ratio: num
   })
 }
 
-/** 비율 표의 칸 수: 지는 칸(>1)과 그중 DM *, 이기는 칸(<1)과 그중 *, 전체. 비율이 정확히 1이면 어느 쪽도 아니다 */
+/** 비율 표의 조합 수: 지는 조합(>1)과 그중 DM *, 이기는 조합(<1)과 그중 *, 전체. 비율이 정확히 1이면 어느 쪽도 아니다 */
 export function benchCounts(cells: { ratio: number; dm: number | null }[]) {
   const c = { lose: 0, loseStar: 0, win: 0, winStar: 0, total: cells.length }
   for (const x of cells) {
@@ -227,13 +227,13 @@ export function benchCounts(cells: { ratio: number; dm: number | null }[]) {
   return c
 }
 
-/** 표본 밖 검증의 * : Clark–West t > 1.645(단측 5%, 정확히 1.645는 아니다) */
+/** 표본 외 검증의 * : Clark–West t > 1.645(단측 5%, 정확히 1.645는 아니다) */
 export const cwSig = (cw: number | null | undefined) => cw != null && cw > 1.645
 
-/** 표본 밖 검증의 * : 비율 < 1(정확히 1은 아니다)이고 cw > 1.645. CW t는 비율이 1 이상인 칸에서도 클 수 있어 비율 조건을 함께 건다 */
+/** 표본 외 검증의 * : 비율 < 1(정확히 1은 아니다)이고 cw > 1.645. CW t는 비율이 1 이상인 조합에서도 클 수 있어 비율 조건을 함께 건다 */
 export const oosStar = (ratio: number | null | undefined, cw: number | null | undefined) => ratio != null && ratio < 1 && cwSig(cw)
 
-/** 표본 밖 검증 칸 수: 비율 < 1인 칸, 그중 * 칸, 계산된 칸(비율이 null이 아닌 칸) */
+/** 표본 외 검증 조합 수: 비율 < 1인 조합, 그중 * 조합, 계산된 조합(비율이 null이 아닌 조합) */
 export function oosCounts(cells: Record<string, OosCell>) {
   const c = { better: 0, star: 0, total: 0 }
   for (const o of Object.values(cells)) {
@@ -247,7 +247,7 @@ export function oosCounts(cells: Record<string, OosCell>) {
   return c
 }
 
-/** 표본 밖 검증 요약: 부호 적중률 중앙값, 68%·90% 구간 적중률 평균(null 제외, 모두 0~1). 값이 없으면 null */
+/** 표본 외 검증 요약: 부호 적중률 중앙값, 68%·90% 구간 포함률 평균(null 제외, 모두 0~1). 값이 없으면 null */
 export function oosSummary(cells: Record<string, OosCell>) {
   const pick = (k: 'sign' | 'cover68' | 'cover90') => Object.values(cells).flatMap((o) => o[k].filter((x): x is number => x != null))
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
@@ -261,7 +261,7 @@ export function oosSummary(cells: Record<string, OosCell>) {
 /** 기간 차이의 * : |diff/se| ≥ 1.96. se가 없거나 0이면 아니다 */
 export const stabSig = (diff: number | null | undefined, se: number | null | undefined) => diff != null && !!se && tSig(diff / se)
 
-/** 기간별 안정성: * 칸 수와 계산된 칸 수(diff와 se가 모두 null이 아닌 칸) */
+/** 기간별 안정성: * 조합 수와 계산된 조합 수(diff와 se가 모두 null이 아닌 조합) */
 export function stabCounts(cells: Record<string, StabCell>) {
   const c = { star: 0, total: 0 }
   for (const o of Object.values(cells)) {
@@ -384,7 +384,7 @@ export function neighbors<T extends { id: string }>(order: T[], id: string): { p
   return i < 0 ? null : { prev: order[i - 1] ?? null, next: order[i + 1] ?? null }
 }
 
-/** 90% 구간이 0을 벗어난 칸 수(일별·월간 표의 * 표시와 같은 판정) */
+/** 90% 구간이 0을 벗어난 조합 수(일별·월간 표의 * 표시와 같은 판정) */
 export const countExcl = (bands: { lo90: number[]; hi90: number[] }[], idx?: number[]) =>
   bands.reduce((n, b) => n + (idx ?? b.lo90.map((_, i) => i)).filter((i) => excludesZero(b.lo90[i], b.hi90[i])).length, 0)
 
@@ -405,11 +405,11 @@ export function relatedCountries(e: IssueEvent): string[] {
 /** API 오류 한 줄: 'HTTP 404 · 사유', 연결이 안 되면 '연결 실패 · 사유' */
 export const apiLine = (e: { status: number; detail: string }) => `${e.status ? `HTTP ${e.status}` : '연결 실패'} · ${e.detail}`
 
-/** 한 칸 안에서 자릿수를 맞춘다. 가장 큰 값이 0.1보다 작으면 둘째 자리 반올림에 0으로 보이므로 넷째 자리까지 */
+/** 한 셀 안에서 자릿수를 맞춘다. 가장 큰 값이 0.1보다 작으면 둘째 자리 반올림에 0으로 보이므로 넷째 자리까지 */
 export const fmtDigits = (...xs: number[]) => (Math.max(...xs.map(Math.abs)) < 0.1 ? 4 : 2)
 const bandDigits = (b: TypeBand, i: number) => fmtDigits(b.mean[i], b.lo90[i], b.hi90[i])
 
-/** 결과를 경제 주체별로 묶는다: groups 키 순서, 묶음 안은 outcomes 순서. 묶음이 없거나 모르는 결과는 이름 없는 마지막 묶음(groups가 없으면 하나) */
+/** 결과를 경제주체별로 분류한다: groups 키 순서, 분류 안은 outcomes 순서. 분류가 없거나 모르는 결과는 이름 없는 마지막 분류(groups가 없으면 하나) */
 export function byGroup(outcomes: Record<string, Outcome>, groups: Groups | undefined, ids: string[] = Object.keys(outcomes)) {
   const g = groups ?? {}
   const out = Object.keys(g).map((key) => ({ key, label: g[key].label, note: g[key].note, ids: ids.filter((o) => outcomes[o]?.group === key) }))
@@ -417,11 +417,11 @@ export function byGroup(outcomes: Record<string, Outcome>, groups: Groups | unde
   return out.filter((x) => x.ids.length)
 }
 
-/** 결과 이름 밑에 붙일 작은 글: 자료가 표본보다 늦게 시작하면 '2014-12부터', 그리고 note */
+/** 결과 이름 밑에 붙일 작은 글: 데이터가 표본보다 늦게 시작하면 '2014-12부터', 그리고 note */
 export const outcomeExtra = (o: Outcome, from?: string) =>
   [o.start && from && o.start.slice(0, 7) > from.slice(0, 7) ? `${o.start.slice(0, 7)}부터` : '', o.note].filter(Boolean).join(' · ')
 
-/** 계열 비교표의 한 칸: '+1.41% (0.28)'. 90% 구간이 0을 포함하지 않으면 star. 값이 없으면 null */
+/** 계열 비교표의 한 셀: '+1.41% (0.28)'. 90% 구간이 0을 포함하지 않으면 star. 값이 없으면 null */
 export function variantCell(b: TypeBand | undefined, i: number, unit: string): { text: string; star: boolean } | null {
   if (!b || b.mean[i] === undefined) return null
   const d = bandDigits(b, i)
@@ -446,7 +446,7 @@ export function reaction(t: TypeStudy, outcomes: Record<string, Outcome>, groups
   return { rows, n, groups: byGroup(outcomes, groups).map((g) => ({ ...g, rows: g.ids.map((id) => rows.find((r) => r.id === id)!) })) }
 }
 
-/** 창 규칙 한 줄(h = 첫 시차). 모르는 규칙은 API 글자 그대로 */
+/** 윈도우 규칙 한 줄(h = 첫 시차). 모르는 규칙은 API 글자 그대로 */
 export const windowText = (rule: string | undefined, h: number) =>
   rule === 'next_day' ? `다음 영업일 윈도우: 발표일 종가 → ${h}영업일 뒤 종가`
     : rule === 'same_day' ? `당일 윈도우: 전 영업일 종가 → ${h === 1 ? '발표일' : `발표일부터 ${h}번째 영업일`} 종가`
@@ -513,7 +513,7 @@ export function reviewSummary(r: { excluded?: string[]; added?: string[]; unmatc
 /** 출처 id → 이름: API labels.source, 없으면 id */
 export const sourceName = (labels: Record<string, string> | null | undefined, id: string) => labels?.[id] ?? id
 
-/** 월간 반응 칸의 표시: |t| ≥ crit → '**'(target 행은 '*'까지만), |t| ≥ 1.96 → '*'. se가 0이거나 값이 없으면 '' */
+/** 월간 반응 셀의 표시: |t| ≥ crit → '**'(target 행은 '*'까지만), |t| ≥ 1.96 → '*'. se가 0이거나 값이 없으면 '' */
 export function lpMark(mean: number | undefined, se: number | undefined, crit: number, isTarget = false): '' | '*' | '**' {
   if (mean === undefined || !se || !Number.isFinite(mean) || !Number.isFinite(se)) return ''
   const t = Math.abs(mean / se)
@@ -524,7 +524,7 @@ export function lpMark(mean: number | undefined, se: number | undefined, crit: n
 export const preTMax = (pre: number[] | undefined): number | null =>
   pre?.length ? pre.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a)) : null
 
-/** target을 뺀 결과 변수의 표 시차 칸에서 ** 칸 수와 * 칸 수(**는 *에 세지 않는다) */
+/** target을 뺀 결과변수의 표 시차 조합에서 ** 조합 수와 * 조합 수(**는 *에 세지 않는다) */
 export function lpCounts(bands: Record<string, { mean: number[]; se: number[] }>, target: string | undefined, idx: number[], crit: number) {
   let two = 0, one = 0
   for (const [o, b] of Object.entries(bands)) {
@@ -551,7 +551,7 @@ export function echoPick(types: Record<string, { events: { date: string }[] }>, 
 /** 경로 차트의 x축 글자: 시작점(값 0)을 앞에 붙인다. 음수는 진짜 빼기 기호 */
 export const echoX = (hs: number[], start: number) => [start, ...hs].map((x) => (x < 0 ? MINUS + -x : String(x)))
 
-/** 지평 이름: 일별은 n영업일, 월간은 당월·n개월, 분기는 당분기·n분기 */
+/** 시계 이름: 일별은 n영업일, 월간은 당월·n개월, 분기는 당분기·n분기 */
 export const echoH = (f: Freq, h: number) => (f === 'daily' ? `${h}영업일` : f === 'monthly' ? horizonLabel(h) : h === 0 ? '당분기' : `${h}분기`)
 
 /** 말풍선·낭독의 때: 0(당월·당분기)은 그대로, 나머지는 '뒤' */
@@ -568,7 +568,7 @@ export function echoFeat(x: number | null | undefined, unit: string): string {
   return (r === 0 ? fmtNum(0, 2) : fmtNum(r, 2).replace('-', MINUS)) + unit
 }
 
-/** 요약 표의 한 칸(지평 i): 이웃 중앙값, [최소, 최대], 오른 사건 수/값이 있는 이웃 수. 값이 있는 이웃이 없으면 null */
+/** 요약 표의 한 셀(시계 i): 유사 사건 중앙값, [최소, 최대], 오른 사건 수/값이 있는 유사 사건 수. 값이 있는 유사 사건이 없으면 null */
 export function echoCell(s: EchoSummary, i: number, u: string) {
   const [n, med, lo, hi] = [s.n[i], s.median[i], s.min[i], s.max[i]]
   if (!n || med == null || lo == null || hi == null) return null
@@ -576,13 +576,13 @@ export function echoCell(s: EchoSummary, i: number, u: string) {
   return { est: fmtSigned(med, d) + u, band: fmtBand(lo, hi, d), up: `오른 사건 ${s.up[i]}/${n}` }
 }
 
-/** 차트 낭독용 한 문장(지평 i) */
+/** 차트 낭독용 한 문장(시계 i) */
 export function echoSummary(label: string, u: string, when: string, s: EchoSummary, i: number): string {
   const c = echoCell(s, i, u)
   return c ? `${label}: 값이 있는 유사 사건 ${s.n[i]}개 가운데 ${when}까지 오른 사건 ${s.up[i]}개, 중앙값 ${c.est}.` : `${label}: ${when}에 값이 있는 유사 사건이 없다.`
 }
 
-/** 믿을 만한가 한 줄(과거 같은 방법의 백테스트 칸). 칸이 없으면 null */
+/** 표본 외 검증 결과 한 줄(과거 같은 방법의 백테스트 조합). 조합이 없으면 null */
 export function echoCheckLine(label: string, h: number, c: EchoCell | undefined): string | null {
   if (!c) return null
   const pct = (c.cover == null ? "—" : `${Math.round(c.cover * 100)}%`) + (c.cover_exp == null ? "" : `(유사 사건과 같은 분포라면 약 ${Math.round(c.cover_exp * 100)}%)`)
@@ -593,7 +593,7 @@ export function echoCheckLine(label: string, h: number, c: EchoCell | undefined)
 /** 비율 → 정수 퍼센트. 없으면 '—' */
 export const pct = (x: number | null | undefined) => (x == null ? '—' : `${Math.round(x * 100)}%`)
 
-/** 브라이어 기량 = 1 − 모형/기준. 기준이 0이거나 값이 없으면 null */
+/** 브라이어 점수 감소율 = 1 − 모형/기준. 기준이 0이거나 값이 없으면 null */
 export const bigSkill = (model: number | null | undefined, base: number | null | undefined) => (model == null || base == null || base === 0 ? null : 1 - model / base)
 
 /** t 표시: 부호 있게 2자리. 한쪽이면 t ≤ −t*, 양쪽이면 |t| ≥ t*에 *을 붙인다. 값이 없으면 — */
@@ -603,5 +603,5 @@ export const tMark = (t: number | null | undefined, tStar: number, twoSided = fa
 /** 비율 차이(0.032 → +3.2%p). 값이 없으면 — */
 export const ppDiff = (x: number | null | undefined) => (x == null ? '—' : `${fmtSigned(x * 100, 1)}%p`)
 
-/** 큰 움직임 표의 '아무 날이라면' 칸 둘째 줄: 유형 × 칸 단위의 과거 검증을 통과한 칸에만. 이 사건 하나에 대한 말이 아니다. 방향은 말하지 않는다 */
+/** 큰 폭 변동 표의 '전체 관측일 기준' 셀 둘째 줄: 유형 × 조합 단위의 표본 외 검증을 통과한 조합에만. 이 사건 하나에 대한 말이 아니다. 방향은 말하지 않는다 */
 export const plainDiffLine = (diff: boolean | null | undefined) => (diff ? '이 유형은 과거에 사건 후가 전체 관측일과 유의하게 달랐다' : '')

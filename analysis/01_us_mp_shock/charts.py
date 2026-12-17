@@ -38,7 +38,7 @@ SRC_OLD = JK + ", Bauer–Swanson (2023), 한국은행 ECOS"  # 이전 계열도
 OUT_NAME = {"kr_fx_d": "원/달러 환율 (%)", "kr_rate3_d": "국고채 3년 (%p)",
             "kr_rate10_d": "국고채 10년 (%p)", "kr_kospi_d": "KOSPI (%)"}
 OUT_UNIT = {"kr_fx_d": "%", "kr_rate3_d": "%p", "kr_rate10_d": "%p", "kr_kospi_d": "%"}
-OUTS = ["kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]   # 1단계의 결과 변수 4개(이후 단계에서 events.OUTCOMES가 늘어도 그대로)
+OUTS = ["kr_fx_d", "kr_rate3_d", "kr_rate10_d", "kr_kospi_d"]   # 1단계의 결과변수 4개(이후 단계에서 events.OUTCOMES가 늘어도 그대로)
 
 def jk_texts(jk_dir):
     if jk_dir:
@@ -61,7 +61,7 @@ def main():
     fig_dir = os.path.join(HERE, "figures")
     os.makedirs(fig_dir, exist_ok=True)
 
-    # ---- 자료: 아티팩트, DB(읽기 전용), 사건 계열 ----
+    # ---- 데이터: 아티팩트, DB(읽기 전용), 사건 계열 ----
     mid, art, con = open_data(a.artifact)
     spec, ex = art["spec"], art["spec"]["instrument_exclude"]
     studies = art["event_studies"]["types"]
@@ -208,7 +208,7 @@ def main():
         ax.set_xlabel("서프라이즈 (2년물 bp 환산)")
     fig.savefig(os.path.join(fig_dir, "05_event_scatter.png"))
 
-    # ---- 그림 6: 지평별 반응 ----
+    # ---- 그림 6: 시계별 반응 ----
     hz = ev.HORIZONS
     leg = [Line2D([], [], color=BLUE, marker="o", ms=4, lw=1.8, label="점추정"),
            Patch(fc=BLUE, alpha=0.35, label="68% 구간"), Patch(fc=BLUE, alpha=0.15, label="90% 구간")]
@@ -272,7 +272,7 @@ def main():
     num["sample_split"] = {s[0]: {o: s[1][o] for o in OUTS} for s in split}
     num["sample_split_note"] = {"kappa_old": k_old, "kappa_new": kappa, "same_days_in_old_not_in_new": sorted(set(old_main) - set(new)), "in_new_main_not_in_old": extra}
 
-    # ---- 그림 9: 하나씩 빼기 ----
+    # ---- 그림 9: 하나씩 제외 ----
     fig = frame(8, 6.4, "발표 하나를 빼도 부호와 크기가 유지된다",
                 "주 표본 %d건에서 한 건씩 빼고 다시 추정한 다음 영업일 반응 %d개의 분포(2년물 +25bp당). 세로선 = 전체 표본 추정치." % (len(days), len(days)),
                 SRC, left=0.75, right=0.35, hspace=0.4, wspace=0.28)
@@ -305,7 +305,7 @@ def main():
         ax.set_ylabel("건수")
     fig.savefig(os.path.join(fig_dir, "09_leave_one_out.png"))
 
-    # ---- 그림 10: 유형별 t통계량 ----
+    # ---- 그림 10: 유형별 t-통계량 ----
     types = [(t, v) for t, v in studies.items()]
     num["types_tstat"] = {}
     skipped = [t for t, v in types if not v["available"]]
@@ -339,7 +339,7 @@ def main():
             t = T[i, j]
             rgb = cm((np.clip(t, -lim, lim) + lim) / (2 * lim))[:3]
             L = 0.2126 * rgb[0] ** 2.2 + 0.7152 * rgb[1] ** 2.2 + 0.0722 * rgb[2] ** 2.2
-            col = "#ffffff" if (L + 0.05) < 0.18 else INK        # 어두운 칸만 흰 글씨(INK와 흰색 중 대비가 큰 쪽)
+            col = "#ffffff" if (L + 0.05) < 0.18 else INK        # 어두운 셀만 흰 글씨(INK와 흰색 중 대비가 큰 쪽)
             ax.text(j, i, "%.1f%s" % (t + 0.0 if round(t, 1) else 0.0, "*" if abs(t) >= 1.645 else ""), ha="center", va="center", fontsize=9.5,
                     fontweight="bold" if abs(t) >= 1.645 else "normal", color=col)
     cax = fig.add_axes([0.45, 0.17 / 4.8 * 1 + 0.12, 0.3, 0.02])

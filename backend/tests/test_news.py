@@ -222,7 +222,7 @@ def test_analyse_missing():
     e = {x["id"]: x for x in issues.events(con)}
     assert e["a" * 16]["category"] == "trade" and e["a" * 16]["analysis"]["categories"][0]["id"] == "geo"
     assert e["a" * 16]["analysis"]["countries"][0] == "RU"                                          # 언급 국가는 분석에 남는다
-    assert e["b" * 16]["analysis"]["korea"] == 2 and "cluster" not in e["b" * 16]["analysis"]     # 묶음 키는 없다
+    assert e["b" * 16]["analysis"]["korea"] == 2 and "cluster" not in e["b" * 16]["analysis"]     # 군집 키는 없다
 
 
 def test_place_target_country():
@@ -250,7 +250,7 @@ def test_place_rules_and_fix_places():
     fr(6, "Implementing the U.S.-Korea Strategic Trade and Investment Deal")      # 한국도 상대국이 된다
     issues.store(con, "bok", [{"title": "미국 연준 통화정책 관련 통화정책방향(2026.11.26)", "url": "https://x.org/5",
                                "published": "2026-11-26T01:00:00Z", "subtype": ""}], "2026-11-26T00:00:00Z")
-    with con:                                                                   # 받지 않는 gdelt 행: 위치를 건드리지 않는다
+    with con:                                                                   # 수집하지 않는 gdelt 행: 위치를 건드리지 않는다
         con.execute("INSERT INTO event VALUES ('%s', 'gdelt', 'markets', 'news', '2026-11-02T00:00:00Z', '일본 증시가 급등했다', "
                     "'https://news.example/1', 'JP', 35.0, 139.0, '2026-11-24T00:00:00Z', 'auto')" % ("e" * 16))
     pos = lambda: {r[0]: r[1:] for r in con.execute("SELECT title, country, lat, lon FROM event")}
@@ -287,7 +287,7 @@ def test_place_rules_and_fix_places():
     real = issues.fix_places
     issues.fix_places = lambda c: called.append(real(c)) or called[-1]
     try:
-        issues.collect_once(con, lambda url: (_ for _ in ()).throw(OSError("offline")))   # 받기는 모두 실패해도 부른다
+        issues.collect_once(con, lambda url: (_ for _ in ()).throw(OSError("offline")))   # 내려받기는 모두 실패해도 부른다
     finally:
         issues.fix_places = real
     fin = pos()                                                                 # 수집 실행이 분석을 채운 뒤 두 행을 고쳤다

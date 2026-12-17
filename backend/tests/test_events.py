@@ -23,9 +23,9 @@ from kecho.series import LABELS, SERIES  # noqa: E402
 TRUE = {"kr_fx_d": (5.0, 3.0), "kr_rate3_d": (0.8, -0.2), "kr_rate10_d": (0.6, 0.1), "kr_kospi_d": (-10.0, -4.0),   # 앞 4개의 숫자는 그대로
         "kr_cd_d": (0.1, 0.05), "kr_corp_aa_d": (0.5, 0.3), "kr_corp_bbb_d": (0.7, 0.2), "kr_kosdaq_d": (-12.0, -5.0),
         "kr_fx_jpy_d": (4.0, 2.0), "kr_fx_cny_d": (2.0, 1.0), "kr_fflow_d": (-0.3, -0.2)}   # 파생 아닌 것 + 흐름(저장은 kr_fbuy_d)
-EXTRA = ["kr_corp_bbb_d", "kr_fbuy_d", "kr_mcap_d"]   # 결과 변수는 아니고 파생의 원료로만 저장되는 시리즈
+EXTRA = ["kr_corp_bbb_d", "kr_fbuy_d", "kr_mcap_d"]   # 결과변수는 아니고 파생의 원료로만 저장되는 시리즈
 LATE = 3   # kr_rate10_d는 처음 LATE개 발표 다음 날부터 있다 → 그 발표들은 pre가 없다
-TAIL = 15  # 자료는 마지막 발표 다음 15번째 영업일에서 끝난다 → 마지막 발표는 k=20에서만 빠진다
+TAIL = 15  # 데이터는 마지막 발표 다음 15번째 영업일에서 끝난다 → 마지막 발표는 k=20에서만 빠진다
 KAPPA_D = 0.1   # 합성 일별 kappa(ev_us_mp_kappa). 월간 us_mps_kappa(0.08)와 일부러 다르다
 ANN = [d.strftime("%Y-%m-%d") for d in pd.date_range("2000-02-02", "2024-10-01", freq="45D")]  # 주말·휴일 발표도 있다
 
@@ -75,7 +75,7 @@ def test_window():
     assert window(dates, "2024-01-06", 1) == (2, 3)    # 토요일 발표: pre = 금요일, post_1 = 월요일
     assert window(dates, "2024-01-03", 2) == (1, 3)    # k번째 = 관측이 있는 날로 센다
     assert window(dates, "2024-01-03", 4) == (1, 5)
-    assert window(dates, "2024-01-03", 5) is None      # 자료 끝 넘어감
+    assert window(dates, "2024-01-03", 5) is None      # 데이터 끝 넘어감
     assert window(dates, "2024-01-02", 1) == (0, 1)    # 첫 관측일 발표
     assert window(dates, "2024-01-01", 1) is None      # 첫 관측 전 발표: pre 없음
     assert window(dates, "2024-01-10", 1) is None      # 마지막 관측일 발표: post 없음
@@ -162,7 +162,7 @@ def test_normalization():
 
 
 def test_hc1():
-    """regress의 SE = HC1 샌드위치 × n/(n−2). 이분산 자료에서 보통 OLS SE와 다르다."""
+    """regress의 SE = HC1 샌드위치 × n/(n−2). 이분산 데이터에서 보통 OLS SE와 다르다."""
     rng = np.random.default_rng(3)
     n = 200
     z = rng.normal(0, 1, n)
@@ -231,7 +231,7 @@ def test_warnings_recorded():
 
 
 def test_changes_sum():
-    """sum: pre 다음 날부터 post_k까지 값의 합(pre는 빼고 post는 넣는다). 창이 자료 안에 다 없으면 NaN, 두 규칙 모두."""
+    """sum: pre 다음 날부터 post_k까지 값의 합(pre는 빼고 post는 넣는다). 윈도우가 데이터 안에 다 없으면 NaN, 두 규칙 모두."""
     obs = {"2024-01-02": 1.0, "2024-01-03": 2.0, "2024-01-05": 4.0, "2024-01-08": 8.0, "2024-01-09": 16.0}
     days = ["2024-01-03", "2024-01-04", "2024-01-09", "2024-01-01"]   # 영업일, 휴일, 마지막 관측일, 첫 관측 전
     nxt, same = changes(obs, "sum", days, 1), changes(obs, "sum", days, 1, "same_day")
@@ -273,7 +273,7 @@ def test_derived():
 
 
 def test_short_history():
-    """이력이 짧은 결과 변수는 행이 적을 뿐 오류 없이 n이 작다: 세 방법 × 두 창 규칙, sum 포함. 사건이 시리즈 시작 전이면 NaN."""
+    """이력이 짧은 결과변수는 행이 적을 뿐 오류 없이 n이 작다: 세 방법 × 두 윈도우 규칙, sum 포함. 사건이 시리즈 시작 전이면 NaN."""
     for method in METHODS:
         for rule in RULES:
             raw = synth_type(method, rule, noise=0.3, seed=5)
@@ -316,7 +316,7 @@ def test_load():
         else:
             raise AssertionError("%s 없이 load가 되면 안 된다" % s)
     cmp = {"us_mps_fomc": {ANN[0]: 0.1}, "us_mps_kappa": {"2022-12": 0.08}, "ev_us_mp_pure": {ANN[0]: 0.2}, "ev_us_mp_info": {ANN[0]: 0.3}}
-    got = load(db_with(dict(raw, **cmp)), "2025-01-01")                  # 비교 계열은 있을 때만 싣는다
+    got = load(db_with(dict(raw, **cmp)), "2025-01-01")                  # 비교 계열은 있을 때만 수록한다
     assert got == dict(raw, **cmp) and latest(got) == KAPPA_D and latest(got, "us_mps_kappa") == 0.08 and latest({}) is None
 
 
@@ -376,7 +376,7 @@ def test_window_same_day():
     dates = ["2024-01-02", "2024-01-03", "2024-01-05", "2024-01-08", "2024-01-09", "2024-01-10"]
     w = lambda d, k: window(dates, d, k, "same_day")  # noqa: E731
     assert w("2024-01-03", 1) == (0, 1)                # 영업일 사건: post_1 = D 자신
-    assert w("2024-01-04", 1) == (1, 2)                # 휴일 사건: next_day와 같은 창
+    assert w("2024-01-04", 1) == (1, 2)                # 휴일 사건: next_day와 같은 윈도우
     assert w("2024-01-06", 1) == (2, 3) == window(dates, "2024-01-06", 1)   # 토요일: 금 → 월
     assert w("2024-01-03", 2) == (0, 2) and w("2024-01-03", 5) == (0, 5) and w("2024-01-03", 6) is None
     assert w("2024-01-02", 1) is None and w("2024-01-01", 1) is None        # 첫 관측일 이하: pre 없음
@@ -390,7 +390,7 @@ def test_window_same_day():
 
 
 def test_methods_recover():
-    """방법 3 × 창 규칙 2, 잡음 없는 합성 자료: k = 1 반응 = 심은 값, R² = 1. size는 모든 k에서 정확, daily는 k > 1에서
+    """방법 3 × 윈도우 규칙 2, 잡음 없는 합성 데이터: k = 1 반응 = 심은 값, R² = 1. size는 모든 k에서 정확, daily는 k > 1에서
     다른 날 값이 잡음이 되어 ±4 SE 안. 다른 규칙으로 추정하면 틀린다."""
     for method in METHODS:
         for rule in RULES:
@@ -406,7 +406,7 @@ def test_methods_recover():
 
 
 def test_dummy_means():
-    """dummy의 k = 1 기울기 = 사건 창 영업일의 평균 변화 − 다른 영업일의 평균 변화. 사건 창 영업일은 따로 센다:
+    """dummy의 k = 1 기울기 = 사건 윈도우 영업일의 평균 변화 − 다른 영업일의 평균 변화. 사건 윈도우 영업일은 따로 센다:
     next_day는 D 이하 마지막 영업일, same_day는 D 이상 첫 영업일."""
     for rule in RULES:
         raw = synth_type("dummy", rule, noise=0.3, seed=2)
@@ -423,7 +423,7 @@ def test_dummy_means():
 
 
 def test_own_calendar():
-    """dummy·daily: 결과 변수마다 자기 영업일 달력으로 행을 만든다. 한 변수에서 영업일을 빼면 그 변수만 n이 달라진다."""
+    """dummy·daily: 결과변수마다 자기 영업일 달력으로 행을 만든다. 한 변수에서 영업일을 빼면 그 변수만 n이 달라진다."""
     for method in ("dummy", "daily"):
         for rule in RULES:
             raw = synth_type(method, rule, noise=0.3, seed=6)
@@ -444,7 +444,7 @@ def test_own_calendar():
 
 
 def test_hac():
-    """regress(y, z, L) = Bartlett 가중 L 시차 Newey–West × n/(n−2). L = 0이면 HC1. 겹치는 창(양의 자기상관)에서 HC1보다 크다."""
+    """regress(y, z, L) = Bartlett 가중 L 시차 Newey–West × n/(n−2). L = 0이면 HC1. 겹치는 윈도우(양의 자기상관)에서 HC1보다 크다."""
     rng = np.random.default_rng(5)
     n, L = 500, 4
     z = np.convolve(rng.normal(0, 1, n + L), np.ones(L + 1), "valid")
@@ -590,9 +590,9 @@ def test_studies_shape():
 
 
 def test_daily_calendar_days():
-    """daily: 주말·휴일 값은 같은 창의 영업일(same_day: 다음, next_day: 전 영업일) 값과 평균해 영업일 하나로 센다.
+    """daily: 주말·휴일 값은 같은 윈도우의 영업일(same_day: 다음, next_day: 전 영업일) 값과 평균해 영업일 하나로 센다.
     매일 값이 있고 영업일의 하루 변화 = PLANT·(그 영업일에 놓인 값들의 평균)이면 k = 1 반응 = PLANT, R² = 1,
-    n = 창이 있는 영업일 수(달력일 수가 아니다)."""
+    n = 윈도우가 있는 영업일 수(달력일 수가 아니다)."""
     rng = np.random.default_rng(9)
     cal = np.array([d for d in pd.bdate_range("2000-01-03", "2024-12-31").strftime("%Y-%m-%d") if rng.random() > 0.03])
     days = pd.date_range("2000-01-01", "2025-01-05").strftime("%Y-%m-%d").tolist()   # 달력 처음·끝 밖의 날도
@@ -604,17 +604,17 @@ def test_daily_calendar_days():
         raw = {"ev": dict(zip(days, x.tolist()))}
         for s in OUTCOMES:
             dx = np.zeros(len(cal) + 1)
-            dx[np.arange(len(cal)) + (rule == "next_day")] += PLANT[s] * mean   # 영업일 i 창의 post_1에
+            dx[np.arange(len(cal)) + (rule == "next_day")] += PLANT[s] * mean   # 영업일 i 윈도우의 post_1에
             raw[s] = dict(zip(cal.tolist(), series(s, dx[:-1]).tolist()))
         r = study(raw, [], 1.0, "ev", "daily", rule, "2000-01-01")[1]
         for s in OUTCOMES:
             assert abs(r[s]["mean"][0] - PLANT[s]) < 2e-6 and abs(r[s]["r2"][0] - 1) < 2e-6, (rule, s, r[s]["mean"])
-            assert r[s]["n"][0] == len(cal) - 1 < 0.75 * len(days), (rule, s, r[s]["n"])   # 끝 영업일 하나는 창이 없다
+            assert r[s]["n"][0] == len(cal) - 1 < 0.75 * len(days), (rule, s, r[s]["n"])   # 끝 영업일 하나는 윈도우가 없다
 
 
 def test_notes():
     """유형별 주의가 limits 끝에 붙는다: energy는 1단위와 주 표본 표준편차의 비, eu_mp는 마지막 사건 날짜,
-    kr_mp·jp_mp는 같은 창의 금리 변화라는 것, geo는 1 표준편차라 작다는 것."""
+    kr_mp·jp_mp는 같은 윈도우의 금리 변화라는 것, geo는 1 표준편차라 작다는 것."""
     ex = SPEC["instrument_exclude"]
     size = np.random.default_rng(10).normal(0, 2.5, len(ANN))
     ev = dict(zip(ANN, size.tolist()))
@@ -637,7 +637,7 @@ def test_dummy_zero():
     ex = SPEC["instrument_exclude"]
     since = [d for d in ANN if d >= "2017-01-01"]
     base = synth_daily(noise=0.3)
-    gone = {since[3], since[10], "2018-03-08", "2024-10-01"}               # 지운 사건 둘, 사건 아닌 평일 둘(하나는 마지막 사건 뒤)
+    gone = {since[3], since[10], "2018-03-08", "2024-10-01"}               # 지운 사건 둘, 사건 아닌 평일 둘(하나는 마지막 사건 후)
     assert not ({"2018-03-08", "2024-10-01"} & set(ANN)) and "2024-10-01" < max(base["kr_fx_d"])
     zeroed = dict({d: 1.0 for d in since}, **{d: 0.0 for d in gone})
     clean = {d: 1.0 for d in since if d not in gone}
@@ -765,15 +765,15 @@ def test_daily_kappa_not_monthly():
 
 
 def oos_arrays(n, span=5, seed=0):
-    """사건 n개의 (y, z, P, Q): 사건 i의 창 = 날짜 10·i ~ 10·i + span(문자열 비교용으로 0을 채운 수)."""
+    """사건 n개의 (y, z, P, Q): 사건 i의 윈도우 = 날짜 10·i ~ 10·i + span(문자열 비교용으로 0을 채운 수)."""
     rng = np.random.default_rng(seed)
     z = rng.normal(0, 1, n)
     return (0.5 * z + rng.normal(0, 1, n), z, ["%06d" % (10 * i) for i in range(n)], ["%06d" % (10 * i + span) for i in range(n)])
 
 
 def test_oos_no_future():
-    """사건 i의 예측은 앞선 사건의 값만 쓴다: 50번째 사건부터 y·z를 바꿔도 앞 50개의 예측과 sd는 그대로,
-    학습이 30개 모이는 30번째 사건부터 예측이 있고, 예측은 앞선 사건 전체의 직선 적합과 같다."""
+    """사건 i의 예측은 이전 사건의 값만 쓴다: 50번째 사건부터 y·z를 바꿔도 앞 50개의 예측과 sd는 그대로,
+    학습이 30개 모이는 30번째 사건부터 예측이 있고, 예측은 이전 사건 전체의 직선 적합과 같다."""
     y, z, P, Q = oos_arrays(80)
     yh, sd = events.oos_predict(y, z, P, Q, "next_day")
     assert np.isnan(yh[:30]).all() and not np.isnan(yh[30:]).any() and (sd[30:] > 0).all()
@@ -787,7 +787,7 @@ def test_oos_no_future():
 
 
 def test_oos_window_rule():
-    """학습은 창이 사건 i의 pre 전에 끝난 사건뿐이다. 창 끝 = 10·j + 20일 때 next_day는 Q_j ≤ P_i (j ≤ i−2),
+    """학습은 윈도우가 사건 i의 pre 전에 끝난 사건뿐이다. 윈도우 끝 = 10·j + 20일 때 next_day는 Q_j ≤ P_i (j ≤ i−2),
     same_day는 Q_j < P_i (j ≤ i−3)이라 첫 평가 사건이 31번째와 32번째. y가 없는 사건은 학습에서 빠진다."""
     y, z, P, Q = oos_arrays(60, span=20)
     first = lambda yy, rule: int(np.flatnonzero(~np.isnan(events.oos_predict(yy, z, P, Q, rule)[0]))[0])  # noqa: E731
@@ -803,7 +803,7 @@ def test_oos_window_rule():
 
 
 def test_oos_min_events():
-    """학습 30개 미만이면 평가하지 않고, 평가 사건이 30개 미만이면 칸이 None이다. 학습 z가 모두 같으면 평가하지 않는다."""
+    """학습 30개 미만이면 평가하지 않고, 평가 사건이 30개 미만이면 조합이 None이다. 학습 z가 모두 같으면 평가하지 않는다."""
     assert events.oos_cell(*oos_arrays(30), "next_day") is None    # 평가 0개
     assert events.oos_cell(*oos_arrays(59), "next_day") is None    # 평가 29개
     got = events.oos_cell(*oos_arrays(60), "next_day")
@@ -814,12 +814,12 @@ def test_oos_min_events():
 
 def test_oos_sign_zero():
     """sign은 실제 변화 y가 정확히 0인 평가 사건을 뺀다(0을 틀림이나 맞음으로 세지 않는다). 평가 사건 30개 중 10개를
-    y = 0으로 만들고, 사건마다 polyfit 예측을 for 반복문으로 구해 손으로 센 값과 비교한다."""
+    y = 0으로 만들고, 사건마다 polyfit 예측을 for 반복문으로 구해 수작업으로 계산한 값과 비교한다."""
     y, z, P, Q = oos_arrays(60)
     y[30:40] = 0.0
     hits, used = 0, 0
     for i in range(30, 60):
-        b, a = np.polyfit(z[:i], y[:i], 1)              # span = 5라 앞선 사건 전부가 학습
+        b, a = np.polyfit(z[:i], y[:i], 1)              # span = 5라 이전 사건 전부가 학습
         h = a + b * z[i]
         if y[i] != 0 and h != 0:
             used += 1
@@ -830,7 +830,7 @@ def test_oos_sign_zero():
 
 
 def ref_oos(obs, s, days, z, k, rule):
-    """for 반복문과 np.polyfit으로 따로 계산한 표본 밖 검증 한 칸(없으면 None). events의 새 함수를 쓰지 않는다."""
+    """for 반복문과 np.polyfit으로 따로 계산한 표본 외 검증 한 조합(없으면 None). events의 새 함수를 쓰지 않는다."""
     dates = sorted(obs)
     y = changes(obs, events.kind(s), days, k, rule)
     pre, post = [], []
@@ -862,7 +862,7 @@ def ref_oos(obs, s, days, z, k, rule):
 
 
 def test_oos_reference():
-    """checks의 표본 밖 검증 칸 = 독립 참조(for 반복문 + polyfit): 두 창 규칙 × 결과 변수 12개 × 지평 5개, 모든 지표."""
+    """checks의 표본 외 검증 조합 = 독립 참조(for 반복문 + polyfit): 두 윈도우 규칙 × 결과변수 12개 × 시계 5개, 모든 지표."""
     for rule in RULES:
         raw = synth_type("size", rule, noise=0.3, seed=21)
         ev = events.select(raw["ev"], "2000-01-01", [])
@@ -878,7 +878,7 @@ def test_oos_reference():
                     got = oos[s][m][ki]
                     assert (got == want[m]) if m == "n" else (got is None) == (want[m] is None) and (
                         got is None or abs(got - want[m]) < 2e-6), (rule, s, k, m, got, want[m])
-        r = oos["kr_fx_d"]                                      # 심은 반응(2.0 × 크기)이 있으면 예측이 무변화보다 낫다
+        r = oos["kr_fx_d"]                                      # 심은 반응(2.0 × 크기)이 있으면 예측이 무변화 예측보다 낫다
         assert r["ratio"][0] < 0.5 and r["cw"][0] > 1.645 and r["sign"][0] > 0.8 and 0.55 < r["cover68"][0] < 0.8, r
 
 
@@ -895,7 +895,7 @@ def synth_stab(before, after, noise, seed, split="2014-12"):
 
 def test_stability():
     """앞·뒤 기간의 기울기를 다르게 심으면 before·after가 기울기 × c, diff = after − before, 사건 수는 기간별로 센다.
-    잡음이 있으면 SE는 손으로 계산한 상호작용 회귀의 HC1, before·after는 기간별 따로 회귀한 기울기 × c."""
+    잡음이 있으면 SE는 수작업으로 계산한 상호작용 회귀의 HC1, before·after는 기간별 따로 회귀한 기울기 × c."""
     split, c = "2014-12", 0.5
     raw = synth_stab(2.0, -1.0, 0.0, 30)
     ev = events.select(raw["ev"], "2000-01-01", [])
@@ -933,7 +933,7 @@ def test_stability():
 
 
 def test_stability_min_arm():
-    """앞·뒤 기간 사건이 각각 15개 이상일 때만 계산한다: 한쪽이 14개면 그 칸의 모든 값이 None, 15개면 값이 있다."""
+    """앞·뒤 기간 사건이 각각 15개 이상일 때만 계산한다: 한쪽이 14개면 그 조합의 모든 값이 None, 15개면 값이 있다."""
     split = "2014-12"
     raw = synth_stab(2.0, -1.0, 0.3, 32)
     ev = events.select(raw["ev"], "2000-01-01", [])
@@ -948,7 +948,7 @@ def test_stability_min_arm():
 
 def test_studies_checks():
     """size이고 available인 유형(us_mp, eu_mp, jp_mp)에만 oos·stability가 있다. 같은 날 유형(jp_mp)에만 note.
-    kr_mp·energy(사건 계열 없음)·trade(dummy)·geo(daily)에는 없다. 칸은 주 표본·유형의 창 규칙·충격 단위로 계산된다."""
+    kr_mp·energy(사건 계열 없음)·trade(dummy)·geo(daily)에는 없다. 조합은 주 표본·유형의 윈도우 규칙·충격 단위로 계산된다."""
     rng = np.random.default_rng(40)
     rand = lambda: dict(zip(ANN, rng.normal(0, 3, len(ANN)).tolist()))  # noqa: E731
     raw = dict(synth_daily(noise=0.3), ev_eu_mp=rand(), ev_jp_mp=rand(), ev_trade={d: 1.0 for d in ANN},

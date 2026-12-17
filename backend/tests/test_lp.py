@@ -1,4 +1,4 @@
-"""월간 국지투영(lp.py) 점검 (네트워크·실제 DB 없음).
+"""월간 국소투영(lp.py) 점검 (네트워크·실제 DB 없음).
 
 실행: cd backend && .venv/bin/python tests/test_lp.py
 """
@@ -51,7 +51,7 @@ def ref(y, s, h, idx, exclude=(), extra=(), pre=False):
 
 
 def test_known_answer():
-    """잡음 없는 합성 자료: Δy[t] = b·s[t] + Σ g_j·Δy[t−j] + Σ d_j·s[t−j] + 월 효과. 충격은 달마다 독립이다.
+    """잡음 없는 합성 데이터: Δy[t] = b·s[t] + Σ g_j·Δy[t−j] + Σ d_j·s[t−j] + 월 효과. 충격은 달마다 독립이다.
     h = 0은 식 그대로라 정확히, 그 밖의 h는 미래 충격이 잡음이 되므로 긴 표본에서 참(충격 펄스의 누적 반응)에 가깝다."""
     T, b0, g, d = 6000, 1.0, {1: 0.3, 2: -0.1}, {0: 1.0, 1: 0.5, 3: -0.4}
     idx = axis("1500-01", T)
@@ -115,7 +115,7 @@ def test_exclude():
 
 
 def test_leave_one_out():
-    """하나씩 빼기 lo·hi = 그 달을 빼고 그대로 다시 추정한 기울기의 최솟값·최댓값."""
+    """하나씩 제외 lo·hi = 그 달을 빼고 그대로 다시 추정한 기울기의 최솟값·최댓값."""
     y, s, idx = noisy(T=120, seed=3)
     for ex, extra in (([], ()), ([["2004-01", "2004-06"]], ()), ([], (y[::-1].copy(),))):
         for h in (0, 4):
@@ -131,7 +131,7 @@ def test_leave_one_out():
 
 
 def test_pretrend():
-    """충격 전에 이미 움직인 자료는 t가 크고, 독립이면 작다."""
+    """충격 전에 이미 움직인 데이터는 t가 크고, 독립이면 작다."""
     rng = np.random.default_rng(5)
     T = 400
     idx = axis("2000-01", T)
@@ -175,7 +175,7 @@ def test_block():
                                    "kr_emp", "kr_unemp"]
     assert b["outcomes"]["kr_cpi"]["unit"] == "percent" and b["outcomes"]["kr_loan_hh"]["unit"] == "percentage points"
     assert b["outcomes"]["kr_spread_aa"]["group"] == "firm" and b["outcomes"]["us_rate"]["group"] == "shock"
-    assert {s: o["group"] for s, o in b["outcomes"].items() if s != "us_rate" and s != "kr_impp_oil"} == {   # 새 묶음
+    assert {s: o["group"] for s, o in b["outcomes"].items() if s != "us_rate" and s != "kr_impp_oil"} == {   # 새 분류
         "kr_impp": "firm", "kr_cpi": "people", "kr_tot": "firm", "kr_rate": "market", "kr_loan_hh": "household", "kr_loan_firm": "firm",
         "kr_spread_aa": "firm", "kr_ccsi": "household", "kr_cons": "household", "kr_bsi": "firm", "kr_exp": "firm", "kr_base": "government",
         "kr_fxres": "government", "kr_emp": "people", "kr_unemp": "people"}
@@ -208,7 +208,7 @@ def test_block():
     y, s = lp.series("kr_loan_hh", RAW, MON, lp.axis(*MON.values(), RAW["kr_corp_aa_d"])), MON["us_mps"]
     idx = lp.axis(*MON.values(), RAW["kr_corp_aa_d"])
     assert us["main"]["kr_loan_hh"]["mean"] == band(y, lp.monthly_obs(s, idx), c, idx, EX)["mean"]
-    # 아래는 lp를 다시 부르지 않는 독립 계산이다(합성 자료는 빈 달이 없다)
+    # 아래는 lp를 다시 부르지 않는 독립 계산이다(합성 데이터는 빈 달이 없다)
     month, ex_in = [str(p) for p in idx], lambda m, ex: any(lo <= m <= hi for lo, hi in ex)   # noqa: E731
     msum = lambda ev: np.array([sum(x for d, x in ev.items() if d[:7] == m) if m <= max(ev)[:7] else np.nan for m in month])   # noqa: E731
     col = lambda sid, log=False: 100 * np.log([MON[sid][m] for m in month]) if log else np.array([MON[sid][m] for m in month])   # noqa: E731
@@ -230,7 +230,7 @@ def test_block():
     assert us["main"]["kr_loan_hh"]["n"][0] < us_all["n"][0] < ref(loan, s_mp, 0, idx)[2]
     assert close(en["main"]["kr_cpi"]["pre_t"], [(lambda r: r[0] / r[1])(ref(cpi, s_en, k, idx, EX, pre=True)) for k in PRE])
     assert close(ctrl["kr_cpi"]["mean"], means(cpi, s_en, c_en, EX, [oil])) and close(ctrl["kr_tot"]["mean"], means(col("kr_tot", True), s_en, c_en, EX, [oil]))   # 통제 = Δ원유의 12개월 시차
-    raw = us["variants"][0]["main"]                                          # raw는 일별과 같은 환산(shock_size / kappa_d)이고 target 행과 pre_t를 싣는다
+    raw = us["variants"][0]["main"]                                          # raw는 일별과 같은 환산(shock_size / kappa_d)이고 target 행과 pre_t를 수록한다
     assert list(raw) == list(us["main"]) and close(raw["us_rate"]["mean"], means(rate, s_raw, c_raw, EX)) and len(raw["us_rate"]["pre_t"]) == 3
 
 
@@ -250,9 +250,9 @@ def test_unavailable():
 
 
 def test_agents():
-    """주체 지표 가족: 유형의 결과 변수에 없는 AGENTS 가운데 원자료가 있는 것만, 칸 수·crit는 이 가족의 칸으로 따로 센다.
+    """경제주체 지표 가족: 유형의 결과변수에 없는 AGENTS 가운데 원자료가 있는 것만, 조합 수·crit는 이 가족의 조합으로 따로 센다.
     시리즈가 없으면 그 지표만 빠지고, 기존 숫자(main·all·variants·cells·crit)는 가족을 더해도 그대로다."""
-    assert "agents" not in BLOCK["types"]["energy"]                           # 기본 합성 자료: kr_cpi는 energy의 결과 변수라 겹친다
+    assert "agents" not in BLOCK["types"]["energy"]                           # 기본 합성 데이터: kr_cpi는 energy의 결과변수라 겹친다
     base = BLOCK["types"]["us_mp"]["agents"]
     assert list(base) == ["cells", "crit", "main", "note"] and list(base["main"]) == ["kr_cpi"] and base["cells"] == len(TABLE)
     assert base["note"].startswith("유형마다 미리 정한 전달 경로가 아니라") and "다음 달 값" in base["note"]
@@ -270,7 +270,7 @@ def test_agents():
         for k in ("cells", "crit", "main", "all", "variants", "shock", "limits"):   # 가족을 더해도 기존 숫자 그대로
             assert more[t][k] == BLOCK["types"][t][k], (t, k)
     en, us = more["energy"]["agents"], more["us_mp"]["agents"]
-    assert list(en["main"]) == ["kr_ccsi", "kr_exp", "kr_unemp"]               # kr_cpi는 energy의 결과 변수
+    assert list(en["main"]) == ["kr_ccsi", "kr_exp", "kr_unemp"]               # kr_cpi는 energy의 결과변수
     assert list(us["main"]) == ["kr_ccsi", "kr_exp", "kr_cpi", "kr_unemp"]     # AGENTS 순서, 원자료가 없는 것은 뺀다
     for a, n in ((en, 3), (us, 4)):
         assert a["cells"] == n * len(TABLE) and a["crit"] == round(NormalDist().inv_cdf(1 - 0.025 / a["cells"]), 6)

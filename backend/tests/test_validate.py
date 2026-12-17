@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ["KECHO_TEXTS"] = os.path.join(tempfile.mkdtemp(prefix="kecho_texts_"), "none")   # 없는 글 폴더: 실제 data/texts를 읽지 않는다
+os.environ["KECHO_TEXTS"] = os.path.join(tempfile.mkdtemp(prefix="kecho_texts_"), "none")   # 없는 텍스트 폴더: 실제 data/texts를 읽지 않는다
 from kecho import big, bvar, echo, embed, events, lp, model, panel, series, validate  # noqa: E402
 from kecho.ingest import SCHEMA, store  # noqa: E402
 from kecho.model import SPEC, baseline, build, dumps, fit  # noqa: E402
@@ -70,7 +70,7 @@ def test_bench():
 
 
 def test_scores():
-    """원점 3 × k 2 × 변수 1. 뒤 두 원점은 긴 k의 실제값이 없다(NaN). 경계값은 구간 안."""
+    """원점 3 × k 2 × 변수 1. 뒤 두 원점은 긴 k의 실현값이 없다(NaN). 경계값은 구간 안."""
     nan = np.nan
     a = lambda x: np.array(x, float)[:, :, None]  # noqa: E731
     actual = a([[0, 0], [0, nan], [0, nan]])
@@ -84,14 +84,14 @@ def test_scores():
     s = scores(fc, actual, np.ones((3, 2), bool))
     assert s["n"][:, 0].tolist() == [3, 1]
     assert np.allclose(s["rmse"]["bvar"][:, 0], [np.sqrt(6 / 3), 3])
-    assert np.allclose(s["rmse"]["var"][:, 0], [np.sqrt(20 / 3), 3])     # 오차 2, 0, 4 / 3
+    assert np.allclose(s["rmse"]["var"][:, 0], [np.sqrt(20 / 3), 3])     # 예측 오차 2, 0, 4 / 3
     assert np.allclose(s["rmse"]["rw"][:, 0], [2, 1]) and np.allclose(s["rmse"]["rw_drift"][:, 0], [np.sqrt(6), 3])
     assert np.allclose(s["ratio"]["rw"][:, 0], [np.sqrt(2) / 2, 3])      # BVAR / 그 모형
     assert np.allclose(s["ratio"]["rw_drift"][:, 0], [1 / np.sqrt(3), 1]) and np.allclose(s["ratio"]["ar1"], 1)
     assert np.allclose(s["ratio"]["var"][:, 0], [np.sqrt(6 / 20), 1])
     assert list(s["ratio"]) == ["rw", "rw_drift", "ar1", "var"] and list(s["rmse"]) == ["bvar", "var", "rw", "rw_drift", "ar1"]
     assert np.allclose(s["cover68"][:, 0], [2 / 3, 0]) and np.allclose(s["cover90"][:, 0], [1, 1])
-    # DM: k0 열은 원점 3개의 오차로 dm()과 같고, k1 열은 원점 1개라 NaN
+    # DM: k0 열은 원점 3개의 예측 오차로 dm()과 같고, k1 열은 원점 1개라 NaN
     e = {m: (fc[m] - actual)[:, 0, 0] for m in ("bvar", "rw", "var")}
     assert np.isnan(s["dm"]["rw"][1, 0]) and s["dm"]["rw"].shape == (2, 1)
     for m in ("rw", "var"):
@@ -101,19 +101,19 @@ def test_scores():
     s = scores(fc, actual, keep)
     assert s["n"][:, 0].tolist() == [2, 1]
     assert np.allclose(s["rmse"]["bvar"][:, 0], [1, 3]) and np.allclose(s["ratio"]["rw"][:, 0], [0.5, 3])
-    assert np.allclose(s["ratio"]["var"][:, 0], [1 / np.sqrt(2), 1])     # 제외된 원점의 오차 4는 빠진다
+    assert np.allclose(s["ratio"]["var"][:, 0], [1 / np.sqrt(2), 1])     # 제외된 원점의 예측 오차 4는 빠진다
     assert np.allclose(s["ratio"]["rw_drift"][:, 0], [1, 1]) and np.allclose(s["cover68"][:, 0], [1, 0])
 
 
 def test_scores_dm_horizons():
-    """scores는 k칸마다 그 k(KS[j])로 dm을 부른다. 오차가 누적합이라 자기상관이 커서 k를 1로 넘기면 값이 달라진다."""
+    """scores는 k칸마다 그 k(KS[j])로 dm을 부른다. 예측 오차가 누적합이라 자기상관이 커서 k를 1로 넘기면 값이 달라진다."""
     rng = np.random.default_rng(5)
     n = 60
     walk = lambda: np.cumsum(rng.standard_normal((n, len(KS), 1)), axis=0) * 0.3  # noqa: E731
     fc = {m: walk() for m in ("bvar", "var", "rw", "rw_drift", "ar1")}
     fc.update(lo68=-np.ones((n, len(KS), 1)), hi68=np.ones((n, len(KS), 1)),
               lo90=-2 * np.ones((n, len(KS), 1)), hi90=2 * np.ones((n, len(KS), 1)))
-    s = scores(fc, np.zeros((n, len(KS), 1)), np.ones((n, len(KS)), bool))   # 실제값 0: 오차 = 전망값
+    s = scores(fc, np.zeros((n, len(KS), 1)), np.ones((n, len(KS)), bool))   # 실현값 0: 예측 오차 = 전망값
     for j in (1, 3):
         for m in ("rw", "var"):
             e1, e2 = fc["bvar"][:, j, 0], fc[m][:, j, 0]
@@ -123,7 +123,7 @@ def test_scores_dm_horizons():
 
 
 def test_dm():
-    """손 계산: d = e1² − e2² = [1, 4, 1, 4]인 k = 1은 γ0 = 2.25, t = 2.5/sqrt(2.25/4)·sqrt(3/4) = 5√3/3.
+    """수작업 계산: d = e1² − e2² = [1, 4, 1, 4]인 k = 1은 γ0 = 2.25, t = 2.5/sqrt(2.25/4)·sqrt(3/4) = 5√3/3.
     k = 2는 γ1 = −1.6875라 g = −1.125 ≤ 0 → None. d = [1, 1, 4, 4]인 k = 2는 γ1 = 0.5625, g = 3.375, t = 5/3."""
     z = np.zeros(4)
     assert np.isclose(dm(np.array([1.0, 2, 1, 2]), z, 1), 5 * np.sqrt(3) / 3)
@@ -146,7 +146,7 @@ def test_no_lookahead():
         other = at(alt, E, SPEC)
         for m in base[1]:
             assert np.array_equal(base[1][m], other[1][m]), (drop, m)
-    # E까지의 y로 직접 맞춘 BVAR(구간 포함)과 VAR: k개월 앞 = h = k − 1
+    # E까지의 y로 직접 추정한 BVAR(구간 포함)과 VAR: k개월 앞 = h = k − 1
     i = (E - pd.Period("2000-01", "M")).n
     df = pd.DataFrame(Y[:i + 1], index=pd.period_range("2000-01", E, freq="M"), columns=VARS)
     _, mean, lo68, hi68, lo90, hi90 = bvar.forecast(*bvar.fit(df, SPEC), df, SPEC)
@@ -159,7 +159,7 @@ def test_no_lookahead():
 
 
 def test_gap_skipped():
-    """E 달의 공백은 E+1이 있어야 채울 수 있다 → 그 E는 건너뛴다. 전체 패널(실제값)은 채운다."""
+    """E 달의 공백은 E+1이 있어야 채울 수 있다 → 그 E는 건너뛴다. 전체 패널(실현값)은 채운다."""
     g = pd.Period(GAP[1], "M")
     assert at(RAW, g, SPEC) is None
     assert at(RAW, g - 1, SPEC) is not None and at(RAW, g + 1, SPEC) is not None
@@ -168,7 +168,7 @@ def test_gap_skipped():
 
 
 def test_synthetic():
-    """정상 VAR(1) 합성 자료: 정렬(원점·대상·n·rw RMSE를 손으로), BVAR이 k=1에서 rw를 이기고 구간 적중률은 명목값보다 조금 낮다."""
+    """정상 VAR(1) 합성 데이터: 정렬(원점·대상·n·rw RMSE를 수작업으로), BVAR이 k=1에서 rw를 이기고 구간 포함률은 명목값보다 조금 낮다."""
     done = [p for p in pd.period_range("2014-12", "2024-11", freq="M") if str(p) != GAP[1]]
     assert len(done) == 119 and VAL["origins"] == {"first": "2014-12", "last": "2024-11", "n": 119, "skipped": [GAP[1]]}
     assert VAL["targets"] == {"first": "2015-01", "last": END} and VAL["horizons"] == [1, 3, 6, 12]
@@ -178,7 +178,7 @@ def test_synthetic():
     assert SPEC["split"] == validate.FIRST == VAL["origins"]["first"]    # 기간별 안정성의 경계 = 검증의 첫 원점
     assert len(VAL["limits"]) == 5 and not any("유의성은 검정하지 않는다" in s for s in VAL["limits"])
     end = pd.Period(END, "M")
-    full = Y.copy()                                                       # 실제값 = 전체 패널: GAP 달은 선형보간값
+    full = Y.copy()                                                       # 실현값 = 전체 패널: GAP 달은 선형보간값
     g, c = (pd.Period(GAP[1], "M") - pd.Period("2000-01", "M")).n, VARS.index(GAP[0])
     full[g, c] = (Y[g - 1, c] + Y[g + 1, c]) / 2
     for j, k in enumerate(KS):
@@ -202,7 +202,7 @@ def test_synthetic():
     assert max(x["ratio"]["rw"][0] for x in r) < 0.95, [x["ratio"]["rw"][0] for x in r]
     t1 = [x["dm"]["rw"][0] for x in r]                                   # 원점 119개: 모두 음수이고 중앙값은 5% 기준(−1.96)을 넘는다(변수별 t는 시드에 따라 −1.7~−2.9)
     assert all(t < 0 for t in t1) and np.median(t1) < -1.96, t1
-    # 변수 평균 적중률. 식마다 설명변수 60개에 표본 180~300개라 구간(표본 안 잔차 분산, 계수 추정 오차 없음)이 명목값보다 좁다
+    # 변수 평균 포함률. 식마다 설명변수 60개에 표본 180~300개라 구간(표본 내 잔차 분산, 계수 추정 오차 없음)이 명목값보다 좁다
     # (서버 실측 k=1: 68% 0.581, 90% 0.841). 명목값보다 낮지만 무너지지는 않았는지만 본다.
     for j in range(len(KS)):
         c68, c90 = np.mean([x["cover68"][j] for x in r]), np.mean([x["cover90"][j] for x in r])
@@ -211,7 +211,7 @@ def test_synthetic():
 
 def test_warnings_recorded():
     """평가 중 경고는 validation.warnings에 모인다. 원점마다 같은 스펙 그대로 fit(시차 AIC 재선택)한다.
-    원점 2014-12 ~ 2015-12만 쓰는 짧은 자료."""
+    원점 2014-12 ~ 2015-12만 쓰는 짧은 데이터."""
     short = {s: {p: v for p, v in o.items() if p <= "2016-01"} for s, o in RAW.items()}
     real, seen = validate.fit, []
 
@@ -229,7 +229,7 @@ def test_warnings_recorded():
 
 
 def test_artifact():
-    """build는 validation을 싣고, 두 번 돌리면 바이트 단위로 같다. version은 사건 연구 원자료와
+    """build는 validation을 수록하고, 두 번 돌리면 바이트 단위로 같다. version은 사건 연구 원자료와
     validate.py·events.py·bvar.py 소스와 BVAR 설정까지 덮는다."""
     con = sqlite3.connect(":memory:")
     con.execute(SCHEMA)

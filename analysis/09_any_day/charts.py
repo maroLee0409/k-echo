@@ -1,12 +1,12 @@
-"""9단계 아무 날과 견주기: 변동성 반영이 가려내는 것이 "사건 뒤의 큰 움직임"인가 "아무 날의 큰 움직임"인가. 그림 10장과 numbers.json.
+"""9단계 비사건일 대조: 변동성 반영이 판별하는 것이 "사건 후의 큰 폭 변동"인가 "전체 관측일의 큰 폭 변동"인가. 그림 10장과 numbers.json.
 
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/09_any_day/charts.py \
       [--artifact 모형산출물_id]
-DB·산출물은 읽기만 한다. 아무 날 모형·평소 비율·걸어가며 맞추기·평가는 kecho.big의 prep·days·past_share·walk_x·score_x·plain·rows·walk·score·auc·cluster_t만 쓰고
+DB·산출물은 읽기만 한다. 전체 관측일 모형·기저율·워크포워드 추정·평가는 kecho.big의 prep·days·past_share·walk_x·score_x·plain·rows·walk·score·auc·cluster_t만 쓰고
 (같은 계산을 다시 짜지 않는다), 그림 도구(heat·grid·col_heads·rd·top_in·plim·mean)는 7단계 charts.py를 불러 쓴다.
-용어: 아무 날 = 사건이 있든 없든 모든 관측일, 사건 날 = 어떤 사건의 직전 관측일, 평소 비율 = 그날까지 창이 끝난 모든 날 가운데 큰 움직임의 비율,
-아무 날 모형 = 모든 날로 맞춘 [1, 변동성 지표] 로지스틱, 사건 표시 = 유형별 사건 날 표시를 더한 모형.
+용어: 전체 관측일 = 사건이 있든 없든 모든 관측일, 사건일 = 어떤 사건의 직전 관측일, 기저율 = 그날까지 윈도우가 끝난 모든 날 가운데 큰 폭 변동의 비율,
+전체 관측일 모형 = 모든 날로 추정한 [1, 변동성 지표] 로지스틱, 사건 더미 = 유형별 사건일 더미를 더한 모형.
 """
 import argparse
 import bisect
@@ -36,9 +36,9 @@ _sp.loader.exec_module(C7)   # 07은 main을 __main__ 아래에 막아 뒀다
 rd, heat, grid, col_heads, plim, mean, cm = C7.rd, C7.heat, C7.grid, C7.col_heads, C7.plim, C7.mean, C7.cm
 
 T, GAPD, MINP = big.T_STAR, echo.GAP["daily"], echo.MIN_PAST
-DRAWS = 200            # 가짜 사건 뽑기 횟수
-SEED = 20260           # 가짜 사건 씨앗(기간마다 SEED + h)
-MIN_CELL = 10          # 곡선·보정 그림에서 점을 찍는 데 필요한 최소 날 수(그림 표시용, 자료로 고른 값이 아니다)
+DRAWS = 200            # 플라시보 사건 추출 횟수
+SEED = 20260           # 플라시보 사건 시드(시계마다 SEED + h)
+MIN_CELL = 10          # 곡선·보정 그림에서 점을 찍는 데 필요한 최소 날 수(그림 표시용, 데이터로 고른 값이 아니다)
 EDG = [0.0, 0.1, 0.2, 0.3, 0.5, 1.0]   # 보정 구간(7단계 그림 7과 같다)
 CRISIS = (("2008-09", "2009-06"), ("2020-02", "2020-06"))
 ck = lambda c: "%s_%d" % c   # noqa: E731
@@ -101,7 +101,7 @@ def main():
            "비사건일의 5영업일 윈도우에는 다른 사건이 든 날이 많고, 다루지 않는 공표가 있는 날도 전체 관측일에 들어 있다."
            % (big.WIN, 100 * big.Q, big.MIN_DAYS, big.STEP, len(TY), big.RIDGE_EV, T))
 
-    # ---------- 자료·계산 ----------
+    # ---------- 데이터·계산 ----------
     raw, _ = events.apply(events.load(con, WHEN), events.review(con))
     pp = big.prep(raw)
     RR = big.rows(blk, pp, "regime")
@@ -109,7 +109,7 @@ def main():
     pl, look = big.plain(blk, pp, REG)
     lap("준비(prep·rows·walk·plain)")
 
-    # 문서의 숫자와 화면의 숫자가 같은지: 다시 계산한 check 전체를 산출물의 echo.big.plain.check와 재귀로 견준다
+    # 문서의 숫자와 화면의 숫자가 같은지: 다시 계산한 check 전체를 산출물의 echo.big.plain.check와 재귀로 비교한다
     # (숫자는 산출물의 반올림 자릿수에 맞춘 허용 오차, bool·None·문자열·키 집합은 정확히)
     tol = 0.5 * 10 ** -echo.DIGITS + 1e-9
     AGREE = {"leaves": 0, "failed": []}
@@ -151,7 +151,7 @@ def main():
                 AGREE["failed"].append({"path": path, "why": "값", "script": a, "artifact": b})
     agree("check", pl["check"], ART["check"])
     NUM["agreement"] = {"tolerance": tol, "all_ok": not AGREE["failed"], "checked": AGREE["leaves"], "failed_count": len(AGREE["failed"]), "failed": AGREE["failed"][:20]}
-    assert NUM["agreement"]["all_ok"], "스크립트의 아무 날 모형 점수가 산출물 echo.big.plain.check와 다르다(%d곳): %s" % (len(AGREE["failed"]), AGREE["failed"][:5])
+    assert NUM["agreement"]["all_ok"], "스크립트의 전체 관측일 모형 점수가 산출물 echo.big.plain.check와 다르다(%d곳): %s" % (len(AGREE["failed"]), AGREE["failed"][:5])
 
     DAYS = {c: sorted(look.get(c, {}).values(), key=lambda r: r["pre"]) for c in CELLS}
     ok = lambda r: r["y"] is not None and r.get("pa") is not None and r.get("px") is not None and r.get("pc") is not None   # noqa: E731
@@ -161,7 +161,7 @@ def main():
     yr = lambda pre: pre[:4]   # noqa: E731
 
     def evstat(rs, grp=qtr):
-        """사건 날 행 rs(y·pc·pa·px가 있는 행)의 요약. n이 MIN_EVENTS 미만이면 None."""
+        """사건일 행 rs(y·pc·pa·px가 있는 행)의 요약. n이 MIN_EVENTS 미만이면 None."""
         if len(rs) < events.MIN_EVENTS:
             return None
         sx = big.score_x(rs, {"a": "pa", "x": "px"}, [("x", "a")])
@@ -171,7 +171,7 @@ def main():
         y = np.array([r["y"] for r in rs], float)
         pc, pa, px = (np.array([r[k] for r in rs], float) for k in ("pc", "pa", "px"))
         b = sx["brier"]
-        # t(사건 표시 추가) = score_x의 x_a와 같은 식((x − y)² − (a − y)²)을 같은 묶음 gs로 구한다. 분기 묶음이면 score_x의 값과 같다.
+        # t(사건 더미 추가) = score_x의 x_a와 같은 식((x − y)² − (a − y)²)을 같은 군집 gs로 구한다. 분기 단위 군집이면 score_x의 값과 같다.
         return {"n": len(rs), "rate": float(y.mean()), "mean_pc": float(pc.mean()), "mean_pa": float(pa.mean()),
                 "gap_pc": 100 * float((y - pc).mean()), "t_pc": big.cluster_t(y - pc, gs),
                 "excess": 100 * float((y - pa).mean()), "t_excess": big.cluster_t(y - pa, gs),
@@ -263,7 +263,7 @@ def main():
     NUM["fig2"] = {"cells": {rk: {ck(c): cellnum(ST[(rk, c)]) for c in CELLS} for rk in RK}, "all_row_mean_gap_pp": mean(allrow("gap_pc")), "all_row_cells_sig": nsig("t_pc"), "color_limit": lim23}
     lap(2)
 
-    # ================= 3. 변동성을 맞춘 차이 =================
+    # ================= 3. 변동성을 통제한 차이 =================
     a3 = summ(allrow("excess"))
     title = "변동성을 통제한 뒤 사건일의 차이(실제 − 전체 관측일 모형)는 %d개 조합 평균 %s%%p(조합별 %s~%s)이고, |t| ≥ %.2f인 조합은 %d개 가운데 %d개다" % (
         len(allrow("excess")), a3[0], a3[1], a3[2], T, len(allrow("t_excess")), nsig("t_excess"))
@@ -275,7 +275,7 @@ def main():
                    "types_cells_with_value": sum(1 for t in TY for c in CELLS if ST[(t, c)] and ST[(t, c)]["t_excess"] is not None)}
     lap(3)
 
-    # ================= 4. 변동성 구간별 큰 움직임 비율 =================
+    # ================= 4. 변동성 구간별 큰 폭 변동 비율 =================
     DEC = {}
     for c in CELLS:
         rs = [r for r in DAYS[c] if r["y"] is not None]
@@ -335,7 +335,7 @@ def main():
     D0 = big.days(blk, pp)
 
     def fitrows(rs, rv=big.RIDGE_EV):
-        """일 행 rs(pre 순)에 평소 비율 pc, 아무 날 모형 pa, 사건 표시 모형 px를 big 함수로 붙인 새 행 목록."""
+        """일 행 rs(pre 순)에 기저율 pc, 전체 관측일 모형 pa, 사건 더미 모형 px를 big 함수로 붙인 새 행 목록."""
         if not rs:
             return []
         pre, post = [r["pre"] for r in rs], [r["post"] for r in rs]
@@ -349,7 +349,7 @@ def main():
 
     def fitall(Dv, flt=None, rv=big.RIDGE_EV):
         return {c: fitrows([r for r in Dv.get(c, []) if flt is None or flt(r)], rv) for c in CELLS}
-    # 능형 민감도(숫자만): 같은 행에서 사건 표시 모형만 능형을 바꿔 다시 맞춘다. 1.0은 기본(ST)
+    # 능형 민감도(숫자만): 같은 행에서 사건 더미 모형만 능형을 바꿔 다시 추정한다. 1.0은 기본(ST)
     RV = (0.1, big.RIDGE_EV, 10.0)
     SENS = {}
     for rv in RV:
@@ -369,7 +369,7 @@ def main():
                     "types_cells_pass": sum(x <= -T for x in tt), "types_cells_worse": sum(x >= T for x in tt), "types_cells_with_t": len(tt)}
     lap("능형 민감도")
 
-    # ================= 5. 사건 표시를 더하면 오차가 주는가 =================
+    # ================= 5. 사건 더미를 더하면 브라이어 점수가 낮아지는가 =================
     M5 = cellmat(lambda x: x["change_pct"])
     t_xa = lambda x: x["t_xa"]   # noqa: E731
     pass5 = {rk: sum(1 for c in CELLS if ST[(rk, c)] and ST[(rk, c)]["t_xa"] is not None and ST[(rk, c)]["t_xa"] <= -T) for rk in RK}
@@ -386,7 +386,7 @@ def main():
                    "ridge_sensitivity": {"%g" % rv: SENS[rv] for rv in RV}}
     lap(5)
 
-    # ================= 6. 사건으로 맞춘 M1과 아무 날 모형 =================
+    # ================= 6. 사건으로 추정한 M1과 전체 관측일 모형 =================
     RK6 = TY + ["all"]
     RN6 = [SH[t] for t in TY] + ["전체(유형 합)"]
     V6 = {}
@@ -415,7 +415,7 @@ def main():
                    "step7_skill_m1_vs_m0_official": {ck(c): (NUM["step7"][ck(c)] or {}).get("skill_m1_vs_m0") for c in CELLS}}
     lap(6)
 
-    # ================= 7. 가려내는 힘 =================
+    # ================= 7. 판별력 =================
     G7 = [("전체 관측일", lambda c: EVAL[c]), ("비사건일", lambda c: [r for r in EVAL[c] if not r["ev"]]), ("사건일(전체)", lambda c: sel(c, "all"))] + [(SH[t] + " 사건일", lambda c, t=t: sel(c, t)) for t in TY]
     A7, N7 = {}, {}
     for nm, f in G7:
@@ -437,9 +437,9 @@ def main():
     NUM["fig7"] = {"auc": {nm: {ck(c): A7[(nm, c)] for c in CELLS} for nm in names7}, "n": {nm: {ck(c): N7[(nm, c)] for c in CELLS} for nm in names7}, "mean_auc": mA}
     lap(7)
 
-    # ================= 8. 가짜 사건 =================
+    # ================= 8. 플라시보 사건 =================
     def pseudo(byt):
-        """byt = {유형: [일 행(pre 순)]} → big.walk·big.score가 받는 행((pre, 유형) 순). m0 = 같은 유형에서 pre가 GAPD일 넘게 앞선 행(MINP개 이상)의 큰 움직임 비율. e = m0."""
+        """byt = {유형: [일 행(pre 순)]} → big.walk·big.score가 받는 행((pre, 유형) 순). m0 = 같은 유형에서 pre가 GAPD일 넘게 앞선 행(MINP개 이상)의 큰 폭 변동 비율. e = m0."""
         o = []
         for t, rs in byt.items():
             pres = [r["pre"] for r in rs]
@@ -470,7 +470,7 @@ def main():
         cs = [(s, h) for s in SER]
         if any(c not in look for c in cs):
             continue
-        common = set.intersection(*(set(look[c]) for c in cs))   # 세 시장에 모두 있는 날. 실제 쪽도 이 날만 쓴다(가짜와 같은 조건)
+        common = set.intersection(*(set(look[c]) for c in cs))   # 세 시장에 모두 있는 날. 실제 쪽도 이 날만 쓴다(플라시보와 같은 조건)
         for c in cs:
             REAL8[c] = skill_of(pseudo({t: [r for r in DAYS[c] if r["pre"] in common and t in r["ev"]] for t in TY}))
         cnt = Counter((t, r["pre"][:4]) for r in DAYS[cs[0]] if r["pre"] in common for t in r["ev"])
@@ -494,9 +494,9 @@ def main():
                 byt = {t: [look[c][p] for p in sorted(ps)] for t, ps in pick.items()}
                 PLA8[c].append(skill_of(pseudo(byt))[0])
             if dr == 0 and h == HS[0]:
-                print("  가짜 사건 한 번 %.1fs, 전체 예상 %.0f분" % (time.time() - td, (time.time() - td) * DRAWS * len(HS) / 60))
+                print("  플라시보 사건 한 번 %.1fs, 전체 예상 %.0f분" % (time.time() - td, (time.time() - td) * DRAWS * len(HS) / 60))
             if (dr + 1) % 20 == 0:
-                print("  가짜 사건 h=%d: %d/%d번 %.1fs" % (h, dr + 1, DRAWS, time.time() - tic))
+                print("  플라시보 사건 h=%d: %d/%d번 %.1fs" % (h, dr + 1, DRAWS, time.time() - tic))
     S8 = {}
     for c in CELLS:
         sk = [x for x in PLA8.get(c, []) if x is not None]
@@ -507,7 +507,7 @@ def main():
                  "share_ge_real": float(np.mean([x >= real for x in sk])) if (sk and real is not None) else None, "skill": sk}
     sh8 = [100 * S8[c]["share_ge_real"] for c in CELLS if S8[c]["share_ge_real"] is not None]
     nd = [S8[c]["draws"] for c in CELLS if S8[c]["draws"]]
-    ndt = (str(nd[0]) if len(set(nd)) == 1 else "%d~%d" % (min(nd), max(nd))) if nd else "0"   # 값이 나온 뽑기 수(칸마다 다르면 최소~최대)
+    ndt = (str(nd[0]) if len(set(nd)) == 1 else "%d~%d" % (min(nd), max(nd))) if nd else "0"   # 값이 나온 추출 수(조합마다 다르면 최소~최대)
     nm8 = [S8[c]["mean"] for c in CELLS if S8[c]["mean"] is not None]
     nr8 = [S8[c]["real"] for c in CELLS if S8[c]["real"] is not None]
     title = "플라시보 사건 %s번 가운데 실제 사건일보다 브라이어 점수 감소율이 큰 비율은 %d개 조합에서 %s~%s%%이고, 플라시보의 %d개 조합 평균은 %s%%, 실제 사건(간이 방식)은 %s%%다" % (
@@ -545,13 +545,13 @@ def main():
                    "note": "real = 간이 방식으로 돌린 실제 사건일, official_step7 = 7단계 공식 값(NUM.step7)"}
     lap(8)
 
-    # ================= 9. 설정을 바꾸면 =================
+    # ================= 9. 강건성 점검 =================
     F0 = fitall(D0)
-    dpa, dpx, mism = [], [], 0   # 이 파일이 big.walk_x로 다시 맞춘 pa·px가 big.plain의 것과 같은지
+    dpa, dpx, mism = [], [], 0   # 이 파일이 big.walk_x로 다시 추정한 pa·px가 big.plain의 것과 같은지
     for c in CELLS:
-        assert len(F0[c]) == len(DAYS[c]), "칸 %s: 다시 맞춘 행 수가 big.plain과 다르다" % (c,)
+        assert len(F0[c]) == len(DAYS[c]), "조합 %s: 다시 추정한 행 수가 big.plain과 다르다" % (c,)
         for a, b in zip(F0[c], DAYS[c]):
-            assert a["pre"] == b["pre"], "칸 %s: 행 날짜가 big.plain과 다르다" % (c,)
+            assert a["pre"] == b["pre"], "조합 %s: 행 날짜가 big.plain과 다르다" % (c,)
             for k_, lst in (("pa", dpa), ("px", dpx)):
                 if (a[k_] is None) != (b[k_] is None):
                     mism += 1
@@ -559,7 +559,7 @@ def main():
                     lst.append(abs(a[k_] - b[k_]))
     NUM["same_as_plain"] = {"rows_compared_pa": len(dpa), "rows_compared_px": len(dpx), "none_mismatch": mism, "max_abs_diff_pa": max(dpa) if dpa else None,
                             "max_abs_diff_px": max(dpx) if dpx else None, "same_rows": True}
-    assert mism == 0 and max(dpa + [0.0]) <= 1e-12 and max(dpx + [0.0]) <= 1e-12, "다시 맞춘 pa·px가 big.plain과 다르다: %s" % NUM["same_as_plain"]
+    assert mism == 0 and max(dpa + [0.0]) <= 1e-12 and max(dpx + [0.0]) <= 1e-12, "다시 추정한 pa·px가 big.plain과 다르다: %s" % NUM["same_as_plain"]
     PPs = {q: big.prep(raw, q, big.WIN) for q in (0.7, 0.9)}
     PPs["w750"] = big.prep(raw, big.Q, 750)
     VAR = [("기본(임계값 상위 20%, 윈도우 250개)", F0, qtr),
@@ -578,7 +578,7 @@ def main():
                          "days_used": len(F[c]), "days_scored": sum(ok(r) for r in F[c])}
     names9 = [nm for nm, _, _ in VAR]
     BASE9, MID9 = names9[0], names9[-1]
-    # 같은 값이라 세지 않는 칸: 창 안 다른 사건을 뺀 줄의 1영업일 칸(h=1이면 mid가 늘 False라 기본과 같다). 기본 줄은 견줄 기준이라 세지 않는다.
+    # 같은 값이라 세지 않는 조합: 윈도우 안 다른 사건을 뺀 줄의 1영업일 조합(h=1이면 mid가 늘 False라 기본과 같다). 기본 줄은 비교할 기준이라 세지 않는다.
     same9 = lambda nm, c: nm == MID9 and c[1] == 1   # noqa: E731
     cnt9 = lambda nm, c: nm != BASE9 and not same9(nm, c)   # noqa: E731
     shown = lambda nm, c: None if same9(nm, c) else R9[nm][c]["all"]   # noqa: E731
@@ -618,7 +618,7 @@ def main():
                    "excess_min": min(flat) if flat else None, "excess_max": max(flat) if flat else None, "crisis": [list(x) for x in CRISIS]}
     lap(9)
 
-    # ================= 10. 아무 날 모형의 확률은 맞나 =================
+    # ================= 10. 전체 관측일 모형의 확률은 맞나 =================
     CAL = {}
     for c in CELLS:
         CAL[c] = {}
@@ -637,7 +637,7 @@ def main():
     for key in ("event", "other"):
         bs = [b for c in CELLS for b in CAL[c][key] if b["n"] >= MIN_CELL]
         gap10[key] = (100 * sum(b["n"] * abs(b["rate"] - b["mean_p"]) for b in bs) / sum(b["n"] for b in bs)) if bs else None
-    sgap = {}   # 부호 있는 가중 차이(실제 − 확률, %p): 묶음마다 Σ n·(rate − mean_p) ÷ Σ n, 칸별로 구한 뒤 칸 평균
+    sgap = {}   # 부호 있는 가중 차이(실제 − 확률, %p): 구분마다 Σ n·(rate − mean_p) ÷ Σ n, 조합별로 구한 뒤 조합 평균
     for c in CELLS:
         for key in ("event", "other"):
             bs = [b for b in CAL[c][key] if b["n"] >= MIN_CELL]

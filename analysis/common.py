@@ -22,7 +22,7 @@ INK, SEC, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 MID, RED = "#efefef", "#ec4647"   # 발산 팔레트: 파랑 ↔ 빨강, 중간 회색
 DPI = 200
 JK = "자료: Jarociński–Karadi 연준 충격(CC BY 4.0)"
-SRC = JK + ", 한국은행 ECOS"                         # 연준 충격 + 한국 결과 변수
+SRC = JK + ", 한국은행 ECOS"                         # 연준 충격 + 한국 결과변수
 
 plt.rcParams.update({"font.family": ["Apple SD Gothic Neo", "Malgun Gothic", "NanumGothic", "Noto Sans CJK KR", "sans-serif"],
                      "axes.unicode_minus": False, "figure.facecolor": "#ffffff", "axes.facecolor": "#ffffff",

@@ -1,7 +1,7 @@
-"""사건의 공식 발표문 임베딩과 글 이웃. 발표문(texts.py가 받은 doc 테이블)을 임베딩으로 바꾸고(embed),
-같은 유형 안에서 글이 가까운 과거 사건을 찾아(neighbors) echo 블록에 싣는다(attach). 임베딩 모델은 글의 유사도를 재는 데만 쓴다.
+"""사건의 공식 발표문 임베딩과 텍스트 기반 유사 사건. 발표문(texts.py가 내려받은 doc 테이블)을 임베딩으로 바꾸고(embed),
+같은 유형 안에서 텍스트가 가까운 과거 사건을 찾아(neighbors) echo 블록에 수록한다(attach). 임베딩 모델은 텍스트 유사도를 재는 데만 쓴다.
 
-흐름: python -m kecho.texts → <글 폴더>/texts.sqlite → python -m kecho.embed <모델> → <글 폴더>/<슬러그>.npz → model.build가 attach.
+흐름: python -m kecho.texts → <텍스트 폴더>/texts.sqlite → python -m kecho.embed <모델> → <텍스트 폴더>/<슬러그>.npz → model.build가 attach.
 모듈 맨 위는 표준 라이브러리와 numpy만 쓴다. echo(pandas·statsmodels를 끌어온다)·issues·sentence_transformers는 함수 안에서 늦게 가져온다.
 echo·big은 이 모듈을 가져오지 않는다.
 
@@ -23,9 +23,9 @@ from kecho.ingest import ROOT
 
 MAIN = "microsoft/harrier-oss-v1-0.6b"   # 아티팩트가 읽는 주 모델. 결과를 보기 전에 정했다
 MAX_TOKENS = 4096                        # 발표문은 앞 MAX_TOKENS 토큰까지만 읽는다
-TOP = 20                                 # 사건마다 싣는 글 이웃 수(= max(echo.KS))
-LEAD = 240                               # 화면에 싣는 첫머리 글자 수
-DOCS = 3                                 # 사건마다 화면에 싣는 문서 수
+TOP = 20                                 # 사건마다 수록하는 텍스트 기반 유사 사건 수(= max(echo.KS))
+LEAD = 240                               # 화면에 표시하는 첫머리 글자 수
+DOCS = 3                                 # 사건마다 화면에 표시하는 문서 수
 LABEL = {"fed": "Federal Reserve Board", "ecb": "European Central Bank", "boj": "Bank of Japan", "fedreg": "Federal Register"}
 LIMITS = [
     "텍스트가 비슷하다는 것은 임베딩 모델이 잰 유사도다. 내용을 이해해서 고른 것이 아니다.",
@@ -56,7 +56,7 @@ def slug(model):
 
 
 def path(model=MAIN, masked=False):
-    """모델의 임베딩 파일(가린 글이면 .mask.npz)."""
+    """모델의 임베딩 파일(마스킹한 텍스트면 .mask.npz)."""
     return os.path.join(folder(), slug(model) + (".mask" if masked else "") + ".npz")
 
 
@@ -76,15 +76,15 @@ def docs(db=None):
 
 
 def body(ds):
-    """임베딩에 넣는 글: 문서마다 title + 줄바꿈 + text, 문서 사이는 빈 줄."""
+    """임베딩에 넣는 텍스트: 문서마다 title + 줄바꿈 + text, 문서 사이는 빈 줄."""
     return "\n\n".join(d["title"] + "\n" + d["text"] for d in ds)
 
 
 def mask(s):
-    """날짜·숫자·고유명사를 가린 글. 정규식만 쓰는 거친 규칙이다.
+    """날짜·숫자·고유명사를 마스킹한 텍스트. 정규식만 쓰는 거친 규칙이다.
     1. 달 이름(줄임 포함)은 Month, 요일은 Day. 2. 숫자 덩어리(소수, 5-3/4 같은 분수, 쉼표 든 수)는 0.
     3. 문장 처음이 아닌 곳의 대문자 낱말(약어 포함)은 X, 이어진 X는 하나로 합친다.
-    기관 이름도 가려지지만 같은 유형의 글에 공통이라 유사도에 영향이 작다. 문장 처음의 고유명사는 남는다(한계)."""
+    기관 이름도 마스킹되지만 같은 유형의 텍스트에 공통이라 유사도에 영향이 작다. 문장 처음의 고유명사는 남는다(한계)."""
     def cap(m):
         w, i = m.group(), m.start() - 1
         while i >= 0 and s[i] in " \t":
@@ -106,7 +106,7 @@ def _ver(pkg):
 
 
 def embed(model, masked=False, max_tokens=MAX_TOKENS, batch=4, out=None):
-    """doc 테이블의 사건마다 글을 임베딩해 파일(npz: keys, emb, tokens, meta)로 쓰고 경로를 돌려준다. 문서로 넣고 정규화한다."""
+    """doc 테이블의 사건마다 텍스트를 임베딩해 파일(npz: keys, emb, tokens, meta)로 쓰고 경로를 돌려준다. 문서로 넣고 정규화한다."""
     from sentence_transformers import SentenceTransformer
     t0, dd = time.time(), docs()
     keys = sorted(dd)
@@ -120,13 +120,13 @@ def embed(model, masked=False, max_tokens=MAX_TOKENS, batch=4, out=None):
     emb = np.asarray(enc(txt, batch_size=batch, normalize_embeddings=True, show_progress_bar=True), dtype="float64")
     emb = (emb / np.linalg.norm(emb, axis=1, keepdims=True)).astype("float32")   # 모델이 bfloat16으로 정규화하면 길이가 ±0.4% 어긋난다. 다시 맞춘다
     assert np.isfinite(emb).all(), "임베딩에 NaN·inf가 있다"   # 0벡터도 여기서 걸린다(0으로 나눠 NaN)
-    toks = np.array([len(i) for i in m.tokenizer(txt, add_special_tokens=False)["input_ids"]])   # 넣은 글(가렸으면 가린 글)의 토큰 수
+    toks = np.array([len(i) for i in m.tokenizer(txt, add_special_tokens=False)["input_ids"]])   # 넣은 텍스트(마스킹했으면 마스킹한 텍스트)의 토큰 수
     out = out or path(model, masked)
     meta = {"model": model, "masked": masked, "max_tokens": max_tokens, "dim": int(emb.shape[1]), "n": len(keys), "created": Date.today().isoformat(),
             "versions": {p: _ver(p) for p in ("sentence_transformers", "transformers", "torch")},
             "texts_sha256": hashlib.sha256("".join(raw).encode()).hexdigest()}
     np.savez(out, keys=np.array(["%s|%s" % k for k in keys]), emb=emb, tokens=toks, meta=json.dumps(meta))
-    print("사건 %d, 차원 %d, 잘린 글 %d, %.0f초 → %s" % (len(keys), emb.shape[1], int((toks > max_tokens).sum()), time.time() - t0, out))
+    print("사건 %d, 차원 %d, 잘린 텍스트 %d, %.0f초 → %s" % (len(keys), emb.shape[1], int((toks > max_tokens).sum()), time.time() - t0, out))
     return out
 
 
@@ -139,8 +139,8 @@ def load(p):
 
 
 def neighbors(evs, vecs, gap_days, top=TOP):
-    """한 유형의 사건 목록 evs(날짜순, "date" 키)와 {날짜: 벡터} → {날짜: {"n": 후보 수, "nb": [[이웃 날짜, 유사도], …]}}.
-    벡터가 있는 사건만 키로 나온다. 후보 = 벡터가 있고 echo._cands 규칙으로 질의일보다 gap_days 넘게 앞선 사건.
+    """한 유형의 사건 목록 evs(날짜순, "date" 키)와 {날짜: 벡터} → {날짜: {"n": 후보 수, "nb": [[유사 사건 날짜, 유사도], …]}}.
+    벡터가 있는 사건만 키로 나온다. 후보 = 벡터가 있고 echo._cands 규칙으로 기준일보다 gap_days 넘게 앞선 사건.
     유사도 = 내적(벡터는 정규화돼 있다), 큰 순, 동률은 날짜가 늦은 쪽 먼저, 6자리 반올림, 앞 top개."""
     from kecho import echo
     out = {}
@@ -168,7 +168,7 @@ def _lead(text):
 
 
 def attach(blk, emb=None, dd=None):
-    """echo 블록 blk의 사건마다 tx(글 이웃)·doc·lead를, 블록에 text를 적고 blk를 돌려준다.
+    """echo 블록 blk의 사건마다 tx(텍스트 기반 유사 사건)·doc·lead를, 블록에 text를 적고 blk를 돌려준다.
     emb = load의 결과(없으면 주 모델 파일), dd = docs의 결과(없으면 읽는다). 임베딩이 없거나 비었으면 text와 사건의 세 키는 None."""
     from kecho import echo, issues
     meta, vecs = emb if emb is not None else load(path())

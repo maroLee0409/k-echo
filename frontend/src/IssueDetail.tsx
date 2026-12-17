@@ -17,7 +17,7 @@ const HANGUL = /[가-힣]/
 export const titleLang = (s: string) => (HANGUL.test(s) ? undefined : 'en')
 
 /**
- * 같은 유형의 과거 한국 시장 반응(주 결과의 첫 시차, 90% 구간). 이슈가 아니라 유형 id와 연구 자료만 받아서 일정 화면도 쓸 수 있다.
+ * 같은 유형의 과거 한국 시장 반응(주 결과의 첫 시차, 90% 구간). 이슈가 아니라 유형 id와 연구 데이터만 받아서 일정 화면도 쓸 수 있다.
  * type: null = 연결된 연구 없음, undefined = 연구 목록을 받기 전이라 모름
  */
 export function ReactionSummary({ type, data, error, onRetry }: {
@@ -82,7 +82,7 @@ interface Props {
   miss: ApiError | null // 이슈 조회 실패(null이면 찾는 중)
   L: Events['labels']
   now: number
-  nav: { prev: IssueEvent | null; next: IssueEvent | null } | null // 지금 목록에서의 이웃(목록에 없으면 null)
+  nav: { prev: IssueEvent | null; next: IssueEvent | null } | null // 지금 목록에서 인접한 이슈(목록에 없으면 null)
   type: string | null | undefined
   studies: EventStudies | null
   studiesErr: ApiError | null

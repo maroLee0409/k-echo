@@ -2,15 +2,15 @@
 아티팩트의 event_study 블록(미국 FOMC, 시나리오 화면과 simulate가 쓴다)과 event_studies 블록(유형 7개, TYPES).
 미국 FOMC의 서프라이즈는 Jarociński–Karadi 연준 충격 pc1(ev_us_mp)이고, 2년물 환산 배수는 월간 모형의 us_mps_kappa가
 아니라 같은 파일의 ev_us_mp_kappa(발표별 회귀)다. 이전 Bauer–Swanson 계열과 두 성분(순수 통화정책·정보 효과)은
-event_studies.types.us_mp.variants에 비교용으로 싣는다.
+event_studies.types.us_mp.variants에 비교용으로 수록한다.
 
-창 규칙(사건일 D, 영업일 = 그 결과 시리즈에 관측이 있는 날):
-- next_day(한국 장 마감 뒤 발표): pre = D 이하 마지막 관측, post_k = D 다음 k번째 관측.
+윈도우 규칙(사건일 D, 영업일 = 그 결과 시리즈에 관측이 있는 날):
+- next_day(한국 장 마감 후 발표): pre = D 이하 마지막 관측, post_k = D 다음 k번째 관측.
 - same_day(한국 장중 발표): pre = D 전 마지막 관측, post_k = D 이후(D 포함) k번째 관측.
 변화 = 100·ln(post_k / pre)(log, %) 또는 post_k − pre(level, %p) 또는 pre 다음 날부터 post_k까지 값의 합(sum, %).
 어느 끝이든 없으면 그 시리즈·k에서 뺀다. 결과 시리즈마다 시작일이 달라 사건 유형이 같아도 n이 다르다.
 방법: size = 사건별 변화를 상수와 크기에 회귀(HC1). dummy = 표본의 모든 영업일에서 시작하는 변화를 상수와
-사건일 지시변수에, daily = 값이 있는 모든 날의 변화를 상수와 그날 값에 회귀. 둘은 k일 창이 날마다 겹쳐
+사건일 지시변수에, daily = 값이 있는 모든 날의 변화를 상수와 그날 값에 회귀. 둘은 k일 윈도우가 날마다 겹쳐
 HAC(Bartlett, k−1 시차, 소표본 보정; k = 1은 HC1).
 """
 import bisect
@@ -26,8 +26,8 @@ from kecho.model import DIGITS, rnd
 from kecho.series import LABELS, SERIES
 
 INSTRUMENT = "ev_us_mp"
-KAPPA = "ev_us_mp_kappa"   # {마지막 발표 달: 발표 30분 창 2년물 변화 ~ INSTRUMENT 기울기}
-COMPARE = ("us_mps_fomc", "us_mps_kappa", "ev_us_mp_pure", "ev_us_mp_info")   # variants용. DB에 있을 때만 싣는다
+KAPPA = "ev_us_mp_kappa"   # {마지막 발표 달: 발표 30분 윈도우 2년물 변화 ~ INSTRUMENT 기울기}
+COMPARE = ("us_mps_fomc", "us_mps_kappa", "ev_us_mp_pure", "ev_us_mp_info")   # variants용. DB에 있을 때만 수록한다
 OUTCOMES = ["kr_fx_d", "kr_fx_jpy_d", "kr_fx_cny_d", "kr_rate3_d", "kr_rate10_d", "kr_cd_d", "kr_kospi_d", "kr_kosdaq_d", "kr_fflow_d",
             "kr_corp_aa_d", "kr_spread_aa_d", "kr_spread_bbb_d"]   # 표시 순서
 GROUPS = {"market": ("시장", "사건이 가장 먼저 닿는 전달 통로다. 환율, 금리, 주가, 외국인 주식 자금이 여기에 든다."),
@@ -36,7 +36,7 @@ GROUPS = {"market": ("시장", "사건이 가장 먼저 닿는 전달 통로다.
           "government": ("정부", "기준금리 결정과 외환보유액이다. 사건에 대한 정책 대응이 여기에 나타난다."),
           "people": ("국민", "물가, 고용, 성장이다. 월간·분기 지표라 가장 늦게 움직인다.")}
 NAMES = {"kr_rate3_d": "국고채 3년 금리", "kr_rate10_d": "국고채 10년 금리", "kr_fx_d": "원/달러 환율"}   # 사건 연구 안에서만 쓰는 이름(LABELS를 덮는다)
-META = {   # 결과 변수 → (묶음, 설명). 표시 이름은 NAMES, LABELS(저장 시리즈), DERIVED(파생) 순
+META = {   # 결과변수 → (분류, 설명). 표시 이름은 NAMES, LABELS(저장 시리즈), DERIVED(파생) 순
     "kr_cd_d": ("market", "변동금리 대출의 기준 금리 가운데 하나다. 관측일 넷 중 사흘은 전날과 값이 같아 하루 반응은 작게 나오고 몇 주에 걸쳐 움직인다."),
     "kr_corp_aa_d": ("firm", "우량 기업의 3년 차입 금리다."),
     "kr_spread_aa_d": ("firm", "회사채 AA- 3년 금리에서 국고채 3년 금리를 뺀 값이다. 회사채 금리는 같은 날 국고채 금리 변화의 약 0.9배만 움직여 왔다(2003년 이후 일별). 그래서 국고채 금리가 오르는 날에는 스프레드가 조금 줄어든다."),
@@ -66,7 +66,7 @@ def ratio(a, b):
     return out
 
 
-# 파생 결과 변수(저장하지 않고 load가 as-of 원자료에서 만든다): id → (표시 이름, 변환, 계산, 원료 시리즈)
+# 파생 결과변수(저장하지 않고 load가 as-of 원자료에서 만든다): id → (표시 이름, 변환, 계산, 원료 시리즈)
 DERIVED = {
     "kr_spread_aa_d": ("신용 스프레드 AA-", "level", diff, ("kr_corp_aa_d", "kr_rate3_d")),
     "kr_spread_bbb_d": ("신용 스프레드 BBB-", "level", diff, ("kr_corp_bbb_d", "kr_rate3_d")),
@@ -89,7 +89,7 @@ LIMITS = [
 ] + OUTCOME_LIMITS
 
 MIN_EVENTS = 30  # 주 표본 사건이 이보다 적으면 그 유형은 available false
-# 유형: (이슈 category, 사건 계열(observation의 날짜별 시리즈, 값 = 크기), 방법, 창 규칙, 표본 시작, 기본 이름)
+# 유형: (이슈 category, 사건 계열(observation의 날짜별 시리즈, 값 = 크기), 방법, 윈도우 규칙, 표본 시작, 기본 이름)
 TYPES = {
     "us_mp": ("us_mp", INSTRUMENT, "size", "next_day", "2000-01-01", "미국 통화정책(FOMC 서프라이즈)"),
     "eu_mp": ("eu_mp", "ev_eu_mp", "size", "next_day", "2000-01-01", "유럽 통화정책(ECB)"),
@@ -281,9 +281,9 @@ def apply(raw, rev):
 def study(raw, exclude, c, series=INSTRUMENT, method="size", rule="next_day", start=""):
     """raw[series]의 start 이후, exclude 밖 사건으로 추정. c = 충격 1단위(계열 단위). → (표본 정보,
     {시리즈: {mean, se, lo68, hi68, lo90, hi90, n, r2}}). 리스트는 HORIZONS 순서, mean·se = 기울기·SE × c.
-    dummy의 행 = 그 시리즈의 영업일(start ~ 마지막 사건일, exclude 밖), 지시변수 = 그날의 창이 사건의 창과 같다.
+    dummy의 행 = 그 시리즈의 영업일(start ~ 마지막 사건일, exclude 밖), 지시변수 = 그날의 윈도우가 사건의 윈도우와 같다.
     daily의 행 = 사건 날짜가 rule로 놓이는 영업일(same_day: 그날 이상 첫 관측, next_day: 그날 이하 마지막 관측),
-    크기 = 같은 영업일에 놓인 값들의 평균(주말·휴일 값이 영업일 창을 중복하지 않게)."""
+    크기 = 같은 영업일에 놓인 값들의 평균(주말·휴일 값이 영업일 윈도우를 중복하지 않게)."""
     src = events_of(raw[series], method)
     ev = select(src, start, exclude)
     days = list(ev)
@@ -297,7 +297,7 @@ def study(raw, exclude, c, series=INSTRUMENT, method="size", rule="next_day", st
         elif method == "daily":
             dates, groups = sorted(raw[s]), {}
             for d, x in ev.items():
-                i = first_post(dates, d, rule) - (rule == "next_day")  # 그 창의 영업일: same_day는 post_1, next_day는 pre
+                i = first_post(dates, d, rule) - (rule == "next_day")  # 그 윈도우의 영업일: same_day는 post_1, next_day는 pre
                 if 0 <= i < len(dates):
                     groups.setdefault(dates[i], []).append(x)
             rows, z = list(groups), np.array([np.mean(v) for v in groups.values()])
@@ -318,7 +318,7 @@ def short(irf):
 
 
 def outcomes(raw):
-    """결과 변수 {id: {label, transform, unit, group, start(raw에서 그 시리즈의 첫 날짜), note}}, OUTCOMES 순서."""
+    """결과변수 {id: {label, transform, unit, group, start(raw에서 그 시리즈의 첫 날짜), note}}, OUTCOMES 순서."""
     return {s: {"label": NAMES.get(s) or LABELS.get(s) or DERIVED[s][0], "transform": kind(s),
                 "unit": "percentage points" if kind(s) == "level" else "percent",
                 "group": META[s][0], "start": min(raw[s]), "note": META[s][1]} for s in OUTCOMES}
@@ -372,7 +372,7 @@ def source(sid):
 
 
 def variants(raw, spec, reviewed):
-    """us_mp 비교 변형 목록(VARIANTS 순서): 이전 Bauer–Swanson 계열과 JK 두 성분을 주 표본 규칙(제외 구간, 시작일, 창)으로
+    """us_mp 비교 변형 목록(VARIANTS 순서): 이전 Bauer–Swanson 계열과 JK 두 성분을 주 표본 규칙(제외 구간, 시작일, 윈도우)로
     추정한 main. 계열(이나 bs의 kappa)이 없거나 주 표본 사건이
     MIN_EVENTS 미만인 변형은 뺀다. 이슈 검토로 us_mp에서 뺀 날짜는 변형에서도 뺀다."""
     start, method, rule = TYPES["us_mp"][4], TYPES["us_mp"][2], TYPES["us_mp"][3]
@@ -391,12 +391,12 @@ def variants(raw, spec, reviewed):
 
 SAME_DAY_NOTE = ("충격 크기를 결과와 같은 날에 잰다. 그래서 이 표는 사전 예측의 정확도가 아니라, "
                  "같은 날 함께 움직인 정도가 새 사건에서도 유지됐는지를 보여 준다.")
-MIN_ARM = 15   # 기간별 안정성: 앞·뒤 기간 사건이 각각 이보다 적으면 그 칸은 None
+MIN_ARM = 15   # 기간별 안정성: 앞·뒤 기간 사건이 각각 이보다 적으면 그 조합은 None
 
 
 def oos_predict(y, z, P, Q, rule):
-    """사건 i의 예측 (ŷ, sd) (각 (N,), 평가하지 않는 사건은 NaN). 사건 순서 = 날짜순. P·Q = 사건 창의 pre·post_k 날짜.
-    학습 = 앞선 사건 가운데 y가 있고 창이 i의 pre 전에 끝난 것(next_day Q_j ≤ P_i, same_day Q_j < P_i), MIN_EVENTS개 이상."""
+    """사건 i의 예측 (ŷ, sd) (각 (N,), 평가하지 않는 사건은 NaN). 사건 순서 = 날짜순. P·Q = 사건 윈도우의 pre·post_k 날짜.
+    학습 = 이전 사건 가운데 y가 있고 윈도우가 i의 pre 전에 끝난 것(next_day Q_j ≤ P_i, same_day Q_j < P_i), MIN_EVENTS개 이상."""
     # ponytail: 사건마다 닫힌 식 OLS를 다시 푼다(O(N²)). 사건이 수천 개로 늘면 누적합으로 바꾼다.
     yh, sd = np.full(len(y), np.nan), np.full(len(y), np.nan)
     has, P, Q = ~np.isnan(y), np.asarray(P), np.asarray(Q)
@@ -416,9 +416,9 @@ def oos_predict(y, z, P, Q, rule):
 
 
 def oos_cell(y, z, P, Q, rule):
-    """표본 밖 검증 한 칸 {n, ratio, cw, sign, cover68, cover90}(반올림). 평가 사건이 MIN_EVENTS 미만이면 None.
+    """표본 외 검증 한 조합 {n, ratio, cw, sign, cover68, cover90}(반올림). 평가 사건이 MIN_EVENTS 미만이면 None.
     ratio = 무변화 예측 대비 RMSE 비율, cw = Clark–West t(단측), sign = 부호 적중 비율."""
-    # ponytail: CW에 HAC를 쓰지 않는다(사건 창이 서로 거의 겹치지 않는다). 창이 겹치는 자료면 HAC로 바꾼다.
+    # ponytail: CW에 HAC를 쓰지 않는다(사건 윈도우가 서로 거의 겹치지 않는다). 윈도우가 겹치는 데이터면 HAC로 바꾼다.
     yh, sd = oos_predict(y, z, P, Q, rule)
     ev = ~np.isnan(yh)
     n = int(ev.sum())
@@ -436,7 +436,7 @@ def oos_cell(y, z, P, Q, rule):
 
 
 def stab_cell(y, z, late, c):
-    """기간별 안정성 한 칸 {n_before, n_after, before, after, diff, se}(반올림). y = a + b·z + a2·D + b2·z·D의 HC1.
+    """기간별 안정성 한 조합 {n_before, n_after, before, after, diff, se}(반올림). y = a + b·z + a2·D + b2·z·D의 HC1.
     앞·뒤 기간 사건이 MIN_ARM개 미만이면 None. c = 충격 1단위."""
     ok = ~np.isnan(y)
     n1, n0 = int((ok & late).sum()), int((ok & ~late).sum())
@@ -449,8 +449,8 @@ def stab_cell(y, z, late, c):
 
 
 def checks(raw, ev, rule, c, split):
-    """사건 {날짜: 크기} ev(주 표본, 날짜순)의 표본 밖 검증 칸(oos의 cells)과 기간별 안정성 칸(stability의 cells).
-    칸 = {결과 변수: {지표: HORIZONS 순서 리스트(계산할 수 없으면 None)}}, 값은 DIGITS로 반올림."""
+    """사건 {날짜: 크기} ev(주 표본, 날짜순)의 표본 외 검증 조합(oos의 cells)과 기간별 안정성 조합(stability의 cells).
+    cells = {결과변수: {지표: HORIZONS 순서 리스트(계산할 수 없으면 None)}}, 값은 DIGITS로 반올림."""
     days, z = list(ev), np.array(list(ev.values()))
     late = np.array([d[:7] >= split for d in days])
     oos, stab = {}, {}
@@ -506,7 +506,7 @@ def studies(raw, spec, kappa, reviewed=None):
                         n_events={"main": sm["n"], "all": sa["n"]}, main=main, all=every,
                         limits=us_limits(raw) if t == "us_mp"
                         else [TYPE_LIMITS[rule]] + TYPE_LIMITS[method] + OUTCOME_LIMITS + notes)
-        if method == "size":   # 주 표본 사건으로 표본 밖 검증과 기간별 안정성
+        if method == "size":   # 주 표본 사건으로 표본 외 검증과 기간별 안정성
             oos, stab = checks(raw, select(ev, start, ex), rule, c, spec["split"])
             types[t]["oos"] = {"min_train": MIN_EVENTS, "note": SAME_DAY_NOTE if rule == "same_day" else None, "cells": oos}
             types[t]["stability"] = {"cut": spec["split"], "cells": stab}

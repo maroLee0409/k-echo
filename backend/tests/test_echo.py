@@ -1,4 +1,4 @@
-"""유사 사건 검색(echo.py) 점검 (네트워크·실제 DB 없음, 손으로 계산한 합성 자료).
+"""유사 사건 검색(echo.py) 점검 (네트워크·실제 DB 없음, 수작업으로 계산한 합성 데이터).
 
 실행: cd backend && .venv/bin/python tests/test_echo.py
 """
@@ -73,7 +73,7 @@ def feat_raw():
 
 
 def test_features_known():
-    """손 계산: 사건일 FD[100](2019-05-21). next_day의 pre = 그날(100번째 관측), same_day의 pre = 전날(99번째). 스프레드는 그날 관측이
+    """수작업 계산: 사건일 FD[100](2019-05-21). next_day의 pre = 그날(100번째 관측), same_day의 pre = 전날(99번째). 스프레드는 그날 관측이
     없는 달력이라 두 규칙 모두 99번째. 물가는 2019-05의 두 달 전(2019-03)과 그 12개월 전."""
     raw, mon, D = feat_raw(), {"kr_cpi": CPI}, FD[100]
     sd = math.sqrt(20 / 19)   # 20개 변화 = 1이 10개, 3이 10개: 편차 ±1, 표본 분산 20/19
@@ -88,11 +88,11 @@ def test_features_known():
 
 
 def test_features_no_leak():
-    """pre 뒤의 일별 값과 두 달 전보다 늦은 물가를 아무리 바꿔도 특징은 그대로. pre 값을 바꾸면 달라진다(시험이 뭔가를 본다)."""
+    """pre 후의 일별 값과 두 달 전보다 늦은 물가를 아무리 바꿔도 특징은 그대로. pre 값을 바꾸면 달라진다(시험이 뭔가를 본다)."""
     raw, mon, D = feat_raw(), {"kr_cpi": CPI}, FD[100]
     for rule, pre in (("next_day", 100), ("same_day", 99)):
         want = features(raw, mon, D, rule)
-        late = {s: {d: (v * 3.7 + 100 if d > FD[pre] else v) for d, v in o.items()} for s, o in raw.items()}   # 사건일 뒤(same_day는 사건일 포함)
+        late = {s: {d: (v * 3.7 + 100 if d > FD[pre] else v) for d, v in o.items()} for s, o in raw.items()}   # 사건일 후(same_day는 사건일 포함)
         cpi2 = {m: (v * 5 if m > "2019-03" else v) for m, v in CPI.items()}                                   # 2019-03 이후 전부
         assert features(late, {"kr_cpi": cpi2}, D, rule) == want, rule
         now = {s: dict(o, **{FD[pre]: o[FD[pre]] * 1.1}) for s, o in raw.items() if s != "kr_spread_aa_d"}
@@ -100,7 +100,7 @@ def test_features_no_leak():
     assert features(raw, {"kr_cpi": dict(CPI, **{"2019-03": CPI["2019-03"] * 1.1})}, D, "next_day") != features(raw, {"kr_cpi": CPI}, D, "next_day")
 
 
-# ---------------------------------------------------------------- 사건 뒤의 기록
+# ---------------------------------------------------------------- 사건 후의 기록
 
 def test_paths():
     assert echo._mshift("2020-01", -14) == "2018-11" and echo._mshift("2020-12", 1) == "2021-01" and echo._mshift("2020-03", 0) == "2020-03"
@@ -119,7 +119,7 @@ def test_paths():
     assert echo._path({m: (0.0 if m == month(16, 2019) else v) for m, v in obs.items()}, True, echo._mshift, E, hs) == [None] * 5   # 0 이하는 log 불가
     q = {echo._qshift("2019-Q1", k): 100 * math.exp(0.5 * k) for k in range(12)}      # 100·ln 변화 = 50·(j + 1)
     close(echo._path(q, True, echo._qshift, "2020-Q2", echo.Q_HORIZONS), [50, 100, 150, 250], 1e-9)
-    close(echo._path(q, True, echo._qshift, "2021-Q3", echo.Q_HORIZONS), [50, 100, None, None], 1e-9)   # 2021-Q4까지만 있다: +2, +4분기는 자료 밖
+    close(echo._path(q, True, echo._qshift, "2021-Q3", echo.Q_HORIZONS), [50, 100, None, None], 1e-9)   # 2021-Q4까지만 있다: +2, +4분기는 데이터 밖
     assert echo._path({}, True, echo._qshift, "2020-Q2", echo.Q_HORIZONS) == [None] * 4
 
 
@@ -141,7 +141,7 @@ def curve(s):
 
 
 def synth():
-    """결과 12개(영업일 700개, 환율은 690개, 스프레드는 695개까지), 사건 계열(ev_us_mp), 월간(물가·소비자심리·수출), 분기(GDP)."""
+    """결과변수 12개(영업일 700개, 환율은 690개, 스프레드는 695개까지), 사건 계열(ev_us_mp), 월간(물가·소비자심리·수출), 분기(GDP)."""
     raw = {}
     for s in events.OUTCOMES:
         f = curve(s)
@@ -212,7 +212,7 @@ def test_block_events():
     assert e["m"]["kr_cons"] == [None] * 5                                        # 월간 원자료가 없는 지표
     close(e["q"]["kr_gdp"], [0.5, 1.0, 1.5, 2.5], 1e-6)                           # 2019-Q2, 분기마다 +0.5%
     last = ev[-1]
-    assert last["date"] == DAYS[614] and last["m"]["kr_ccsi"][3] is not None and last["m"]["kr_ccsi"][4] is None   # 12개월 뒤는 자료 밖
+    assert last["date"] == DAYS[614] and last["m"]["kr_ccsi"][3] is not None and last["m"]["kr_ccsi"][4] is None   # 12개월 뒤는 데이터 밖
     assert last["q"]["kr_gdp"][-1] is not None
     n = BLK["now"]                                                                # 환율이 가장 일찍 끝난다(690번째)
     assert n["date"] == DAYS[689] and n["cpi_month"] == echo._mshift(DAYS[689][:7], -2)
@@ -252,7 +252,7 @@ def test_block_start():
 
 
 def test_block_no_leak():
-    """이른 질의의 결과는 나중 자료(영업일 200번째부터의 일별 값, 물가 2020-10부터)를 바꿔도 그대로다."""
+    """이른 질의의 결과는 나중 데이터(영업일 200번째부터의 일별 값, 물가 2020-10부터)를 바꿔도 그대로다."""
     raw2 = {s: {d: (v * 3 + 1 if i >= 200 else v) for i, (d, v) in enumerate(o.items())} if s != "ev_us_mp" else o for s, o in RAW.items()}
     mon2 = dict(MON, kr_cpi={m: (v * 3 if k >= 33 else v) for k, (m, v) in enumerate(MON["kr_cpi"].items())})   # k = 33: 2020-10
     b2 = block(raw2, mon2, QTR)
@@ -286,7 +286,7 @@ def mini(evs, size=True):
 
 C1, C2, C3, C4 = (ev("2020-01-01", 0.0, 0.0, [1.0, None]), ev("2020-02-01", 1.0, 1.0, [2.0, 4.0], [3.0]),
                   ev("2020-03-01", 2.0, 2.0, [-1.0, 6.0]), ev("2020-04-01", 3.0, 3.0, [0.0, None]))
-Q = ev("2020-06-01", 2.0, 0.5, [9.0, 9.0], [7.0])   # 질의: 크기 2.0, 국면 f0 = 0.5
+Q = ev("2020-06-01", 2.0, 0.5, [9.0, 9.0], [7.0])   # 기준 사건: 크기 2.0, 국면 f0 = 0.5
 B1 = mini([C1, C2, C3, C4, Q])
 S = math.sqrt(5 / 3)   # 후보 C1~C4의 크기와 f0의 표준편차(0, 1, 2, 3 → 분산 5/3)
 DATES = lambda r: [n["date"] for n in r["neighbors"]]   # noqa: E731
@@ -342,7 +342,7 @@ def test_scale_and_few_candidates():
 
 
 def test_criterion_fallback():
-    r = search(B1, "us_mp", "now", size=2.0, k=3)                             # 질의 크기 2.0, f0 0.5: 위 질의와 같고 후보도 같다(06-01 사건은 now 뒤)
+    r = search(B1, "us_mp", "now", size=2.0, k=3)                             # 질의 크기 2.0, f0 0.5: 위 질의와 같고 후보도 같다(06-01 사건은 now 후)
     q = search(B1, "us_mp", "2020-06-01", k=3)
     assert r["neighbors"] == q["neighbors"] and r["scale"] == q["scale"] and r["summary"] == q["summary"] and r["criterion"] == "both"
     assert r["query"] == {"date": "2020-05-01", "now": True, "size": 2.0, "features": dict(zip(FEATURES, [0.5] + TAIL)),
@@ -372,30 +372,30 @@ def test_search_errors():
 
 
 def test_search_no_future():
-    """질의일 뒤의 사건을 더하거나 바꿔도 결과(이웃, 거리, scale, 요약)는 그대로다."""
+    """기준일 후의 사건을 더하거나 바꿔도 결과(유사 사건, 거리, scale, 요약)는 그대로다."""
     later = copy.deepcopy(B1)
     later["types"]["us_mp"]["events"] += [ev("2021-01-01", -50.0, 99.0, [100.0, 100.0], [100.0])]   # 더한다
     later["types"]["us_mp"]["events"][3]["f"][0], later["types"]["us_mp"]["events"][3]["size"] = -30.0, 80.0   # C4를 바꾼다(2020-04-01)
     later["types"]["us_mp"]["events"][3]["d"] = {"x": [55.0, 55.0]}
-    assert search(later, "us_mp", "2020-03-01") == search(B1, "us_mp", "2020-03-01")         # C4와 Q는 이 질의일 뒤
+    assert search(later, "us_mp", "2020-03-01") == search(B1, "us_mp", "2020-03-01")         # C4와 Q는 이 기준일 후
     assert search(later, "us_mp", "2020-03-01", k=1, criterion="size") == search(B1, "us_mp", "2020-03-01", k=1, criterion="size")
     now1, now2 = search(B1, "us_mp", "now", size=1.0), search(later, "us_mp", "now", size=1.0)
     assert now1["n_candidates"] == now2["n_candidates"] == 4 and now1 != now2   # 바꾼 C4(04-01)는 now보다 앞서서 후보다: 값이 달라 결과가 다르다
     only_after = copy.deepcopy(B1)
     evs = only_after["types"]["us_mp"]["events"]
-    evs[4]["size"] = 99.0                                                      # now(2020-05-01) 뒤인 Q를 바꾸고
-    evs.insert(4, ev("2020-05-02", 0.0, 0.0))                                  # 뒤의 사건을 더한다
+    evs[4]["size"] = 99.0                                                      # now(2020-05-01) 후인 Q를 바꾸고
+    evs.insert(4, ev("2020-05-02", 0.0, 0.0))                                  # 이후의 사건을 더한다
     assert search(only_after, "us_mp", "now", size=1.0) == now1
 
 
 def test_summary():
-    r = search(B1, "us_mp", "2020-06-01", k=3)                                # 이웃 C2, C3, C1
+    r = search(B1, "us_mp", "2020-06-01", k=3)                                # 유사 사건 C2, C3, C1
     assert r["summary"]["daily"]["x"] == {"n": [3, 2], "median": [1.0, 5.0], "min": [-1.0, 4.0], "max": [2.0, 6.0], "up": [2, 2]}   # h1: 2, −1, 1 / h2: 4, 6, (없음)
     assert r["summary"]["monthly"]["y"] == {"n": [1], "median": [3.0], "min": [3.0], "max": [3.0], "up": [1]}
     assert r["summary"]["quarterly"] == {}
-    r = search(B1, "us_mp", "2020-06-01", k=2, criterion="size")              # 이웃 C3, C4: h1 −1, 0 (0은 오른 것이 아니다), h2 6
+    r = search(B1, "us_mp", "2020-06-01", k=2, criterion="size")              # 유사 사건 C3, C4: h1 −1, 0 (0은 오른 것이 아니다), h2 6
     assert r["summary"]["daily"]["x"] == {"n": [2, 1], "median": [-0.5, 6.0], "min": [-1.0, 6.0], "max": [0.0, 6.0], "up": [0, 1]}
-    assert r["summary"]["monthly"]["y"] == {"n": [0], "median": [None], "min": [None], "max": [None], "up": [0]}   # 값이 모두 없는 칸
+    assert r["summary"]["monthly"]["y"] == {"n": [0], "median": [None], "min": [None], "max": [None], "up": [0]}   # 값이 모두 없는 조합
 
 
 # ---------------------------------------------------------------- 사후 검증
@@ -410,10 +410,10 @@ def test_metrics_by_hand():
             {"cells": {"o": {"1": cell(-2.0, -1.0, -3.0, 0.0, -2.0, -0.5, 1.0)}}},
             {"cells": {"o": {"1": cell(3.0, -3.0, -4.0, -2.0, -3.5, -2.5, 3.0)}}},
             {"cells": {"o": {"1": cell(0.0, 1.0, 0.5, 2.0, 0.6, 1.5, 0.5)}}},
-            {"cells": {}}]                                                    # 이 칸이 없는 행은 세지 않는다
+            {"cells": {}}]                                                    # 이 조합이 없는 행은 세지 않는다
     m = metrics(rows, "o", 1)
     assert list(m) == ["n", "mse_nn", "mse_zero", "mse_all", "ratio_zero", "ratio_all", "cover", "cover_iqr", "cover_exp", "rank", "sign"] and m["n"] == 4
-    assert abs(m["cover_exp"] - 4 / 6) < 1e-12                                 # 이웃 5개: (5−1)/(5+1)
+    assert abs(m["cover_exp"] - 4 / 6) < 1e-12                                 # 유사 사건 5개: (5−1)/(5+1)
     assert m["mse_nn"] == (1 + 1 + 36 + 1) / 4 == 9.75 and m["mse_zero"] == 3.5 and m["mse_all"] == 3.5   # all_mean = 0이라 mse_all = mse_zero
     assert abs(m["ratio_zero"] - 9.75 / 3.5) < 1e-12 and abs(m["ratio_all"] - 9.75 / 3.5) < 1e-12
     assert m["cover"] == 0.5 and m["cover_iqr"] == 0.5                         # 1, 2번째 행만 안(경계 포함)
@@ -445,14 +445,14 @@ def run(blk, **kw):
 
 
 def test_backtest_informative():
-    """결과가 국면(짝수/홀수 사건)으로 정해지면 같은 국면의 이웃 평균이 정확히 맞는다. 국면과 무관한 결과는 '변화 없음'보다 못하다."""
+    """결과가 국면(짝수/홀수 사건)으로 정해지면 같은 국면의 유사 사건 평균이 정확히 맞는다. 국면과 무관한 결과는 '무변화 예측'보다 못하다."""
     blk = bt_blk(lambda i: 5.0 if i % 2 == 0 else -5.0)
     res = run(blk)
     assert list(res) == ["type", "criterion", "k", "kind", "gap_days", "rows"] and (res["k"], res["kind"], res["gap_days"]) == (5, "daily", 45)
     rows = res["rows"]
     assert len(rows) == 36 and rows[0]["date"] == blk["types"]["us_mp"]["events"][24]["date"] and rows[0]["n_cand"] == 20   # 후보 j ≤ i − 5(45일 넘게 앞선 것)
     assert [r["date"] for r in rows] == sorted(r["date"] for r in rows) and all(list(r) == ["date", "size", "n_cand", "dist", "cells"] for r in rows)
-    r = rows[-1]                                                               # 59번째: 후보 55개(0~54), 홀수 사건이라 실제 −5
+    r = rows[-1]                                                               # 59번째: 후보 55개(0~54), 홀수 사건이라 실현값 −5
     assert r["n_cand"] == 55 and r["dist"] == 0.0 and r["size"] == 0.0
     c = r["cells"]["kr_fx_d"]["1"]
     assert list(r["cells"]["kr_fx_d"]) == ["1", "5", "20"] and list(c) == ["actual", "n", "nn_mean", "nn_median", "nn_min", "nn_max", "nn_q1", "nn_q3",
@@ -460,10 +460,10 @@ def test_backtest_informative():
     assert (c["actual"], c["n"], c["nn_mean"], c["nn_median"], c["nn_min"], c["nn_max"], c["nn_q1"], c["nn_q3"], c["nn_abs"]) == (-5.0, 5, -5.0, -5.0, -5.0, -5.0, -5.0, -5.0, 5.0)
     assert abs(c["all_mean"] - 5 / 55) < 1e-12 and c["all_abs"] == 5.0         # 후보 55개: 짝수 28(+5), 홀수 27(−5)
     m = metrics(rows, "kr_fx_d", 1)
-    assert m["n"] == 36 and m["ratio_zero"] == 0.0 and m["ratio_all"] == 0.0 and m["cover"] == 1.0 and m["sign"] == 1.0 and m["rank"] is None   # |actual|이 상수라 순위 상관 없음
+    assert m["n"] == 36 and m["ratio_zero"] == 0.0 and m["ratio_all"] == 0.0 and m["cover"] == 1.0 and m["sign"] == 1.0 and m["rank"] is None   # |actual|이 상수라 순위상관 없음
     assert backtest(blk, "us_mp", "both", 5, "daily", ("kr_fx_d",), (1,), min_past=20)["criterion"] == "regime"   # 후보 크기가 모두 같아 내려간 기준
     assert run(blk)["criterion"] == "regime" and backtest(blk, "us_mp", "both", 5, "daily", ("kr_fx_d",), (1,), min_past=20)["rows"][-1]["dist"] == 0.0
-    bad = metrics(run(bt_blk(lambda i: 5.0 * (-1) ** (i // 2)))["rows"], "kr_fx_d", 1)   # 이웃 5개의 값 합이 −실제 값: 이웃 평균 −y/5, 오차 −1.2y
+    bad = metrics(run(bt_blk(lambda i: 5.0 * (-1) ** (i // 2)))["rows"], "kr_fx_d", 1)   # 유사 사건 5개의 값 합이 −실현값: 유사 사건 평균 −y/5, 예측 오차 −1.2y
     assert abs(bad["ratio_zero"] - 1.44) < 1e-9 and bad["n"] == 36 and bad["ratio_zero"] > 1
 
 
@@ -481,7 +481,7 @@ def test_backtest_options():
     c = ra["rows"][-1]["cells"]["kr_fx_d"]["1"]
     assert c["n"] == 55 and c["nn_mean"] == c["all_mean"] and c["nn_abs"] == c["all_abs"]
     miss = copy.deepcopy(blk)
-    miss["types"]["us_mp"]["events"][40]["d"]["kr_fx_d"] = [None] * 3          # 실제 값이 없으면 그 칸을 싣지 않는다
+    miss["types"]["us_mp"]["events"][40]["d"]["kr_fx_d"] = [None] * 3          # 실현값이 없으면 그 조합을 수록하지 않는다
     rm = run(miss)["rows"]
     assert len(rm) == 36 and "kr_fx_d" not in [r for r in rm if r["date"] == miss["types"]["us_mp"]["events"][40]["date"]][0]["cells"]
     assert metrics(rm, "kr_fx_d", 1)["n"] == 35
@@ -497,7 +497,7 @@ def test_check_function():
     assert list(c) == ["us_mp", "trade"] and c["trade"]["available"] is False and "3개" in c["trade"]["reason"]
     u = c["us_mp"]
     assert u["available"] is True and u["n"] == 26 and list(u["cells"]) == list(MARKET)   # n_cand = i − 4 ≥ 30 → i = 34..59
-    assert u["cells"]["kr_fx_d"]["1"] == {"n": 26, "ratio_zero": 0.0, "ratio_all": 0.0, "cover": 1.0, "cover_exp": 0.818182, "rank": None}   # check는 이웃 K = 10개: (10 − 1) / (10 + 1)
+    assert u["cells"]["kr_fx_d"]["1"] == {"n": 26, "ratio_zero": 0.0, "ratio_all": 0.0, "cover": 1.0, "cover_exp": 0.818182, "rank": None}   # check는 유사 사건 K = 10개: (10 − 1) / (10 + 1)
     short = copy.deepcopy(blk)
     short["types"]["us_mp"]["events"] = short["types"]["us_mp"]["events"][:33]   # 사건은 30개 이상이지만 45일 넘게 앞선 후보가 30개에 못 미친다
     r = check(short)["us_mp"]
@@ -506,15 +506,15 @@ def test_check_function():
 
 
 def test_meta_big():
-    """meta는 big을 그대로 싣는다(없으면 None). echo는 big을 가져오지 않는다."""
+    """meta는 big을 그대로 수록한다(없으면 None). echo는 big을 가져오지 않는다."""
     assert echo.meta(BLK)["big"] is None and "big" not in sys.modules["kecho.echo"].__dict__
     assert echo.meta(dict(BLK, big={"x": 1}))["big"] == {"x": 1}
 
 
-# ---------------------------------------------------------------- 글 기준(8단계)
+# ---------------------------------------------------------------- 텍스트 기준(8단계)
 
 def tx_blk():
-    """B1에 글 이웃을 손으로 단 것. 질의 Q(2020-06-01)의 글 이웃은 C3, C1, C2, C4 순(유사도 .9 .8 .7 .6), C2는 글 이웃이 C1 하나뿐이고 C1·C3·C4에는 tx가 없다."""
+    """B1에 텍스트 기반 유사 사건을 수작업으로 단 것. 기준 사건 Q(2020-06-01)의 텍스트 기반 유사 사건은 C3, C1, C2, C4 순(유사도 .9 .8 .7 .6), C2는 텍스트 기반 유사 사건이 C1 하나뿐이고 C1·C3·C4에는 tx가 없다."""
     b = copy.deepcopy(B1)
     evs = b["types"]["us_mp"]["events"]
     doc = lambda t: [{"source": "fed", "kind": "statement", "title": t, "url": "https://x/" + t}]   # noqa: E731
@@ -542,15 +542,15 @@ def test_text_rank_and_search():
     assert DIST(r, "d_size") == [None] * 3 and DIST(r, "d_regime") == [None] * 3
     assert r["query"]["doc"] == evs[4]["doc"] and r["query"]["lead"] == "lead Q"
     assert [n["doc"] for n in r["neighbors"]] == [None, None, evs[1]["doc"]] and [n["lead"] for n in r["neighbors"]] == [None, None, "lead C2"]
-    assert r["summary"]["daily"]["x"]["n"] == [3, 2]                          # 이웃 C3, C1, C2의 기록: h1 −1, 1, 2 / h2 6, 4
+    assert r["summary"]["daily"]["x"]["n"] == [3, 2]                          # 유사 사건 C3, C1, C2의 기록: h1 −1, 1, 2 / h2 6, 4
     assert len(search(b, "us_mp", "2020-06-01", k=2, criterion="text")["neighbors"]) == 2
     assert DATES(search(b, "us_mp", "2020-06-01", k=4, criterion="text", gap_days=61)) == ["2020-03-01", "2020-01-01", "2020-02-01"]   # C4(04-01)는 61일 앞이라 간격 61에서 빠진다
-    assert search(b, "us_mp", "2020-06-01", k=4, criterion="text", gap_days=61)["n_candidates"] == 4                                  # 글 기준은 tx의 n
+    assert search(b, "us_mp", "2020-06-01", k=4, criterion="text", gap_days=61)["n_candidates"] == 4                                  # 텍스트 기준은 tx의 n
     n = search(b, "us_mp", "2020-06-01", k=3)                                 # 숫자 기준에서도 doc·lead는 채워지고 sim은 None
     assert n["criterion"] == "both" and DIST(n, "sim") == [None] * 3 and n["query"]["lead"] == "lead Q"
     assert [x["doc"] for x in n["neighbors"]] == [evs[1]["doc"], None, None] and DATES(n) == DATES(search(B1, "us_mp", "2020-06-01", k=3))
     assert "텍스트 기준" in raises(ValueError, search, b, "us_mp", "now", criterion="text").args[0]
-    e = raises(LookupError, search, b, "us_mp", "2020-03-01", criterion="text")   # 글이 없는 사건
+    e = raises(LookupError, search, b, "us_mp", "2020-03-01", criterion="text")   # 텍스트가 없는 사건
     assert not isinstance(e, KeyError) and "텍스트가 없다" in e.args[0]
 
 
@@ -558,12 +558,12 @@ def test_text_backtest_and_meta():
     blk = bt_blk(lambda i: 5.0 if i % 2 == 0 else -5.0)
     evs = blk["types"]["us_mp"]["events"]
     for i, e in enumerate(evs):
-        if i >= 5 and i != 40:                                                 # 40번째 사건은 글이 없다
+        if i >= 5 and i != 40:                                                 # 40번째 사건은 텍스트가 없다
             e["tx"] = {"n": i - 4, "nb": [[evs[j]["date"], 0.9 - 0.01 * (i - j)] for j in range(i - 5, i - 10, -1) if j >= 0]}
     bt = lambda **kw: backtest(blk, "us_mp", "text", 5, "daily", ("kr_fx_d",), (1, 5, 20), **kw)   # noqa: E731
     res = bt(min_past=20)
-    assert res["criterion"] == "text" and len(res["rows"]) == 35 and evs[40]["date"] not in [r["date"] for r in res["rows"]]   # 글이 없는 사건과 n < 20은 건너뛴다
-    r = res["rows"][-1]                                                        # 59번째: 이웃 54, 53, 52, 51, 50 → 값 +5 −5 +5 −5 +5
+    assert res["criterion"] == "text" and len(res["rows"]) == 35 and evs[40]["date"] not in [r["date"] for r in res["rows"]]   # 텍스트가 없는 사건과 n < 20은 건너뛴다
+    r = res["rows"][-1]                                                        # 59번째: 유사 사건 54, 53, 52, 51, 50 → 값 +5 −5 +5 −5 +5
     c = r["cells"]["kr_fx_d"]["1"]
     assert r["date"] == evs[59]["date"] and r["n_cand"] == 55 and c["n"] == 5 and abs(c["nn_mean"] - 1.0) < 1e-9 and abs(r["dist"] - 0.17) < 1e-9
     assert len(bt(min_past=30)["rows"]) == 25                                  # i − 4 ≥ 30, 40번째 제외

@@ -1,9 +1,9 @@
-"""5단계 새 틀(시장 + 가계·기업·정부·국민)과 주체별 대표 지표: 그림 10장과 numbers.json.
+"""5단계 새 분류 체계(시장 + 가계·기업·정부·국민)와 경제주체별 대표 지표: 그림 10장과 numbers.json.
 
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels --with scipy python -B analysis/05_agent_indicators/charts.py \
       [--artifact 모형산출물_id]
-기본은 data/models/current. 월간 국지투영 주체 지표(agents)는 산출물에서 읽고, 지표 자료는 DB(최신 vintage)에서 읽는다.
+기본은 data/models/current. 월간 국소투영 경제주체 지표(agents)는 산출물에서 읽고, 지표 데이터는 DB(최신 vintage)에서 읽는다.
 월간 변화를 쓰는 그림(6, 9)에서 계절성이 있는 월간 지표(kr_exp, kr_cons, kr_emp, kr_unemp, kr_cpi)는 STL(period 12, robust)의
 계절 성분을 뺀 값을 쓴다(그림용). DB와 산출물은 읽기만 한다.
 """
@@ -32,11 +32,11 @@ from kecho.ingest import asof
 NB = " "   # 줄바꿈 금지 공백
 cm = LinearSegmentedColormap.from_list("div", [BLUE, "#9dc8f7", MID, "#f7a6a6", RED])
 SRC = "자료: 한국은행 ECOS"
-# id → (최소 일수, 최대 일수, "확인"|"추정", 표시 문구). 대상 기간이 끝난 날부터 발표일까지. 2026년 하반기 발표일에서 읽었다(README 4절에 날짜와 출처).
-# "확인" = 발표 기관의 보도자료나 공표 일정에서 읽은 날짜가 하나 이상 있다. "추정" = 보도에 나온 날짜뿐이다. "시장" = 시장 가격(발표일 없음).
+# id → (최소 일수, 최대 일수, "확인"|"추정", 표시 문구). 대상 기간이 끝난 날부터 공표일까지. 2026년 하반기 공표일에서 읽었다(README 4절에 날짜와 출처).
+# "확인" = 공표 기관의 보도자료나 공표 일정에서 읽은 날짜가 하나 이상 있다. "추정" = 보도에 나온 날짜뿐이다. "시장" = 시장 가격(공표일 없음).
 LAG = {
     "kr_fx_d": (0, 0, "시장", "그날 장 마감"), "kr_rate3_d": (0, 0, "시장", "그날 장 마감"), "kr_kospi_d": (0, 0, "시장", "그날 장 마감"),
-    "kr_spread_aa_d": (0, 0, "시장", "그날 장 마감"),   # "시장" = 시장 가격이라 발표일이 따로 없다(확인·추정 개수에 넣지 않는다)
+    "kr_spread_aa_d": (0, 0, "시장", "그날 장 마감"),   # "시장" = 시장 가격이라 공표일이 따로 없다(확인·추정 개수에 넣지 않는다)
     "kr_ccsi": (-6, -4, "확인", "그 달 24~27일"),            # 10월분 10/27, 11월분 11/24
     "kr_bsi": (-6, -2, "확인", "그 달 24~29일"),             # 10월분 10/29(확인), 11월분 11/24~25(보도)
     "kr_loan_hh": (25, 30, "확인", "다음 달 25~30일"),       # 8월분 9/30(확인), 9월분 10/29·10월분 11/25(보도)
@@ -116,7 +116,7 @@ def ink_on(rgb):
 
 
 def grouped(blocks):
-    """[(머리글, [행 이름])] → 행 y 위치, 행 이름, 머리글 [(y, 글)]. 묶음 앞에 머리글 한 줄을 둔다."""
+    """[(머리글, [행 이름])] → 행 y 위치, 행 이름, 머리글 [(y, 글)]. 분류 앞에 머리글 한 줄을 둔다."""
     p, pos, lab, heads = 0.0, [], [], []
     for h, ls in blocks:
         heads.append((p, h))
@@ -130,7 +130,7 @@ def grouped(blocks):
 
 
 def heat(ax, M, cols, center, lim, rows=None, marks=None, texts=None, fmt="%.2f", pos=None, heads=(), fs=8.5):
-    """칸 색 = 발산(파랑 = center보다 낮음, 빨강 = 높음). 글 = texts[i][j]가 있으면 그것, 없으면 값 + 표시. 값이 None·NaN이면 흰 칸에 —."""
+    """셀 색 = 발산(파랑 = center보다 낮음, 빨강 = 높음). 글 = texts[i][j]가 있으면 그것, 없으면 값 + 표시. 값이 None·NaN이면 흰 셀에 —."""
     pos = list(range(len(M))) if pos is None else pos
     for i, y0 in enumerate(pos):
         for j in range(len(cols)):
@@ -157,7 +157,7 @@ def heat(ax, M, cols, center, lim, rows=None, marks=None, texts=None, fmt="%.2f"
         s.set_visible(False)
 
 
-# ---------- 자료 ----------
+# ---------- 데이터 ----------
 def ts(p):
     """기간 문자열(일 YYYY-MM-DD, 월 YYYY-MM, 분기 YYYY-Qn) → 그 기간 첫날 Timestamp."""
     if "Q" in p:
@@ -210,7 +210,7 @@ def uout(i):
 
 
 def ev_stat(s, E, a, b):
-    """s의 E+a ~ E+b개월 창: 직전 달(E−1) 값, 최솟값·달, 최댓값·달."""
+    """s의 E+a ~ E+b개월 윈도우: 직전 달(E−1) 값, 최솟값·달, 최댓값·달."""
     w = s.loc[shift_m(E, a):shift_m(E, b)].dropna()
     assert len(w), (E, a, b)
     return {"pre": at(s, E, -1), "min": float(w.min()), "min_at": w.idxmin().strftime("%Y-%m"),
@@ -257,7 +257,7 @@ def main():
         return s2 - pd.Series(seas, index=s2.index)
 
     def agent_level(i):
-        """주체 지표의 월간 수준(변환 후, 계절성이 있으면 STL로 제거)."""
+        """경제주체 지표의 월간 수준(변환 후, 계절성이 있으면 STL로 제거)."""
         if i not in cache:
             v = tr(i, mser(obs(i)))
             cache[i] = sa(v, i) if i in SEAS else v
@@ -270,12 +270,12 @@ def main():
             assert d, "시리즈 %s가 DB에 없다" % i
             ks = sorted(d)
             META[i] = {"group": g, "freq": freq_of(d), "start": ks[0], "end": ks[-1], "n": len(ks), "name": nm(i)}
-    print("자료 읽기 %.1fs" % (time.time() - t0))
+    print("데이터 읽기 %.1fs" % (time.time() - t0))
 
     def ind_rows():
         return grouped([(gl[g], [nm(i) for i in ids]) for g, ids in S.INDICATORS.items()])
 
-    # ================= 1. 틀 지도 =================
+    # ================= 1. 분류 체계 개관 =================
     cells = {(g, f): [] for g in G for f in "DMQ"}
     for i, m in art["event_study"]["outcomes"].items():
         cells[(m["group"], "D")].append(i)
@@ -298,7 +298,7 @@ def main():
     assert dg and rest and all(cells[(g, "M")] or cells[(g, "Q")] for g in rest), (dg, rest)
     if set(dg) == {"market", "firm"}:
         title = "일별 사건 연구의 결과변수는 시장과 기업에만 있고, 가계·정부·국민은 월간·분기 지표로 본다"
-    else:   # 일별 칸이 채워진 묶음이 달라졌으면 문장도 따라 바꾼다
+    else:   # 일별 셀이 채워진 분류가 달라졌으면 문장도 따라 바꾼다
         a1, a2 = "·".join(gl[g] for g in dg), "·".join(gl[g] for g in rest)
         title = f"일별 지표가 있는 분류는 {a1}{josa(a1, '이고', '고')}, {a2}{josa(a2, '은', '는')} 월간·분기 지표로만 보인다"
     sub = ("분류(열) × 주기(행)별 변수. 일별 = 사건 연구 결과변수 12개, 월간 = 월간 국소투영 결과변수(충격 확인 변수 제외)와 대표 지표, 분기 = 실질 GDP. "
@@ -337,7 +337,7 @@ def main():
                    "ids": {g: {FQ[f]: cells[(g, f)] for f in "DMQ"} for g in G}, "daily_groups": dg, "extra_daily_indicators": extra_daily}
     print("그림 1 %.1fs" % (time.time() - t0))
 
-    # ================= 2. 자료 기간 =================
+    # ================= 2. 데이터 기간 =================
     mo = lambda p: ts(p).strftime("%Y-%m")   # noqa: E731
     common = max(mo(META[i]["start"]) for i in IDS)
     late = [nm(i) for i in IDS if mo(META[i]["start"]) == common]
@@ -373,7 +373,7 @@ def main():
     NUM["fig2"] = {"common_start": common, "latest_starters": late, "indicators": {i: {k: META[i][k] for k in ("group", "freq", "start", "end", "n")} for i in IDS}}
     print("그림 2 %.1fs" % (time.time() - t0))
 
-    # ================= 3. 발표 시차 =================
+    # ================= 3. 공표 시차 =================
     LG = {i: v for i, v in LAG.items() if i in IDS and isinstance(v, (tuple, list)) and len(v) == 4}
     miss = [i for i in IDS if i not in LG]
     monthly_lag = [i for i in LG if META[i]["freq"] == "M"]
@@ -421,7 +421,7 @@ def main():
             continue
         lo_, hi_, kd, txt = LG[i]
         w_ = max(hi_ - lo_, 1.0)
-        c_ = SEC if kd == "시장" else BLUE   # 시장 가격은 발표일이 없으니 "확인"과 같은 색으로 칠하지 않는다
+        c_ = SEC if kd == "시장" else BLUE   # 시장 가격은 공표일이 없으니 "확인"과 같은 색으로 칠하지 않는다
         ax.barh(pos[k], w_, left=lo_ - (0.5 if hi_ == lo_ else 0), height=0.5, color="#ffffff" if kd == "추정" else c_, ec=c_, lw=1.4)
         lab_ = txt + (" (추정)" if kd == "추정" else "")
         if hi_ < 0:   # 0 왼쪽에서 끝나는 막대는 글자를 왼쪽에 둔다(0 기준선과 겹치지 않게)
@@ -530,7 +530,7 @@ def main():
                    "last": {t: {"period": s.dropna().index[-1].strftime("%Y-%m"), "value": float(s.dropna().iloc[-1])} for t, s, _ in SP5}}
     print("그림 5 %.1fs" % (time.time() - t0))
 
-    # ================= 6. 시장 변화 뒤 주체 지표 =================
+    # ================= 6. 시장 변화 후 경제주체 지표 =================
     MK = [("kr_kospi_d", "KOSPI", "%", tr("kr_kospi_d", dmean(obs("kr_kospi_d"))).diff()),
           ("kr_fx", "원/달러", "%", tr("kr_fx", mser(obs("kr_fx"))).diff()),
           ("kr_rate", "국고채 3년", "%p", mser(obs("kr_rate")).diff())]
@@ -540,7 +540,7 @@ def main():
     grp6 = {}
     for i in AGt:
         grp6.setdefault(lp.OUTCOMES[i][1], []).append(i)
-    assert [i for ids in grp6.values() for i in ids] == AGt, "AGENTS가 묶음별로 이어져 있지 않다"
+    assert [i for ids in grp6.values() for i in ids] == AGt, "AGENTS가 분류별로 이어져 있지 않다"
     R6, N6 = {}, {}
     for mk, mn, mu, m in MK:
         R6[mk], N6[mk] = np.full((len(AGt), len(HS)), np.nan), np.zeros((len(AGt), len(HS)), int)
@@ -582,7 +582,7 @@ def main():
                    "interpolated_months": {k: v for k, v in FILL.items() if v}}
     print("그림 6 %.1fs" % (time.time() - t0))
 
-    # ================= 7. 두 충격 뒤 주체 지표의 월간 반응 =================
+    # ================= 7. 두 충격 후 경제주체 지표의 월간 반응 =================
     types = [t for t in ("energy", "us_mp") if t in M["types"] and M["types"][t].get("agents")]
     assert types, "산출물 monthly_lp.types에 agents가 없다(스키마 7 산출물이 필요하다)"
     A = {t: M["types"][t]["agents"] for t in types}
@@ -642,7 +642,7 @@ def main():
     NUM["fig7"] = {"types": n7, "cells_all": cells_all, "star_all": star_all, "dstar_all": dstar_all, "chance": exp_t, "agents_note": {t: A[t]["note"] for t in types}}
     print("그림 7 %.1fs" % (time.time() - t0))
 
-    # ================= 8. 탐지 한계 =================
+    # ================= 8. 최소 탐지 효과 =================
     i12, i3 = HZ.index(12), HZ.index(3)
     ids8 = [i for i in lp.AGENTS if any(i in A[t]["main"] for t in types)]
     sd12 = {i: float(tr(i, mser(obs(i))).diff(12).loc[x0:].dropna().std()) for i in ids8}
@@ -688,7 +688,7 @@ def main():
                                       for o in A[t]["main"]} for t in types}}
     print("그림 8 %.1fs" % (time.time() - t0))
 
-    # ================= 9. 세 번의 큰 사건 뒤 경로 =================
+    # ================= 9. 세 번의 큰 사건 후 경로 =================
     KS = list(range(-3, 13))
     ECOL = {"2008": GRAY, "2020": BLUE, "2022": ORANGE}
     P9 = {i: {} for i in AGt}

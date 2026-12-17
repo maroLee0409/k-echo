@@ -5,7 +5,7 @@ DESIGN.md §9 단계 3, §10의 엔진에 넣는 사건 목록.
 id를 주면 그 시리즈만(예: ev_us_mp ev_us_mp_pure ev_us_mp_info ev_us_mp_kappa), 없으면 전부. 모르는 id는 종료 코드 2.
 DB: 환경변수 KECHO_DB, 없으면 <저장소>/data/kecho.sqlite
 기간 = 'YYYY-MM-DD'(출처 자체 달력의 사건 날짜, 주말 날짜도 그대로), 값 = 사건 크기(SOURCES의 unit).
-받은 파일은 메모리에서만 읽고 디스크에 저장하지 않는다. 같은 사이트 요청 사이에는 GAP초를 둔다.
+내려받은 파일은 메모리에서만 읽고 디스크에 저장하지 않는다. 같은 사이트 요청 사이에는 GAP초를 둔다.
 """
 import csv
 import datetime
@@ -33,7 +33,7 @@ GEO_SD_WINDOW = ("2000-01-01", "2019-12-31")   # ev_geo 표준화에 쓰는 고�
 # ponytail: ZERO_MISSING 밖의 모든 계열(ev_us_mp*, ev_eu_mp, ev_energy, ev_jp_mp, ev_kr_mp, ev_geo)은 출처에서 빠지거나
 # 날짜가 바뀐 사건이 DB에 남는다(추가 전용).
 # 개선: ZERO_MISSING에 넣어 0.0으로 덮는다(크기 0은 관측치라 사건 목록 대신 별도 표식이 필요하다).
-ZERO_MISSING = ("ev_trade",)   # 이번에 받은 목록에 없는 저장된 날짜는 0.0(= 사건 아님)으로 덮는다(행은 지우지 않는다)
+ZERO_MISSING = ("ev_trade",)   # 이번에 내려받은 목록에 없는 저장된 날짜는 0.0(= 사건 아님)으로 덮는다(행은 지우지 않는다)
 UA = "Mozilla/5.0 (compatible; data-fetch/1.0)"
 TIMEOUT = 60
 MAX_BYTES = 8 * 1024 * 1024   # 가장 큰 응답: 일본 재무성 CSV·GPR .dta 약 1.6MB, 한국은행 연도 페이지 약 1.1MB
@@ -43,7 +43,7 @@ KAENZIG_URL = "https://raw.githubusercontent.com/dkaenzig/oilsupplynews/master/o
 JK_URL = "https://raw.githubusercontent.com/marekjarocinski/jkshocks_update_ecb/main/shocks_ecb_mpd_me_d.csv"
 JKFED_URL = "https://raw.githubusercontent.com/marekjarocinski/jkshocks_update_fed/main/shocks_fed_jk_t.csv"
 JKFED_SRC_URL = "https://raw.githubusercontent.com/marekjarocinski/jkshocks_update_fed/main/source_data/fomc_surprises_jk.csv"
-FED_QUIET_END = "02:30"   # 미 동부 이 시각 이하의 발표는 한국 종가 창 규칙(events.py next_day)이 성립하지 않는다
+FED_QUIET_END = "02:30"   # 미 동부 이 시각 이하의 발표는 한국 종가 윈도우 규칙(events.py next_day)이 성립하지 않는다
 BOJ_URL = "https://www.boj.or.jp/en/mopo/mpmdeci/state_{year}/index.htm"
 MOF_URLS = ["https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/historical/jgbcme_all.csv",
             "https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/jgbcme.csv"]   # 뒤(이번 달)가 우선
@@ -180,7 +180,7 @@ def parse_jk(text):
 
 def jk_fed_rows(text, *cols):
     """JK 연준 충격 CSV(열 start와 cols) → 행 목록. 모든 행의 start가 'YYYY-MM-DD HH:MM'(미 동부)이고 시각이 02:30보다
-    늦어야 한다(events.py의 창 규칙 전제). 어긋나는 행이 하나라도 있으면 예외."""
+    늦어야 한다(events.py의 윈도우 규칙 전제). 어긋나는 행이 하나라도 있으면 예외."""
     rows = list(csv.DictReader(io.StringIO(text)))
     if not rows or not {"start", *cols} <= set(rows[0]):
         raise ValueError("JK 연준 CSV 열이 예상과 다르다: %r" % (list(rows[0]) if rows else None))
@@ -211,7 +211,7 @@ def parse_jk_fed(text, col):
 
 
 def parse_jk_kappa(shocks, source):
-    """충격 CSV(pc1)와 발표 30분 창 변화 CSV(TFUT02, start는 초까지)를 start 앞 16자로 맞붙여, FROM 이후 발표 단위로
+    """충격 CSV(pc1)와 발표 30분 윈도우 변화 CSV(TFUT02, start는 초까지)를 start 앞 16자로 맞붙여, FROM 이후 발표 단위로
     TFUT02를 상수와 pc1에 회귀 → ({마지막 발표의 달: 기울기}, n, R²). ingest.parse_kappa와 같다."""
     rows = jk_fed_rows(shocks, "pc1")
     src = list(csv.DictReader(io.StringIO(source)))
@@ -254,8 +254,8 @@ def parse_mof(text):
 def decision_changes(dates, obs):
     """결정일마다 그날 값 − 그 전 마지막 관측값 → ({결정일: 변화}, [뺀 결정일]).
     그날 관측이 없거나 그 전 관측이 없는 결정일은 뺀다."""
-    # ponytail: 발표 시각은 모른다. 그날 금리 마감(일본 15:00 기준가, 한국 장 마감) 뒤에 나온 결정은 반응이
-    # 다음 날로 밀려 여기서 놓친다. 개선: 발표 시각을 모아 마감 뒤 발표는 다음 관측일 변화를 쓴다.
+    # ponytail: 발표 시각은 모른다. 그날 금리 마감(일본 15:00 기준가, 한국 장 마감) 후에 나온 결정은 반응이
+    # 다음 날로 밀려 여기서 놓친다. 개선: 발표 시각을 모아 마감 후 발표는 다음 관측일 변화를 쓴다.
     days = sorted(obs)
     pos = {d: i for i, d in enumerate(days)}
     out, dropped = {}, []
@@ -270,7 +270,7 @@ def decision_changes(dates, obs):
 
 def parse_tariffs(data):
     """연방관보 documents.json → ({서명일: 1.0}, 쓴 문서 수). issues.classify('fedreg')가 decision인 문서만,
-    정정·재게재(REPUBLISHED)와 서명일 없는 문서는 뺀다. 응답이 잘렸으면(count > 받은 수) 예외."""
+    정정·재게재(REPUBLISHED)와 서명일 없는 문서는 뺀다. 응답이 잘렸으면(count > 내려받은 수) 예외."""
     p = json.loads(data)
     rs = p["results"]
     if p["count"] > len(rs):
@@ -283,9 +283,9 @@ def parse_tariffs(data):
 
 def gpr_innovation(level, start=FROM, sd_window=GEO_SD_WINDOW):
     """일별 지수 pd.Series(DatetimeIndex) → {start 이후 날짜: (값 − 직전 30일(달력) 평균) / 고정 구간의 표준편차}.
-    평균 창은 [t−30일, t), 그 안의 관측만. 표준편차(ddof 1)는 sd_window(양끝 포함) 안의 차이에서만 구하므로
+    평균 윈도우는 [t−30일, t), 그 안의 관측만. 표준편차(ddof 1)는 sd_window(양끝 포함) 안의 차이에서만 구하므로
     새 날이 붙어도 지난 날의 값은 바뀌지 않는다(출처가 과거 지수를 고치지 않는 한)."""
-    # ponytail: 구간 밖(2020년 이후)의 변동성 변화는 반영하지 않는다. 구간을 바꾸면 모든 값이 새 vintage로 쌓인다.
+    # ponytail: 구간 밖(2020년 이후)의 변동성 변화는 반영하지 않는다. 구간을 바꾸면 모든 값이 새 vintage로 저장된다.
     s = level.sort_index().astype(float)
     diff = (s - s.rolling("30D", closed="left").mean())[s.index >= start].dropna()
     sd = diff[(diff.index >= sd_window[0]) & (diff.index <= sd_window[1])].std()
@@ -367,13 +367,13 @@ def build_us_kappa(get, key):
     return obs, n, [], "R² %.3f" % r2
 
 
-BUILDERS = {   # 시리즈 → build(get, key) → ({날짜: 값}, 받은 사건 수, [값을 못 만든 사건 날짜][, 출력에 덧붙일 설명])
+BUILDERS = {   # 시리즈 → build(get, key) → ({날짜: 값}, 수집한 사건 수, [값을 못 만든 사건 날짜][, 출력에 덧붙일 설명])
     "ev_energy": lambda get, key: whole(parse_energy(get(KAENZIG_URL))),
     "ev_eu_mp": lambda get, key: whole(parse_jk(get(JK_URL).decode("utf-8-sig"))),
     "ev_us_mp": lambda get, key: whole(parse_jk_fed(get(JKFED_URL).decode("utf-8-sig"), "pc1")),
     "ev_us_mp_pure": lambda get, key: whole(parse_jk_fed(get(JKFED_URL).decode("utf-8-sig"), "MP_median")),
     "ev_us_mp_info": lambda get, key: whole(parse_jk_fed(get(JKFED_URL).decode("utf-8-sig"), "CBI_median")),
-    "ev_us_mp_kappa": build_us_kappa,   # {마지막 발표 달: 발표 30분 창 2년물 변화(TFUT02) ~ pc1 기울기}, 사건 수 자리 = 회귀 n
+    "ev_us_mp_kappa": build_us_kappa,   # {마지막 발표 달: 발표 30분 윈도우 2년물 변화(TFUT02) ~ pc1 기울기}, 사건 수 자리 = 회귀 n
     "ev_jp_mp": build_jp,
     "ev_kr_mp": build_kr,
     "ev_trade": build_trade,
@@ -382,7 +382,7 @@ BUILDERS = {   # 시리즈 → build(get, key) → ({날짜: 값}, 받은 사건
 
 
 def run(con, builders=BUILDERS, key=None, get=fetch):
-    """시리즈마다 받아 저장하고 한 줄 출력. 실패는 그 시리즈만 건너뛴다. 하나라도 실패하면 1, 아니면 0."""
+    """시리즈마다 내려받아 저장하고 한 줄 출력. 실패는 그 시리즈만 건너뛴다. 하나라도 실패하면 1, 아니면 0."""
     con.execute(SCHEMA)
     vintage = datetime.date.today().isoformat()
     cache, fetch_get = {}, get

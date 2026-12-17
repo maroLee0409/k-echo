@@ -38,7 +38,7 @@ interface Props {
   update: (p: Partial<UrlState>) => void
   toScenario: () => void
   closeIssue: () => void
-  jump: boolean // 일정 탭에서 왔다: 자료가 그려지면 유형별 과거 반응으로 이동하고 신호를 지운다
+  jump: boolean // 일정 탭에서 왔다: 데이터가 그려지면 유형별 과거 반응으로 이동하고 신호를 지운다
   onJumped: () => void
 }
 

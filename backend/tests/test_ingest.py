@@ -113,7 +113,7 @@ def test_parse_ecos():
 
 
 def test_ecos_paging():
-    """ECOS_PAGE행씩 list_total_count까지 이어 받는다. 행 수가 맞지 않거나 전체 수가 바뀌면 예외."""
+    """ECOS_PAGE행씩 list_total_count까지 이어 내려받는다. 행 수가 맞지 않거나 전체 수가 바뀌면 예외."""
     assert ingest.ECOS_PAGE == 1000
     pairs = daily(2345)
     get, seen = pager(pairs)
@@ -142,7 +142,7 @@ def test_parse_fred():
     assert "같은 기간" in raises(parse_fred, head + "2026-09-01,3.5\n2026-09-02,3.6\n", "GS2")  # 일간 계열
     day = "observation_date,DFF\n1999-12-31,5.0\n2000-01-01,5.5\n2000-01-03,.\n2026-11-19,3.87\n2026-11-20,3.88\n2026-11-23,\n"
     assert parse_fred(day, "DFF/D") == {"2000-01-01": 5.5, "2026-11-19": 3.87, "2026-11-20": 3.88}  # 날짜 그대로, 2000-01-01부터
-    assert "같은 기간" in raises(parse_fred, day, "DFF")                         # 같은 자료라도 월간 코드면 예외
+    assert "같은 기간" in raises(parse_fred, day, "DFF")                         # 같은 데이터라도 월간 코드면 예외
     assert "같은 기간" in raises(parse_fred, day + "2026-11-20,3.9\n", "DFF/D")  # 같은 날 2행
     assert "형식" in raises(parse_fred, day, "DGS2/D")                           # 머리글 = 코드의 ID 부분
     assert all((c + "/M").split("/")[1] in ingest.FRED_CYCLE for src, c, _ in SERIES.values() if src == "fred")
@@ -254,7 +254,7 @@ def test_ecos_fetch_pages():
 
 
 def test_main_args():
-    """main: 모르는 id는 받기 전에 한 줄 오류와 종료 코드 2(DB를 만들지 않는다)."""
+    """main: 모르는 id는 내려받기 전에 한 줄 오류와 종료 코드 2(DB를 만들지 않는다)."""
     import tempfile
     out, old = io.StringIO(), os.environ.get("KECHO_DB")
     real = ingest.refresh

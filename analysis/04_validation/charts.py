@@ -1,10 +1,10 @@
-"""4단계 검증 장치: 기준 전망(BVAR 대 VAR·무변화), 사건 반응의 표본 밖 검증, 기간 안정성, 월간 국지투영의 표본 밖 평가.
+"""4단계 검증 장치: 기준 전망(BVAR 대 VAR·무변화), 사건 반응의 표본 외 검증, 기간 안정성, 월간 국소투영의 표본 외 평가.
 그림 10장과 numbers.json.
 
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels --with scipy python -B analysis/04_validation/charts.py \
       [--artifact 모형산출물_id]
-기본은 data/models/current. 시작할 때 확장 창 전망을 다시 만들어 산출물 validation의 RMSE와 1e-5 안에서, 사건 기울기 경로 끝값을
+기본은 data/models/current. 시작할 때 확장 윈도우 전망을 다시 만들어 산출물 validation의 RMSE와 1e-5 안에서, 사건 기울기 경로 끝값을
 산출물 main 평균과 1e-5 안에서 대조하고 다르면 비정상 종료한다. DB와 산출물은 읽기만 한다.
 """
 import argparse
@@ -88,7 +88,7 @@ def tl(t):
     return "없음" if t >= 1e5 else "%g" % t
 
 
-# ---------- 기준 전망: 확장 창 전망 다시 만들기 (validate.evaluate와 같은 틀) ----------
+# ---------- 기준 전망: 확장 윈도우 전망 다시 만들기 (validate.evaluate와 같은 틀) ----------
 def design(y, idx, p):
     return y[p:], np.column_stack([y[p - j:len(y) - j] for j in range(1, p + 1)] + [np.ones(len(y) - p), dummies(idx[p:])])
 
@@ -105,7 +105,7 @@ def ar_sigma(y, p):
 
 
 def log_ml(Y, X, y, p, lam, tau, sig):
-    """닫힌 식 주변우도(상수 제외): 자료+더미 결합 적분 − 더미 적분. 상수·월 더미에는 거의 평탄한 더미(1e-4)."""
+    """닫힌 식 주변우도(상수 제외): 데이터+더미 결합 적분 − 더미 적분. 상수·월 더미에는 거의 평탄한 더미(1e-4)."""
     k, m = y.shape[1], X.shape[1] - y.shape[1] * p
     mu = y[:p].mean(0)
     Yd = np.vstack([np.diag(sig) / lam, np.zeros((k * (p - 1), k)), np.diag(sig), np.diag(mu) / tau, np.zeros((m, k))])
@@ -154,7 +154,7 @@ def origins(raw, spec, full):
     return R
 
 
-# ---------- 사건: 표본 밖 기울기 경로, 시점을 모르는 구조변화 검정 ----------
+# ---------- 사건: 표본 외 기울기 경로, 시점을 모르는 구조변화 검정 ----------
 def slope(z, y, tr):
     """학습 사건 tr로 y = a + b·z를 OLS. → (b, HC1 표준오차)."""
     zt, yt = z[tr], y[tr]
@@ -166,7 +166,7 @@ def slope(z, y, tr):
 
 
 def us_paths(raw, spec, kappa, outs):
-    """us_mp 주 표본의 사건 i마다 학습 사건(창이 i의 pre 전에 끝난 앞선 사건)으로 추정한 기울기 × c, 표준오차 × |c|, 학습 수. k = 1.
+    """us_mp 주 표본의 사건 i마다 학습 사건(윈도우가 i의 pre 전에 끝난 이전 사건)으로 추정한 기울기 × c, 표준오차 × |c|, 학습 수. k = 1.
     끝값 = 모든 사건을 쓴 기울기 × c (산출물 main 평균과 대조용)."""
     _, sid, method, rule, start, _ = ev.TYPES["us_mp"]
     assert rule == "next_day"
@@ -189,12 +189,12 @@ def us_paths(raw, spec, kappa, outs):
     return out
 
 
-REPS = 1999   # 최소 p = 1/2000. 60칸 본페로니 기준(0.05/60)보다 작아야 그 기준을 넘을 수 있다
+REPS = 1999   # 최소 p = 1/2000. 60개 조합 본페로니 기준(0.05/60)보다 작아야 그 기준을 넘을 수 있다
 
 
 def sup_wald(y, z, rng, reps=REPS, trim=0.15):
     """기울기 분할의 sup-Wald(HC1)과 고정 회귀변수 야생 부트스트랩 p값. 분할 후보 = 사건 순서의 15~85%.
-    부트스트랩 반복을 행렬로 한꺼번에 풀어(식은 m2_events.py의 hc1_t와 같다) 60칸을 짧게 돌린다."""
+    부트스트랩 반복을 행렬로 한꺼번에 풀어(식은 m2_events.py의 hc1_t와 같다) 60개 조합을 짧게 돌린다."""
     ok = ~np.isnan(y)
     y, z = y[ok], z[ok]
     n = len(y)
@@ -216,7 +216,7 @@ def sup_wald(y, z, rng, reps=REPS, trim=0.15):
     return float((1 + (boot >= ts[k]).sum()) / (reps + 1))
 
 
-# ---------- 월간 국지투영: 충격 항을 넣은 식 대 뺀 식의 표본 밖 평가 (m4_lp.py와 같다) ----------
+# ---------- 월간 국소투영: 충격 항을 넣은 식 대 뺀 식의 표본 외 평가 (m4_lp.py와 같다) ----------
 def hac_t(f, L):
     f = np.asarray(f)
     n = len(f)
@@ -274,7 +274,7 @@ def grouped(blocks):
 
 
 def heat(ax, M, cols, center, lim, rows=None, marks=None, fmt="%.2f", pos=None, heads=(), fs=8.5):
-    """칸 색 = 발산(파랑 = center보다 낮음, 빨강 = 높음), 글 = 값 + 표시. 값이 None·NaN이면 흰 칸에 —."""
+    """셀 색 = 발산(파랑 = center보다 낮음, 빨강 = 높음), 글 = 값 + 표시. 값이 None·NaN이면 흰 셀에 —."""
     pos = list(range(len(M))) if pos is None else pos
     for i, y0 in enumerate(pos):
         for j in range(len(cols)):
@@ -335,7 +335,7 @@ def main():
     SRC_A = f"자료: K-Echo 모형 산출물 {mid}. 유형별 원자료 출처는 산출물에 있다"
     NUM = {"artifact": mid, "data_asof": when, "generated_by": "analysis/04_validation/charts.py"}
 
-    # ---- 확장 창 전망 다시 만들고 산출물과 대조 ----
+    # ---- 확장 윈도우 전망 다시 만들고 산출물과 대조 ----
     raw = load_panel(con, V, when)
     full = assemble(raw)[0]
     R = origins(raw, spec, full)
@@ -351,11 +351,11 @@ def main():
     print("산출물 전망 재계산 일치 %.1fs" % (time.time() - t0))
     ok = ~np.isnan(act)
     cov = lambda lo, hi: np.where(ok, (lo <= act) & (act <= hi), 0).sum(0) / ok.sum(0)   # noqa: E731
-    VI = np.array(R["vint"])   # (원점, 4, 지평, 변수)
+    VI = np.array(R["vint"])   # (원점, 4, 시계, 변수)
     cv = {"var68": cov(VI[:, 0], VI[:, 1]), "var90": cov(VI[:, 2], VI[:, 3]), "bvar68": SA["cover68"], "bvar90": SA["cover90"]}
     rm = lambda f: np.sqrt(np.nanmean((f - act) ** 2, axis=0))   # noqa: E731
     gs = {c: gm(rm(f) / rm(fc["rw"])) for c, f in R["grid"].items()}
-    ratio_rw, ratio_var = SA["ratio"]["rw"], SA["ratio"]["var"]   # BVAR ÷ 그 모형, (지평, 변수)
+    ratio_rw, ratio_var = SA["ratio"]["rw"], SA["ratio"]["var"]   # BVAR ÷ 그 모형, (시계, 변수)
     var_rw = SA["rmse"]["var"] / SA["rmse"]["rw"]
     n_or, o_first, o_last = len(act), R["E"][0], R["E"][-1]
 
@@ -388,7 +388,7 @@ def main():
         for o in (target, *outs):
             y = lp.series(o, raw_e, mon, idx)
             LPO[(t, o)] = [lp_cell(y, s, h, idx, exm) for h in lp.TABLE]
-    print("월간 국지투영 평가 %.1fs" % (time.time() - t0))
+    print("월간 국소투영 평가 %.1fs" % (time.time() - t0))
 
     types = [t for t in TN if t in E["types"] and "oos" in E["types"][t]]
     same = {t: E["types"][t]["rule"] == "same_day" for t in types}
@@ -497,7 +497,7 @@ def main():
     ci, cj = LAMS.index(kb["lambda"]), TAUS.index(kb["tau"])
     gmin = np.unravel_index(G.argmin(), G.shape)
     assert G.min() < G[ci, cj], (G.min(), G[ci, cj])
-    assert (np.diff(G, axis=0) > 0).all() and tuple(gmin) == (0, 0), (G.round(3).tolist(), gmin)   # λ가 작을수록 작고, 최솟값은 가장 작은 λ·τ 칸
+    assert (np.diff(G, axis=0) > 0).all() and tuple(gmin) == (0, 0), (G.round(3).tolist(), gmin)   # λ가 작을수록 작고, 최솟값은 가장 작은 λ·τ 셀
     title = nb(f"더 강하게 축소할수록 RMSE가 낮아진다: 고른 값(λ {kb['lambda']:g}, τ {kb['tau']:g})은 {G[ci, cj]:.3f}, 격자에서 가장 좋은 값은 {G.min():.3f}(λ {LAMS[gmin[0]]:g}, τ {tl(TAUS[gmin[1]])})")
     sub = (f"왼쪽: λ(Minnesota 축소 강도) × τ(계수 합 축소 강도) 격자의 rw 대비 RMSE 비율, 기하평균(32개 조합, 전체 대상, p = 6). 테두리\u00a0=\u00a0제품 고정값. "
            f"사후에 가장 좋은 값으로 바꾸면 표본 외 평가가 오염되므로 고정값을 유지했다. 가운데: 원점마다 주변우도가 가장 큰 조합. 오른쪽: 시차\u00a0p. " + sub_b)
@@ -528,7 +528,7 @@ def main():
                    "picks": {f"lambda {l:g} tau {tl(t)}": n for (l, t), n in Counter(R["pick"]).most_common()},
                    "p_compare": {f"p{p}": v for p, v in zip((3, 6, 12), pv)}}
 
-    # ================= 5. 구간 적중률 =================
+    # ================= 5. 예측구간 포함률 =================
     b_m, v12, b12 = float(cv["bvar68"].mean()), float(cv["var68"][3].mean()), float(cv["bvar68"][3].mean())
     assert abs(b_m - 0.68) < 0.03 and v12 < 0.65 and v12 < b12, (b_m, v12, b12)
     title = nb(f"BVAR의 68% 예측구간 포함률은 평균 {b_m:.2f}로 명목값 0.68에 가깝고, VAR은 12개월 앞에서 평균 {v12:.2f}로 구간이 좁아 포함률이 낮다")
@@ -579,7 +579,7 @@ def main():
     fig.savefig(out("06_forecast_paths.png"))
     NUM["fig6"] = {"ratio_12_kr_cpi": rc, "ratio_12_kr_fx": rf, "origins_december": list(R["paths"])}
 
-    # ================= 7. 미국 통화정책 표본 밖 검증 히트맵 =================
+    # ================= 7. 미국 통화정책 표본 외 검증 히트맵 =================
     cu = Tus["oos"]["cells"]
     grp = {}
     for o, m in E["outcomes"].items():
@@ -677,7 +677,7 @@ def main():
                    "t": {o: Tm[i] for i, o in enumerate(order)}, "sup_p": {o: [sup_p[(o, j)] for j in range(len(HZ))] for o in order},
                    "path_end": {s: P9[s]["end"] for s in PO}, "path_n": {s: len(P9[s]["rows"]) for s in PO}}
 
-    # ================= 10. 월간 국지투영 표본 밖 =================
+    # ================= 10. 월간 국소투영 표본 외 =================
     TB, HI = lp.TABLE, {"energy": "kr_cpi", "us_mp": "kr_rate"}
     en_r = [c[0] for o in ("kr_impp", "kr_cpi") for c in LPO[("energy", o)] if c]
     en_lt = sum(r < 1 for r in en_r)

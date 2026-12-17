@@ -33,7 +33,7 @@ SPEC = {
     # 2020-03~2020-12: 원자료 작성자가 MPS_ORTH를 계산하지 않고 쓰지 말라고 권고한 구간.
     "instrument_exclude": [["2008-07", "2009-06"], ["2020-03", "2020-12"]],
     "with_crisis_exclude": [["2020-03", "2020-12"]],  # 비교 블록 with_crisis의 제외 구간(위기 구간 포함 = 2차 결과)
-    "kappa": "us_mps_kappa",     # 정규화 상수: 발표 30분 창 2년물 변화를 도구에 회귀한 기울기
+    "kappa": "us_mps_kappa",     # 정규화 상수: 발표 30분 윈도우 2년물 변화를 도구에 회귀한 기울기
     "maxlags": 6,
     "ic": "aic",
     "horizons": 12,
@@ -43,11 +43,11 @@ SPEC = {
     "boot_block": 20,            # 이동 블록 길이(개월)
     "boot_reps": 1000,
     "boot_seed": 0,
-    "bvar": {"lags": 6, "lambda": 0.2, "tau": 1.0},   # 기준 전망 BVAR: 시차, Minnesota 전체 조임, 계수 합 사전분포 조임
+    "bvar": {"lags": 6, "lambda": 0.2, "tau": 1.0},   # 기준 전망 BVAR: 시차, Minnesota 전체 축소 강도, 계수 합 사전분포 축소 강도
     "split": "2014-12",          # 기간별 안정성: 이 달부터를 뒤 기간으로 본다(기준 전망 검증의 첫 원점과 같은 달)
 }
 DIGITS = 6
-ARTIFACT_SCHEMA = 11 # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과 변수 12개와 주체 묶음, 5 = 월간 국지투영 블록 monthly_lp, 6 = 기준 전망 BVAR, 검증의 DM, 사건 연구의 표본 밖 검증·기간별 안정성, 7 = 새 묶음(시장 + 가계·기업·정부·국민)과 월간 주체 지표, 8 = echo 블록(유사 사건 검색), 9 = 큰 움직임 블록, 10 = 글 이웃(text), 11 = 큰 움직임의 아무 날 모형(big.plain)과 사건의 p_plain). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
+ARTIFACT_SCHEMA = 11 # 아티팩트 형식(2 = event_study 블록, 3 = event_studies 블록 추가, 4 = 결과변수 12개와 경제주체 분류, 5 = 월간 국소투영 블록 monthly_lp, 6 = 기준 전망 BVAR, 검증의 DM, 사건 연구의 표본 외 검증·기간별 안정성, 7 = 새 분류 체계(시장 + 가계·기업·정부·국민)와 월간 경제주체 지표, 8 = echo 블록(유사 사건 검색), 9 = 큰 폭 변동 블록, 10 = 텍스트 기반 유사 사건(text), 11 = 큰 폭 변동의 전체 관측일 모형(big.plain)과 사건의 p_plain). API는 schema가 이 값이 아닌 아티팩트를 받지 않는다
 ASSUMPTIONS = [  # 화면에 명시할 가정(아티팩트 assumptions)
     "선형·대칭: +25bp와 −25bp는 부호만 반대이고 50bp는 25bp의 2배다. 큰 충격이나 위기 국면의 비선형성은 잡지 못한다.",
     "입력은 예상 밖 성분이다: FOMC 발표 직후 30분간 2년물 금리가 움직인 폭(bp). 시장이 이미 반영한 인상은 충격 0이다.",
@@ -85,7 +85,7 @@ def response(res, z, spec, kappa):
     """외부 도구 식별 정규화 IRF (h+1, 변수). z = res.resid 행에 맞춘 도구 값(없는 달 NaN, 0은 관측치).
 
     당월 영향 s = (shock_size / kappa)·Cov(u, z) / Var(z): z가 있는 달에서, 그 표본 평균을 빼고 계산.
-    kappa = 도구 1단위가 발표 창에서 2년물을 움직이는 폭이라, 충격 = 발표 창에서 2년물을 shock_size만큼
+    kappa = 도구 1단위가 발표 윈도우에서 2년물을 움직이는 폭이라, 충격 = 발표 윈도우에서 2년물을 shock_size만큼
     움직이는 서프라이즈. 월평균 shock 변수의 당월 반응은 고정되지 않는다. IRF_h = Φ_h s (축약형 MA 표현).
     """
     ok = ~np.isnan(z)
@@ -133,7 +133,7 @@ def bootstrap(res, df, z, spec, kappa):
     U, Z = resample(res.resid, z, spec["boot_block"], spec["boot_reps"], np.random.default_rng(spec["boot_seed"]))
     fixed = dict(spec, maxlags=res.k_ar, ic=None)
     # ponytail: kappa는 고정값으로 둔다(발표 단위 회귀의 표본 오차, 상대 약 6%를 구간에서 뺀다).
-    # 개선: 발표 자료도 함께 재표본해 복제마다 kappa를 다시 추정.
+    # 개선: 발표 데이터도 함께 재표본해 복제마다 kappa를 다시 추정.
     return np.array([response(fit(pd.DataFrame(y, index=df.index), fixed), zb, spec, kappa)
                      for y, zb in zip(rebuild(res, df, U, spec), Z)])
 
@@ -146,7 +146,7 @@ def bands(draws):
 
 def identify(res, df, z, spec, kappa):
     """외부 도구 식별. z = df 행에 맞춘 도구 값(없으면 NaN). (정규화 IRF 점추정, 구간 dict, 식별 정보 dict).
-    식별 표본 = VAR 잔차와 도구 값이 둘 다 있는 달. 월간 1단계(나누는 값이 아니라 월간 자료가 말해 주는
+    식별 표본 = VAR 잔차와 도구 값이 둘 다 있는 달. 월간 1단계(나누는 값이 아니라 월간 데이터가 말해 주는
     정도의 진단)의 robust F < 10이면 경고."""
     zr = z[res.k_ar:]
     ok = ~np.isnan(zr)
@@ -177,7 +177,7 @@ def baseline(res, df, spec):
     ex = dummies(fut) if spec["seasonal_dummies"] else None
     y0 = df.to_numpy()[-res.k_ar:]
     # ponytail: 구간은 충격 MSE만 반영하고 계수 추정 오차는 뺀다(statsmodels는 exog가 있으면 'auto' 미지원).
-    # 필요하면 부트스트랩 전망 구간으로 교체.
+    # 필요하면 부트스트랩 예측구간으로 교체.
     mean, lo68, hi68 = res.forecast_interval(y0, steps, alpha=0.32, exog_future=ex)
     _, lo90, hi90 = res.forecast_interval(y0, steps, alpha=0.10, exog_future=ex)
     return [str(p) for p in fut], mean, lo68, hi68, lo90, hi90
@@ -199,8 +199,8 @@ def instrument(zd, idx, ranges):
 
 def version(spec, df, zs, kappa, daily, meta=None, monthly=None):
     """sha256(스펙 + 패널 값 + 블록별로 쓴 도구 값(제외 후) + (kappa 달, kappa) + 사건 연구 원자료 daily(일별 결과
-    시리즈와 모든 사건 계열) + panel.py·model.py·validate.py·events.py·lp.py·bvar.py·echo.py·big.py·embed.py·series.py 소스 + 월간 국지투영이 읽은 월간 원자료 monthly(있으면) + meta(있으면: 사건 계열의 표시 이름·출처와
-    이슈 검토 반영, 유사 사건 검색이 읽은 분기 원자료 qtr, 글 이웃이 읽은 임베딩·발표문의 해시 text)) 앞 12자리."""
+    시리즈와 모든 사건 계열) + panel.py·model.py·validate.py·events.py·lp.py·bvar.py·echo.py·big.py·embed.py·series.py 소스 + 월간 국소투영이 읽은 월간 원자료 monthly(있으면) + meta(있으면: 사건 계열의 표시 이름·출처와
+    이슈 검토 반영, 유사 사건 검색이 읽은 분기 원자료 qtr, 텍스트 기반 유사 사건이 읽은 임베딩·발표문의 해시 text)) 앞 12자리."""
     h = hashlib.sha256(json.dumps(spec, sort_keys=True).encode())
     h.update(df.to_csv().encode())
     h.update(repr([z.tolist() for z in zs]).encode())
@@ -249,11 +249,11 @@ def build(con, when=None, spec=SPEC):
         pmean_pre, pband_pre, ident_pre = identify(res_pre, pre, z[:len(pre)], spec, kd[kp])
     daily = events.load(con, when)
     adjusted, reviewed = events.apply(daily, events.review(con))  # 이슈 검토(승인·기각)를 사건 목록에 반영
-    monthly = lp.load(con, when)  # 월간 국지투영이 읽는 월간 원자료
+    monthly = lp.load(con, when)  # 월간 국소투영이 읽는 월간 원자료
     qtr = echo.load(con, when)  # 유사 사건 검색이 읽는 분기 원자료
-    ech = echo.block(adjusted, monthly, qtr)  # 유사 사건 검색(사건 유형 6개, 이웃 뒤의 기록과 과거 검증)
-    embed.attach(ech)  # 글 이웃(8단계): 사건마다 tx·doc·lead와 ech["text"]를 적는다. 글 폴더가 없으면 전부 None
-    ech["big"] = big.block(ech, adjusted)  # 큰 움직임(7단계): 이웃 사건마다 "b"를 적고 걸어가며 맞춘 검증을 싣는다
+    ech = echo.block(adjusted, monthly, qtr)  # 유사 사건 검색(사건 유형 6개, 유사 사건 후의 기록과 표본 외 검증)
+    embed.attach(ech)  # 텍스트 기반 유사 사건(8단계): 사건마다 tx·doc·lead와 ech["text"]를 적는다. 텍스트 폴더가 없으면 전부 None
+    ech["big"] = big.block(ech, adjusted)  # 큰 폭 변동(7단계): 유사 사건 검색의 사건마다 "b"를 적고 워크포워드로 추정한 검증을 수록한다
     kappa_d = events.latest(daily)  # 일별 사건 연구의 환산 배수(JK 발표별 회귀). 월간 식별의 kd[kp]와 다르다
     return {
         "version": version(spec, df, (z, zc), (kp, kd[kp]), daily,
@@ -293,8 +293,8 @@ def build(con, when=None, spec=SPEC):
         },
         "event_study": events.block(adjusted, spec, kappa_d),  # 일별 사건 연구(같은 제외 구간, 일별 kappa, 경고도 따로)
         "event_studies": events.studies(adjusted, spec, kappa_d, reviewed),  # 유형별(us_mp = event_study와 같은 숫자)
-        "monthly_lp": lp.block(adjusted, monthly, spec, kappa_d),  # 월간 국지투영(유형 energy·us_mp)
-        "echo": ech,  # 유사 사건 검색 + 큰 움직임(big)
+        "monthly_lp": lp.block(adjusted, monthly, spec, kappa_d),  # 월간 국소투영(유형 energy·us_mp)
+        "echo": ech,  # 유사 사건 검색 + 큰 폭 변동(big)
         "validation": evaluate(load(con, spec["variables"], when), spec),  # 기준 전망의 표본 외 평가(경고도 따로)
     }
 
@@ -400,13 +400,13 @@ def main():
             ("비교: 위기 구간 포함(with_crisis) 외부 도구 식별: 점추정 [68% 구간]", crisis["irf"], band),
             ("비교: 촐레스키 재귀 식별: 평균 (SE)", art["irf_recursive"],
              lambda r, h: "%+.3f (%.3f)" % (r["mean"][h], r["se"][h]))):
-        print("\n%s 충격(외부 도구는 발표 창 2년물 +25bp, 재귀는 월평균 +25bp) 반응, %s" % (art["spec"]["shock"], title))
+        print("\n%s 충격(외부 도구는 발표 윈도우 2년물 +25bp, 재귀는 월평균 +25bp) 반응, %s" % (art["spec"]["shock"], title))
         print("%-8s %-18s" % ("", "단위") + "".join("%25s" % ("h=%d" % h) for h in hs))
         for v in art["spec"]["variables"]:
             print("%-8s %-18s" % (v, art["variables"][v]["unit"]) + "".join("%25s" % cell(irfs[v], h) for h in hs))
     ev = art["event_study"]
     for title, irfs, smp in (("주 표본", ev["irf"], ev["sample"]), ("위기 구간 포함", ev["irf_with_crisis"], ev["sample_with_crisis"])):
-        print("\n일별 사건 연구(%s): 발표 %d개 %s ~ %s (제외 %s), 발표 창 2년물 +25bp 서프라이즈의 k영업일 반응: 평균 (SE) n" % (
+        print("\n일별 사건 연구(%s): 발표 %d개 %s ~ %s (제외 %s), 발표 윈도우 2년물 +25bp 서프라이즈의 k영업일 반응: 평균 (SE) n" % (
             title, smp["n"], smp["start"], smp["end"], ", ".join("%s~%s" % tuple(r) for r in smp["exclude"])))
         print("%-12s %-18s" % ("", "단위") + "".join("%22s" % ("k=%d" % k) for k in ev["horizons"]))
         for o, r in irfs.items():

@@ -206,7 +206,7 @@ def test_boj_pdf():
     w, buf = PdfWriter(), io.BytesIO()
     w.add_blank_page(72, 72)
     w.write(buf)
-    assert tx.parse_boj_pdf(buf.getvalue()) == ("", "")   # 빈 쪽이라 글이 없다
+    assert tx.parse_boj_pdf(buf.getvalue()) == ("", "")   # 빈 쪽이라 텍스트가 없다
 
 
 def test_fedreg_text():
@@ -245,14 +245,14 @@ def test_collect_fed():
     pages = {tx.FED_CAL: b(no318), p28: b(FED_PAGE)}   # 03-18은 목록에 없다(못 찾음), 04-29는 목록에는 있는데 쪽이 없다(실패)
     tcon = sqlite3.connect(":memory:")
     get = fake(pages)
-    r = tx.collect(con, tcon, ["us_mp", "kr_mp"], get)   # kr_mp는 받지 않는다
+    r = tx.collect(con, tcon, ["us_mp", "kr_mp"], get)   # kr_mp는 수집하지 않는다
     assert list(r) == ["us_mp"]
     assert r["us_mp"] == {"events": 3, "have": 1, "new": 1, "missing": ["2026-03-18"], "failed": ["2026-04-29"]}   # 2000년 이전 사건은 뺀다
     d, seq, src, kind, url, title, text = rows(tcon, "us_mp")[0]
     assert (d, seq, src, kind, url) == ("2026-01-28", 0, "fed", "statement", p28) and title.startswith("Federal Reserve")
     assert len(text) >= tx.MIN_CHARS
     n = get.calls.count(p28)
-    r = tx.collect(con, tcon, ["us_mp"], get)   # 이미 있는 사건은 다시 받지 않는다
+    r = tx.collect(con, tcon, ["us_mp"], get)   # 이미 있는 사건은 다시 수집하지 않는다
     assert r["us_mp"]["new"] == 0 and r["us_mp"]["have"] == 1 and get.calls.count(p28) == n
     pages[p28] = b(FED_PAGE.replace("maintain", "raise"))
     r = tx.collect(con, tcon, ["us_mp"], get, force=True)   # --force는 그 사건의 행을 교체한다
@@ -288,7 +288,7 @@ def test_collect_ecb_boj_trade():
     e = rows(tcon, "eu_mp")
     assert [(x[1], x[2], x[3], x[4]) for x in e] == [(0, "ecb", "decision", dec), (1, "ecb", "intro", intro)]
     assert e[1][5] == "Introductory statement to the press conference (with Q&A)" and "Question" not in e[1][6]
-    # 일본: 2020-12-18은 HTML 한 건, 2020-05-22는 PDF(주소가 pages에 없어 받기 실패) + 짧은 HTML → 문서 하나라도 실패하면 사건 전체가 실패, 2020-10-29는 목록에 없다
+    # 일본: 2020-12-18은 HTML 한 건, 2020-05-22는 PDF(주소가 pages에 없어 내려받기 실패) + 짧은 HTML → 문서 하나라도 실패하면 사건 전체가 실패, 2020-10-29는 목록에 없다
     assert r["jp_mp"] == {"events": 3, "have": 1, "new": 1, "missing": ["2020-10-29"], "failed": ["2020-05-22"]}
     j = rows(tcon, "jp_mp")
     assert len(j) == 1 and j[0][:5] == ("2020-12-18", 0, "boj", "statement", boj + "/state_2020/k201218a.htm")
@@ -305,7 +305,7 @@ def test_collect_ecb_boj_trade():
 def test_collect_failures():
     con = evcon({"ev_jp_mp": {"2020-12-18": 0.01}, "ev_eu_mp": {"2024-01-25": 0.05}, "ev_trade": {"2025-04-29": 1.0}})
     tcon = sqlite3.connect(":memory:")
-    r = tx.collect(con, tcon, ["jp_mp", "eu_mp", "trade"], fake({}))   # 목록·API를 못 받는다 → 사건만 실패로 센다, 예외는 없다
+    r = tx.collect(con, tcon, ["jp_mp", "eu_mp", "trade"], fake({}))   # 목록·API를 못 내려받는다 → 사건만 실패로 센다, 예외는 없다
     assert [r[t]["failed"] for t in ("jp_mp", "eu_mp", "trade")] == [["2020-12-18"], ["2024-01-25"], ["2025-04-29"]]
     assert all(r[t]["new"] == 0 and r[t]["have"] == 0 and r[t]["missing"] == [] for t in r)
     assert tcon.execute("SELECT COUNT(*) FROM doc").fetchone() == (0,)
@@ -364,7 +364,7 @@ def test_boj_duplicate_and_fedreg_truncated():
     row = '<a href="/en/mopo/mpmdeci/state_2020/k201218a.htm">Statement on Monetary Policy&nbsp;</a>'
     assert len(tx.parse_boj_list(row + row)["2020-12-18"]) == 1
     con = evcon({"ev_trade": {"2025-04-29": 1.0}})
-    api = json.dumps({"count": 5, "results": []}).encode()   # 받은 수보다 count가 크면 잘린 것
+    api = json.dumps({"count": 5, "results": []}).encode()   # 내려받은 수보다 count가 크면 잘린 것
     with contextlib.redirect_stderr(io.StringIO()):
         r = tx.collect(con, sqlite3.connect(":memory:"), ["trade"], fake({tx.FEDREG_URL + "?" + urllib.parse.urlencode(tx.FEDREG_Q): api}))
     assert r["trade"]["failed"] == ["2025-04-29"] and r["trade"]["missing"] == []

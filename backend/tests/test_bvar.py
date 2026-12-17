@@ -17,7 +17,7 @@ K = 3
 
 
 def synth(T=150, seed=3):
-    """3변수 VAR(1) 합성 자료(2000-01~)."""
+    """3변수 VAR(1) 합성 데이터(2000-01~)."""
     rng = np.random.default_rng(seed)
     A = 0.5 * np.eye(K) + 0.1 * np.eye(K, k=-1)
     y = np.zeros((T, K))
@@ -103,7 +103,7 @@ def test_tight_prior_is_random_walk():
     assert np.abs(mean[0] - last).max() < 0.1 and np.abs(mean - last).max() < 0.6, np.abs(mean - last).max()
     free = spec_of(p=2, lam=1e6, tau=1e6, seasonal=False)
     loose = bvar.forecast(*bvar.fit(DF, free), DF, free)[1]
-    assert np.abs(loose[0] - last).max() > np.abs(mean[0] - last).max()   # 조임이 없으면 평균으로 되돌아가 첫 달부터 멀어진다
+    assert np.abs(loose[0] - last).max() > np.abs(mean[0] - last).max()   # 축소가 없으면 평균으로 되돌아가 첫 달부터 멀어진다
 
 
 def test_forecast_intervals():

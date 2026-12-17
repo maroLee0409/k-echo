@@ -51,7 +51,7 @@ def months(start, n):
 def synth_db(strength=1.0):
     """SPEC 변수 8개, 2000-01~2024-12, vintage 2025-01-01. us_cpi 2010-05는 비워 둔다.
     도구 us_mps = strength·(us_rate 충격) + 잡음, 3달에 1번 0, 2000-01~2022-12에만 있다(끝 24개월 없음).
-    kappa us_mps_kappa = 0.08 (2022-12). 사건 연구 자료는 test_events.synth_daily(noise=0.3)(일별 kappa ev_us_mp_kappa = 0.1)."""
+    kappa us_mps_kappa = 0.08 (2022-12). 사건 연구 데이터는 test_events.synth_daily(noise=0.3)(일별 kappa ev_us_mp_kappa = 0.1)."""
     rng = np.random.default_rng(0)
     T = 300
     e = rng.standard_normal((T, 8))
@@ -67,7 +67,7 @@ def synth_db(strength=1.0):
     z[2::3] = 0.0
     store(con, "us_mps", {p: float(x) for p, x in zip(months("2000-01", 276), z)}, "2025-01-01")
     store(con, "us_mps_kappa", {"2022-12": 0.08}, "2025-01-01")
-    for s in ("kr_loan_hh", "kr_loan_firm"):                             # 월간 국지투영의 us_mp 유형이 available이 되게
+    for s in ("kr_loan_hh", "kr_loan_firm"):                             # 월간 국소투영의 us_mp 유형이 available이 되게
         store(con, s, {p: float(x) for p, x in zip(months("2000-01", T), 3 + rng.standard_normal(T).cumsum() / 10)}, "2025-01-01")
     for s, o in synth_daily(noise=0.3).items():
         if s not in events.DERIVED:                                      # 파생은 load가 원료에서 만든다
@@ -75,7 +75,7 @@ def synth_db(strength=1.0):
     return con
 
 
-NO_TEXTS = os.path.join(tempfile.mkdtemp(prefix="kecho_texts_"), "none")   # 없는 글 폴더: 실제 data/texts를 읽지 않는다
+NO_TEXTS = os.path.join(tempfile.mkdtemp(prefix="kecho_texts_"), "none")   # 없는 텍스트 폴더: 실제 data/texts를 읽지 않는다
 os.environ["KECHO_TEXTS"] = NO_TEXTS
 ART = build(synth_db())
 
@@ -105,7 +105,7 @@ def synth_var(T=3000):
 
 
 SPEC3 = dict(SPEC, variables=["a", "b", "c"], shock="b", boot_reps=200)
-KAPPA3 = 0.3  # 합성 사례의 발표 창 통과율. 0.25/0.3·0.8 ≠ 0.25/B[1,1]이라 옛 정규화와 구별된다
+KAPPA3 = 0.3  # 합성 사례의 발표 윈도우 통과율. 0.25/0.3·0.8 ≠ 0.25/B[1,1]이라 옛 정규화와 구별된다
 
 
 def test_synthetic_recovery():
@@ -307,7 +307,7 @@ def test_determinism():
     assert f["event_study"]["normalization"] == {"kappa": 0.2, "shock_size": 0.25}
     assert {k: v for k, v in f.items() if not k.startswith("event_stud") and k not in ("version", "data_asof", "monthly_lp")} == \
         {k: v for k, v in e.items() if not k.startswith("event_stud") and k not in ("version", "data_asof", "monthly_lp")}
-    assert no_raw(f) == no_raw(e) and f["monthly_lp"] != e["monthly_lp"]     # 일별 kappa는 월간 국지투영의 raw 비교만 바꾼다
+    assert no_raw(f) == no_raw(e) and f["monthly_lp"] != e["monthly_lp"]     # 일별 kappa는 월간 국소투영의 raw 비교만 바꾼다
     for blk_e, blk_d in ((e, d), (e["pre2020"], d["pre2020"]), (e["with_crisis"], d["with_crisis"])):
         for v in SPEC["variables"]:                                      # kappa는 고정 상수: 점추정·구간 모두 0.08/0.2배
             for k in ("mean", "lo68", "hi68", "lo90", "hi90"):
@@ -331,10 +331,10 @@ def test_monthly_unchanged():
     types = ART["event_studies"]["types"]                               # 합성 DB에는 사건 계열이 FOMC뿐: 나머지는 이유와 함께
     assert types["us_mp"]["available"] and all(not types[t]["available"] and types[t]["reason"] for t in list(types)[1:])
     mp = events.apply(raw, events.review(synth_db()))[0]
-    mlp = lp.block(mp, lp.load(synth_db(), "2025-01-01"), SPEC, kd)       # 월간 국지투영: 같은 입력으로 다시 부른 것
+    mlp = lp.block(mp, lp.load(synth_db(), "2025-01-01"), SPEC, kd)       # 월간 국소투영: 같은 입력으로 다시 부른 것
     assert ART["monthly_lp"] == mlp and mlp["types"]["us_mp"]["available"]
     ech = echo.block(mp, lp.load(synth_db(), "2025-01-01"), echo.load(synth_db(), "2025-01-01"))   # 같은 입력으로 다시 부른 것
-    embed.attach(ech)                                                     # 8단계: 글 폴더가 없으면 tx·doc·lead·text가 모두 None
+    embed.attach(ech)                                                     # 8단계: 텍스트 폴더가 없으면 tx·doc·lead·text가 모두 None
     ech["big"] = big.block(ech, mp)                                       # 7단계: 빌드와 같은 순서로 big을 붙인다(사건마다 "b"도)
     assert ART["echo"] == ech
     assert not mlp["types"]["energy"]["available"] and "ev_energy" in mlp["types"]["energy"]["reason"]   # 합성 DB에 OPEC 계열과 월간 물가 시리즈가 없다
@@ -359,10 +359,10 @@ def test_bvar_baseline():
 
 def test_daily_inputs():
     """사건 연구 원자료(일별 시리즈, 발표별 서프라이즈)의 개정은 version·event_study만 바꾼다. version은 결과에 안 쓰인
-    일별 값(어느 창의 끝도 아닌 날)까지 덮는다. 기준 시점을 되돌리면 원래 파일."""
+    일별 값(어느 윈도우의 끝도 아닌 날)까지 덮는다. 기준 시점을 되돌리면 원래 파일."""
     con = synth_db()
     fx = synth_daily(noise=0.3)["kr_fx_d"]
-    post = min(p for p in fx if p > ANN[10])                             # ANN[10] 다음 첫 영업일 = k=1 창의 끝
+    post = min(p for p in fx if p > ANN[10])                             # ANN[10] 다음 첫 영업일 = k=1 윈도우의 끝
     cal = sorted(fx)
     i = cal.index(post)
     assert cal[i + 6] < ANN[11] and cal[i + 6] not in [cal[i + k - 1] for k in events.HORIZONS]
@@ -421,7 +421,7 @@ def test_review_build():
         for o, r in a["event_study"][irf].items():
             assert {k: us[name][o][k] for k in ("mean", "se", "n", "r2")} == r != ART["event_study"][irf][o], (name, o)
     keep = lambda x: {k: v for k, v in x.items() if k not in ("version", "event_study", "event_studies", "monthly_lp", "echo")}  # noqa: E731
-    assert keep(a) == keep(ART) and no_raw(a) == no_raw(ART)             # 사건 기각은 월간 국지투영의 raw 비교만 바꾼다
+    assert keep(a) == keep(ART) and no_raw(a) == no_raw(ART)             # 사건 기각은 월간 국소투영의 raw 비교만 바꾼다
     assert ANN[20] in [x["date"] for x in ART["echo"]["types"]["us_mp"]["events"]]   # 기각한 사건은 echo의 사건에서도 빠진다
     assert ANN[20] not in [x["date"] for x in a["echo"]["types"]["us_mp"]["events"]] and a["echo"]["types"]["us_mp"]["n"] == ART["echo"]["types"]["us_mp"]["n"] - 1
     con.execute("UPDATE event SET status = 'approved' WHERE category = 'us_mp'")     # 이미 사건일인 승인: 영향 없음
@@ -431,14 +431,14 @@ def test_review_build():
 
 
 def test_echo_inputs():
-    """echo 블록: 합성 DB에는 FOMC 사건뿐이고 분기 자료가 없다. 분기 원자료(kr_gdp)가 생기면 version과 echo의 분기 기록만 바뀐다."""
+    """echo 블록: 합성 DB에는 FOMC 사건뿐이고 분기 데이터가 없다. 분기 원자료(kr_gdp)가 생기면 version과 echo의 분기 기록만 바뀐다."""
     e = ART["echo"]
     assert ART["schema"] == 11 and list(e["types"]) == list(echo.TYPES) and e["now"]["date"] == max(events.load(synth_db(), "2025-01-01")["kr_fx_d"])
     us = e["types"]["us_mp"]
     assert us["n"] > 100 and us["skipped"] > 0 and all(not e["types"][t]["events"] for t in echo.TYPES if t != "us_mp")
     assert all(x["q"] == {"kr_gdp": [None] * 4} for x in us["events"])
     assert e["check"]["us_mp"]["available"] and not e["check"]["eu_mp"]["available"]
-    g = e["big"]                                                       # 7단계: 큰 움직임 블록(이웃 사건마다 "b"도 붙는다)
+    g = e["big"]                                                       # 7단계: 큰 폭 변동 블록(사건마다 "b"도 붙는다)
     assert list(g["check"]) == ["regime", "both"] and list(g["check"]["regime"]) == list(big.SERIES) and g["hs"] == [1, 5]
     assert all(list(x["b"]) == list(big.SERIES) for x in us["events"]) and list(g["now"]) == list(big.SERIES)
     assert echo.meta(e)["big"] == g
@@ -447,14 +447,14 @@ def test_echo_inputs():
     b = build(con)
     gone = ("version", "data_asof", "echo")
     assert b["version"] != ART["version"] and {k: v for k, v in b.items() if k not in gone} == {k: v for k, v in ART.items() if k not in gone}
-    ev = [x for x in b["echo"]["types"]["us_mp"]["events"] if "2001-06" <= x["date"] < "2023-01"]   # 분기 자료가 앞뒤로 닿는 사건
+    ev = [x for x in b["echo"]["types"]["us_mp"]["events"] if "2001-06" <= x["date"] < "2023-01"]   # 분기 데이터가 앞뒤로 닿는 사건
     assert len(ev) > 100 and all(np.allclose(x["q"]["kr_gdp"], [0.5, 1.0, 1.5, 2.5], atol=1e-5) for x in ev)       # 100·ln 변화 = 0.5·(j + 1)
     assert [{**x, "q": None} for x in b["echo"]["types"]["us_mp"]["events"]] == [{**x, "q": None} for x in us["events"]]
     assert dumps(build(con, "2025-01-01")) == dumps(ART)
 
 
 def write_texts(folder, dates, suffix=""):
-    """글 폴더에 doc 테이블(계약 2.1)과 주 모델 임베딩 파일(계약 3.2)을 us_mp의 dates로 만든다. 벡터는 무작위 4차원(정규화)."""
+    """텍스트 폴더에 doc 테이블(계약 2.1)과 주 모델 임베딩 파일(계약 3.2)을 us_mp의 dates로 만든다. 벡터는 무작위 4차원(정규화)."""
     os.makedirs(folder, exist_ok=True)
     con = sqlite3.connect(os.path.join(folder, "texts.sqlite"))
     con.execute("DROP TABLE IF EXISTS doc")
@@ -472,8 +472,8 @@ def write_texts(folder, dates, suffix=""):
 
 
 def test_text_neighbors():
-    """글 폴더가 없으면 글 이웃은 모두 None. 임시 글 폴더(KECHO_TEXTS)에 doc DB와 npz를 두면 사건에 tx·doc·lead가 붙고, big에 text 기준이 생기고,
-    version이 달라진다. 글이 바뀌어도 version이 달라진다."""
+    """텍스트 폴더가 없으면 텍스트 기반 유사 사건은 모두 None. 임시 텍스트 폴더(KECHO_TEXTS)에 doc DB와 npz를 두면 사건에 tx·doc·lead가 붙고, big에 text 기준이 생기고,
+    version이 달라진다. 텍스트가 바뀌어도 version이 달라진다."""
     e = ART["echo"]
     assert e["text"] is None and echo.meta(e)["text"] is None
     assert all(x["tx"] is None and x["doc"] is None and x["lead"] is None for t in e["types"].values() for x in t["events"])
@@ -503,7 +503,7 @@ def test_text_neighbors():
     assert x["big"]["crits"] == ["regime", "both", "text"] and list(x["big"]["check"]) == ["regime", "both", "text"]
     r = echo.search(x, "us_mp", dates[-1], criterion="text", gap_days=echo.GAP["daily"])
     assert r["criterion"] == "text" and r["n_candidates"] == last["n"] and [n["date"] for n in r["neighbors"]] == [d for d, _ in last["nb"]][:echo.K]
-    assert a["version"] != ART["version"] and b["version"] != a["version"]           # 글이 생기면, 글이 바뀌면 version이 달라진다
+    assert a["version"] != ART["version"] and b["version"] != a["version"]           # 텍스트가 생기면, 텍스트가 바뀌면 version이 달라진다
     assert a["schema"] == 11 and json.loads(dumps(a))["echo"]["text"]["model"] == embed.MAIN        # JSON으로 쓸 수 있다
 
 
@@ -512,7 +512,7 @@ def test_instrument_exclude():
     con = synth_db()
     store(con, "us_mps", {"2020-03": 50.0, "2020-06": 50.0, "2020-12": 50.0}, "2025-02-01")
     a = build(con)                                                       # 2020 구간은 VAR 모든 블록에서 제외
-    gone = dict(data_asof=None, version=None, monthly_lp=None)           # 월간 국지투영은 구간 밖 행의 시차 통제로 이 달들을 쓴다(version도 그 원자료를 해시한다)
+    gone = dict(data_asof=None, version=None, monthly_lp=None)           # 월간 국소투영은 구간 밖 행의 시차 통제로 이 달들을 쓴다(version도 그 원자료를 해시한다)
     assert a["data_asof"] == "2025-02-01" and dict(a, **gone) == dict(ART, **gone) and a["monthly_lp"] != ART["monthly_lp"]
     store(con, "us_mps", {"2008-07": 50.0, "2009-01": 50.0, "2009-06": 50.0}, "2025-03-01")
     b = build(con)                                                       # 위기 구간: 주·pre2020은 그대로, with_crisis만 바뀜
@@ -568,7 +568,7 @@ def test_no_instrument():
     con = synth_db()
     con.execute("DELETE FROM observation WHERE series_id = 'us_mps_kappa'")
     assert "us_mps_kappa" in raises(build, con)
-    for s in ("ev_us_mp", "ev_us_mp_kappa", "kr_rate10_d"):              # 사건 연구 자료도 없으면 실패
+    for s in ("ev_us_mp", "ev_us_mp_kappa", "kr_rate10_d"):              # 사건 연구 데이터도 없으면 실패
         con = synth_db()
         con.execute("DELETE FROM observation WHERE series_id = ?", (s,))
         assert s in raises(build, con)

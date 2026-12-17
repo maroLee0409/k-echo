@@ -1,9 +1,9 @@
 """공식 출처(연준·ECB·일본은행·한국은행 RSS, 미 연방관보 API)의 날짜 있는 제목·링크 → SQLite event (추가 전용). DESIGN.md §9 단계 2 "이슈 수집과 타임라인".
-뉴스 기사는 받지 않는다(GDELT 수집은 뺐다. DB에 남은 gdelt 행은 지우지 않고 RETIRED로 응답에서 뺀다).
+뉴스 기사는 내려받지 않는다(GDELT 수집은 뺐다. DB에 남은 gdelt 행은 지우지 않고 RETIRED로 응답에서 뺀다).
 
 실행: cd backend && .venv/bin/python -B -m kecho.issues
 DB: 환경변수 KECHO_DB, 없으면 <저장소>/data/kecho.sqlite
-제목과 링크만 저장한다. 기사 본문은 받지도 저장하지도 않는다. RSS description은 메모리에서 분석(kecho.news)에만 쓰고 버린다.
+제목과 링크만 저장한다. 기사 본문은 내려받지도 저장하지도 않는다. RSS description은 메모리에서 분석(kecho.news)에만 쓰고 버린다.
 분석 결과는 event_analysis(이슈마다 1행)에. 수집할 때마다 분석이 없는 기존 행도 채운다(analyse_missing, 제목만).
 지도 위치: 중앙은행은 늘 출처 소재지, 연방관보(TARGETED)는 제목에 나온 미국 아닌 나라가 정확히 하나일 때 그 나라(없거나 둘 이상이면 미국).
 수집할 때마다 옛 규칙으로 저장된 행도 고친다(fix_places).
@@ -47,7 +47,7 @@ NOT_DECISION = {
 }
 
 # 이름: (category, country, 위도, 경도, 주소). 좌표는 출처 기관이 있는 도시(지도용 근사).
-# 넣지 않은 뉴스(뉴스 기사는 받지 않는다): 연합뉴스(RSS는 개인·비상업 용도만, 피드에 "AI 학습 및 활용 금지", 허가 없는 전자적 저장 금지),
+# 넣지 않은 뉴스(뉴스 기사는 내려받지 않는다): 연합뉴스(RSS는 개인·비상업 용도만, 피드에 "AI 학습 및 활용 금지", 허가 없는 전자적 저장 금지),
 # 한국경제(이용약관 제19조: 사전 서면 허가 없는 자동 수집 금지), 정책브리핑(korea.kr: 2026-07-01 RSS 제공 중단,
 # 사유 "콘텐츠 저작권 등 권리 보호에 따른 제공방식 변경", https://www.korea.kr/etc/noticeView.do?newsId=132038885).
 FEDREG_URL = "https://www.federalregister.gov/api/v1/documents.json"
@@ -59,7 +59,7 @@ SOURCES = {
             "https://www.bok.or.kr/portal/bbs/P0000559/news.rss?menuNo=200690"),  # 보도자료(통화정책)
     "fedreg": ("trade", "US", 38.9072, -77.0369, FEDREG_URL),
 }
-RETIRED = {"yna", "gdelt"}   # 더 받지 않는 출처(연합뉴스, GDELT 뉴스). DB에 남은 행은 events()가 기본으로 뺀다(include_retired=True면 넣는다)
+RETIRED = {"yna", "gdelt"}   # 더 내려받지 않는 출처(연합뉴스, GDELT 뉴스). DB에 남은 행은 events()가 기본으로 뺀다(include_retired=True면 넣는다)
 
 # 연방관보: 요청 2번(관세를 언급한 대통령 문서, 무역대표부 문서), 각각 최신 100건.
 FEDREG_QUERIES = [
@@ -279,7 +279,7 @@ def fix_places(con):
 
 def save_analysis(con, rows, analysed):
     """rows [(id, source, published, title, 분석)]를 event_analysis에 넣는다. 이미 있는 id는 그대로 둔다
-    (트랜잭션은 호출한 쪽). cluster 열에는 자기 id를 넣는다(묶음은 쓰지 않는다)."""
+    (트랜잭션은 호출한 쪽). cluster 열에는 자기 id를 넣는다(군집은 쓰지 않는다)."""
     con.execute(ANALYSIS_SCHEMA)
     rows = list({r[0]: r for r in rows}.values())
     con.executemany("INSERT INTO event_analysis VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
@@ -401,7 +401,7 @@ def collected(con):
 
 
 def collect_once(con, get=fetch):
-    """분석이 없는 기존 행을 채우고(analyse_missing), 공식 출처 행의 지도 위치를 지금 규칙으로 맞추고(fix_places) 모든 출처를 1번씩 받아 저장하고 event_run에 기록.
+    """분석이 없는 기존 행을 채우고(analyse_missing), 공식 출처 행의 지도 위치를 지금 규칙으로 맞추고(fix_places) 모든 출처를 1번씩 내려받아 저장하고 event_run에 기록.
     → 출처마다 {source, fetched, new, decisions, skipped, latest, error} 목록. 실패한 출처는 수가 0, latest None,
     error는 "예외 이름: 메시지"(주소의 쿼리는 뺀다)."""
     con.execute(SCHEMA)

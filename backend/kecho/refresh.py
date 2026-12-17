@@ -46,7 +46,7 @@ def market(con):
 
 
 def tick(lock, market_due):
-    """1회: 잠금을 바로 잡으면 이슈 수집, market_due면 시장 자료 갱신. 예외는 삼킨다.
+    """1회: 잠금을 바로 잡으면 이슈 수집, market_due면 시장 데이터 갱신. 예외는 삼킨다.
     → 이슈 수집을 했는가."""
     ran, started = False, now()
     if lock.acquire(blocking=False):

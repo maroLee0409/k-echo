@@ -35,8 +35,8 @@ CREATE TABLE IF NOT EXISTS observation (
 FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
 FRED_CYCLE = {"M": (7, ""), "D": (10, "2000-01-01")}  # 코드 'ID[/주기]'의 주기(없으면 M) → (기간 자릿수, 첫 날짜)
 
-# ponytail: 매번 처음부터 ECOS_PAGE행씩 순서대로 전부 다시 받는다(일별 시리즈 하나에 약 7회 요청).
-# 느려지거나 요청 한도에 걸리면 DB의 마지막 기간 이후만 받도록 바꾼다.
+# ponytail: 매번 처음부터 ECOS_PAGE행씩 순서대로 전부 다시 내려받는다(일별 시리즈 하나에 약 7회 요청).
+# 느려지거나 요청 한도에 걸리면 DB의 마지막 기간 이후만 내려받도록 바꾼다.
 ECOS_URL = ("https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/{first}/{last}/"
             "{stat}/{cycle}/{start}/{end}/{items}")
 ECOS_PAGE = 1000                                  # 요청 1회의 최대 행 수
@@ -90,7 +90,7 @@ def fetch_fred(code):
 
 
 def ecos_rows(get):
-    """get(첫 행, 끝 행) → StatisticSearch 응답. ECOS_PAGE행씩 list_total_count까지 받아 행 목록으로 잇는다.
+    """get(첫 행, 끝 행) → StatisticSearch 응답. ECOS_PAGE행씩 list_total_count까지 내려받아 행 목록으로 잇는다.
     RESULT 응답(오류·데이터 없음), 페이지마다 다른 전체 행 수, 이어 붙인 행 수 ≠ 전체 행 수는 예외."""
     rows, total, first = [], None, 1
     while total is None or first <= total:
@@ -175,9 +175,9 @@ def fetch_mps(code, log=None):
     '시트/y열~x열' → {마지막 발표 달: 기울기}(parse_kappa, log가 있으면 n·R²를 log로).
 
     갱신: https://www.frbsf.org/research-and-insights/data-and-indicators/monetary-policy-surprises/ 에서
-    새 파일을 받아 MPS_FILE 자리의 파일을 바꿔 넣고, series.py의 us_mps·us_mps_kappa·us_mps_fomc 코드에서 시트 이름
+    새 파일을 내려받아 MPS_FILE 자리의 파일을 바꿔 넣고, series.py의 us_mps·us_mps_kappa·us_mps_fomc 코드에서 시트 이름
     ('Monthly (update 2023)', 'FOMC (update 2023)')을 새 파일의 시트 이름으로 바꾼 뒤 수집을 돌린다.
-    달라진 값·새 달만 새 vintage로 쌓이고 옛 값은 남는다.
+    달라진 값·새 달만 새 vintage로 저장되고 옛 값은 남는다.
     """
     import pandas as pd  # 여기서만: FRED·ECOS 수집은 pandas 없는 Python에서도 돈다
     sheet, col = code.rsplit("/", 1)
@@ -195,8 +195,8 @@ NO_KEY = "ECOS_API_KEY 미설정"
 
 
 def refresh(con, ids=None, log=None):
-    """ids(기본: SERIES 전체)를 받아 저장하고 시리즈마다 {"id", "fetched"(받은 관측 수), "new"(새로 넣은 행 수),
-    "last"(받은 최신 기간), "error"(성공이면 None)}를 ids 순서로 돌려준다. 한 시리즈의 실패(키 없음 = NO_KEY,
+    """ids(기본: SERIES 전체)를 내려받아 저장하고 시리즈마다 {"id", "fetched"(내려받은 관측 수), "new"(새로 넣은 행 수),
+    "last"(내려받은 최신 기간), "error"(성공이면 None)}를 ids 순서로 돌려준다. 한 시리즈의 실패(키 없음 = NO_KEY,
     없는 id 포함)는 그 dict의 error에만 남고 예외를 올리지 않는다. error엔 URL·키가 없다. 출력하지 않는다
     (log를 주면 kappa 회귀 요약만 log로)."""
     con.execute(SCHEMA)
@@ -238,7 +238,7 @@ def main(argv=()):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     con = sqlite3.connect(path)
     ok = True
-    for sid in ids:  # 한 시리즈씩: 받는 대로 한 줄 출력
+    for sid in ids:  # 한 시리즈씩: 내려받는 대로 한 줄 출력
         r = refresh(con, [sid], print)[0]
         if r["error"] == NO_KEY:
             print("%-12s 건너뜀: %s" % (sid, NO_KEY))

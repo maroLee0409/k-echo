@@ -50,14 +50,14 @@ SOURCE_KEYS = ["source", "fetched", "new", "decisions", "skipped", "latest", "er
 
 TMP = tempfile.mkdtemp(prefix="kecho_api_")
 DB = os.path.join(TMP, "kecho.sqlite")
-os.environ["KECHO_TEXTS"] = os.path.join(TMP, "texts")   # 없는 폴더: 합성 아티팩트에는 글 이웃이 없다(실제 data/texts를 읽지 않는다)
+os.environ["KECHO_TEXTS"] = os.path.join(TMP, "texts")   # 없는 폴더: 합성 아티팩트에는 텍스트 기반 유사 사건이 없다(실제 data/texts를 읽지 않는다)
 MODELS = os.path.join(TMP, "models")
 OPEN = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # 프록시 설정을 무시하고 직접 localhost로
 ENDPOINTS = (("/api/meta", {}), ("/api/series/us_ip", {}), ("/api/simulate", {"shock_bp": 25}), ("/api/validation", {}),
              ("/api/event-studies", {}), ("/api/monthly-lp", {}), ("/api/indicators", {}),
              ("/api/echo/meta", {}), ("/api/echo", {"type": "us_mp", "date": "now"}))
 B, OLD, V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, T = ("b" * 12, "a" * 12, "c" * 12, "d" * 12, "e" * 12, "f" * 11 + "0", "f" * 11 + "1", "f" * 11 + "2",
-                                                 "f" * 11 + "3", "f" * 11 + "4", "f" * 11 + "5", "f" * 11 + "6", "9" * 12)  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과 변수 4개), 4(monthly_lp 이전), 5(BVAR 이전), 6(새 묶음 이전), 7(echo 이전), 8(big 이전), 9(글 이웃 이전), 10(아무 날 모형 이전), T(마지막 FOMC에 글 이웃을 단 아티팩트)
+                                                 "f" * 11 + "3", "f" * 11 + "4", "f" * 11 + "5", "f" * 11 + "6", "9" * 12)  # 두 번째 아티팩트, schema 없는 옛 형식, schema 1(사건 연구 이전), 2(event_studies 이전), 3(결과변수 4개), 4(monthly_lp 이전), 5(BVAR 이전), 6(새 분류 체계 이전), 7(echo 이전), 8(big 이전), 9(텍스트 기반 유사 사건 이전), 10(전체 관측일 모형 이전), T(마지막 FOMC에 텍스트 기반 유사 사건을 단 아티팩트)
 # 합성 이슈 (출처, 하위유형, 제목, 게재 시각). kind는 issues.classify가 정한다. 최신순 = BOK, FED, ROBOT, ECB, TRQ
 BOK, FED, ROBOT, ECB, TRQ = EVENTS = [
     ("bok", "", "통화정책방향 관련 총재 기자간담회", "2026-11-02T01:00:00Z"),                         # other
@@ -76,7 +76,7 @@ def months(start, n):
 
 
 def synth():
-    """test_model.synth_db와 같은 합성 자료(파일 DB, 사건 연구 자료 포함)와 표시용 us_ffr(1999-01~, 2024-12는 다음
+    """test_model.synth_db와 같은 합성 데이터(파일 DB, 사건 연구 데이터 포함)와 표시용 us_ffr(1999-01~, 2024-12는 다음
     vintage에 개정). kr_base는 넣지 않는다(DB에 없는 카탈로그 시리즈). → (원자료 {시리즈: {기간: 값}}, 아티팩트)."""
     rng = np.random.default_rng(0)
     T = 300
@@ -92,7 +92,7 @@ def synth():
     z[2::3] = 0.0
     raw["us_mps"] = {p: float(x) for p, x in zip(months("2000-01", 276), z)}
     raw["us_mps_kappa"] = {"2022-12": 0.08}
-    for s in ("kr_loan_hh", "kr_loan_firm"):                     # 월간 국지투영의 us_mp 유형이 available이 되게
+    for s in ("kr_loan_hh", "kr_loan_firm"):                     # 월간 국소투영의 us_mp 유형이 available이 되게
         raw[s] = {p: 3 + float(x) for p, x in zip(months("2000-01", T), rng.standard_normal(T).cumsum() / 10)}
     raw["us_ffr"] = {p: 1.0 + i / 100 for i, p in enumerate(months("1999-01", 312))}
     raw.update(synth_daily(noise=0.3))
@@ -119,7 +119,7 @@ save(ART, MODELS)
 with open(os.path.join(MODELS, ART["version"] + ".json"), encoding="utf-8") as f:
     A = json.load(f)  # API가 읽는 것과 같은 dict
 ART_B = dict(A, version=B, data_asof="2099-01-01", irf={v: {k: [2 * x for x in r[k]] for k in r} for v, r in A["irf"].items()})
-TXT = copy.deepcopy(dict(A, version=T))                    # 마지막 FOMC(질의일)에만 글 이웃·문서를 손으로 단다. 이웃은 45일 넘게 앞선 사건 12개
+TXT = copy.deepcopy(dict(A, version=T))                    # 마지막 FOMC(기준일)에만 텍스트 기반 유사 사건·문서를 수작업으로 단다. 유사 사건은 45일 넘게 앞선 사건 12개
 _ev = TXT["echo"]["types"]["us_mp"]["events"]
 _past = [x["date"] for x in _ev if x["date"] < (Date.fromisoformat(_ev[-1]["date"]) - timedelta(days=45)).isoformat()]
 _ev[-1]["tx"] = {"n": len(_past), "nb": [[d, round(0.9 - 0.01 * r, 6)] for r, d in enumerate(_past[::-1][:12])]}
@@ -240,7 +240,7 @@ def test_series():
 
 
 def test_indicators():
-    """INDICATORS의 묶음·지표 순서, DB에 있는 지표는 최신 vintage 원자료, 파생(스프레드)은 원료에서 계산, 아직 없는 지표는 n 0으로 싣는다."""
+    """INDICATORS의 분류·지표 순서, DB에 있는 지표는 최신 vintage 원자료, 파생(스프레드)은 원료에서 계산, 아직 없는 지표는 n 0으로 수록한다."""
     code, r = get("/api/indicators")
     assert code == 200 and list(r) == ["groups", "indicators"], (code, r)
     assert r["groups"] == A["event_studies"]["groups"] and list(r["groups"]) == ["market", "household", "firm", "government", "people"]
@@ -335,7 +335,7 @@ def test_event_studies():
             assert list(x) == ["mean", "se", "lo68", "hi68", "lo90", "hi90", "n", "r2"]
             assert {k: x[k] for k in ("mean", "se", "n", "r2")} == A["event_study"][blk][o], (name, o)
     assert all(r["types"][t]["available"] is False and r["types"][t]["reason"] for t in list(r["types"])[1:])
-    assert list(u["oos"]) == ["min_train", "note", "cells"] and u["oos"]["min_train"] == 30 and u["oos"]["note"] is None   # size 유형: 표본 밖 검증
+    assert list(u["oos"]) == ["min_train", "note", "cells"] and u["oos"]["min_train"] == 30 and u["oos"]["note"] is None   # size 유형: 표본 외 검증
     assert list(u["oos"]["cells"]) == OUTCOMES and list(u["stability"]) == ["cut", "cells"] and u["stability"]["cut"] == SPEC["split"]
     assert list(u["stability"]["cells"]) == OUTCOMES
     for o in OUTCOMES:
@@ -357,7 +357,7 @@ def test_monthly_lp():
     assert u["available"] is True and u["target"] == "us_rate" and u["cells"] == 20 and [v["id"] for v in u["variants"]] == ["raw"]
     assert list(u["main"]) == ["us_rate", "kr_rate", "kr_loan_hh", "kr_loan_firm", "kr_spread_aa"]
     assert list(u["main"]["kr_rate"]) == ["mean", "se", "mde", "n", "lo", "hi", "pre_t"] and len(u["main"]["kr_rate"]["mean"]) == 13
-    assert list(u["agents"]) == ["cells", "crit", "main", "note"] and list(u["agents"]["main"]) == ["kr_cons", "kr_cpi"]   # DB에 있는 주체 지표만
+    assert list(u["agents"]) == ["cells", "crit", "main", "note"] and list(u["agents"]["main"]) == ["kr_cons", "kr_cpi"]   # DB에 있는 경제주체 지표만
     assert u["agents"]["cells"] == 10 and u["agents"]["crit"] < u["crit"] and "agents" not in r["types"]["energy"]
     assert r["outcomes"]["kr_ccsi"]["unit"] == "points" and r["outcomes"]["kr_cpi"]["group"] == "people"
     assert get("/api/monthly-lp", version=B) == (200, ART_B["monthly_lp"])
@@ -369,7 +369,7 @@ def test_echo_meta():
     assert code == 200 and m == echo.meta(A["echo"]) and m["big"] == A["echo"]["big"], (code, m)
     assert list(m) == ["k", "ks", "w_size", "look", "vol", "cpi_lag", "gap", "min_past", "features", "horizons", "outcomes", "groups", "types", "now",
                        "check", "limits", "text", "big"]
-    assert m["text"] is None                                               # 합성 DB에는 글 이웃이 없다
+    assert m["text"] is None                                               # 합성 DB에는 텍스트 기반 유사 사건이 없다
     assert m["ks"] == [5, 10, 20] and list(m["features"]) == list(echo.FEATURES) and len(m["limits"]) == 8
     assert list(m["types"]) == list(echo.TYPES) == ["us_mp", "eu_mp", "jp_mp", "kr_mp", "energy", "trade"]
     u = m["types"]["us_mp"]
@@ -398,7 +398,7 @@ def test_echo():
     cut = (Date.fromisoformat(day) - timedelta(days=45)).isoformat()
     assert r["gap_days"] == 45 and r["query"]["daily"] is not None and all(n["date"] < cut for n in r["neighbors"])   # 과거 사건: 45일 넘게 앞선 것만
     assert [n["distance"] for n in r["neighbors"]] == sorted(n["distance"] for n in r["neighbors"])
-    b = r["big"]                                                                    # 큰 움직임: 3 계열 × 2 기간
+    b = r["big"]                                                                    # 큰 폭 변동: 3 계열 × 2 시계
     assert list(b) == ["hs", "q", "win", "cells", "neighbors"] and b["hs"] == [1, 5] and list(b["cells"]) == list(echo.MARKET)
     assert all(len(c) == 2 for c in b["cells"].values()) and len(b["neighbors"]) == 10
     assert all(x is None or (x["thr"] > 0 and len(x["base"]) == 2 and len(x["nb"]) == 2) for c in b["cells"].values() for x in c)
@@ -406,7 +406,7 @@ def test_echo():
     assert code == 200 and r == want("us_mp", "now", 0.03, 5) and len(r["neighbors"]) == 5 and r["gap_days"] == 0   # now는 겹침 걱정이 없다
     assert r["query"] == {"date": A["echo"]["now"]["date"], "now": True, "size": 0.03, "features": r["query"]["features"],
                           "daily": None, "monthly": None, "quarterly": None, "doc": None, "lead": None} and r["criterion"] == "both" and "size" in r["scale"]
-    assert all(n["sim"] is None and n["doc"] is None and n["lead"] is None for n in r["neighbors"])   # 합성 DB에는 글이 없다
+    assert all(n["sim"] is None and n["doc"] is None and n["lead"] is None for n in r["neighbors"])   # 합성 DB에는 텍스트가 없다
     assert all(x["ratio"] is None for c in r["big"]["cells"].values() for x in c if x)   # now는 실제 배수가 없다
     code, r = get("/api/echo", type="us_mp", date="now", k=20)
     assert code == 200 and r["criterion"] == "regime" and r["query"]["size"] is None and "size" not in r["scale"] and len(r["neighbors"]) == 20
@@ -433,7 +433,7 @@ def test_echo():
 
 
 def test_echo_text():
-    """글 기준: 글 이웃(tx)이 있는 사건만. 응답 = echo.search(저장된 블록, 글 기준) + big.view. 글이 없는 사건 404, now와 text 422."""
+    """텍스트 기준: 텍스트 기반 유사 사건(tx)이 있는 사건만. 응답 = echo.search(저장된 블록, 텍스트 기준) + big.view. 텍스트가 없는 사건 404, now와 text 422."""
     ev = TXT["echo"]["types"]["us_mp"]["events"]
     day = ev[-1]["date"]
     res = echo.search(TXT["echo"], "us_mp", day, criterion="text", gap_days=45)
@@ -444,11 +444,11 @@ def test_echo_text():
     assert all(n["d_size"] is None and n["d_regime"] is None for n in r["neighbors"]) and [n["sim"] for n in r["neighbors"]] == sorted((n["sim"] for n in r["neighbors"]), reverse=True)
     assert r["query"]["doc"] == ev[-1]["doc"] and r["query"]["lead"] == "lead text" and all(n["doc"] is None for n in r["neighbors"])
     assert len(get("/api/echo", type="us_mp", date=day, criterion="text", k=5, version=T)[1]["neighbors"]) == 5
-    num = get("/api/echo", type="us_mp", date=day, version=T)[1]                  # 숫자 기준 응답에도 질의 사건의 doc·lead가 실린다
+    num = get("/api/echo", type="us_mp", date=day, version=T)[1]                  # 숫자 기준 응답에도 기준 사건의 doc·lead가 수록된다
     assert num["criterion"] == "both" and num["query"]["doc"] == ev[-1]["doc"] and all(n["sim"] is None for n in num["neighbors"])
-    code, r = get("/api/echo", type="us_mp", date=ev[-2]["date"], criterion="text", version=T)   # 글이 없는 사건
+    code, r = get("/api/echo", type="us_mp", date=ev[-2]["date"], criterion="text", version=T)   # 텍스트가 없는 사건
     assert code == 404 and "텍스트가 없다" in r["detail"], (code, r)
-    assert get("/api/echo", type="us_mp", date=day, criterion="text")[0] == 404          # 글이 없는 아티팩트
+    assert get("/api/echo", type="us_mp", date=day, criterion="text")[0] == 404          # 텍스트가 없는 아티팩트
     code, r = get("/api/echo", type="us_mp", date="now", criterion="text", version=T)
     assert code == 422 and "텍스트 기준" in r["detail"], (code, r)
     code, m = get("/api/echo/meta", version=T)

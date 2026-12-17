@@ -4,7 +4,7 @@
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/06_similar_events/charts.py \
       [--artifact 모형산출물_id]
 기본은 data/models/current. 산출물의 echo 블록과 kecho.echo의 search·backtest·metrics만 쓴다(같은 계산을 다시 짜지 않는다).
-평가는 걸어가며 한다: 질의일보다 gap일 넘게 앞선 사건만 후보. DB와 산출물은 읽기만 한다.
+평가는 워크포워드로 한다: 기준일보다 gap일 넘게 앞선 사건만 후보. DB와 산출물은 읽기만 한다.
 """
 import argparse
 import json
@@ -72,7 +72,7 @@ def ink_on(rgb):
 
 
 def heat(ax, M, cols, center, lim, rows=None, marks=None, fmt="%.2f", fs=8):
-    """칸 색 = 발산(파랑 = center보다 낮음, 빨강 = 높음). 값이 None·NaN이면 흰 칸에 —. 05 그림 도구와 같다."""
+    """셀 색 = 발산(파랑 = center보다 낮음, 빨강 = 높음). 값이 None·NaN이면 흰 셀에 —. 05 그림 도구와 같다."""
     for i in range(len(M)):
         for j in range(len(cols)):
             v = M[i][j]
@@ -163,7 +163,7 @@ def main():
     def cells_of(rows, o, h):
         return [r["cells"][o][str(h)] for r in rows if str(h) in r["cells"].get(o, {})]
 
-    # ================= 1. 사건 창고 =================
+    # ================= 1. 사건 카탈로그 =================
     ns = {t: TT[t]["n"] for t in TY}
     tot = sum(ns.values())
     hi_t, lo_t = max(TY, key=lambda t: ns[t]), min(TY, key=lambda t: ns[t])
@@ -245,7 +245,7 @@ def main():
     NUM["fig2"] = {"dates": len(PD), "now_date": NOW["date"], "in_band": inb, "with_value": nv_n, "features": st2}
     lap(2)
 
-    # ================= 3. 예시 질의의 이웃 =================
+    # ================= 3. 예시 질의의 유사 사건 =================
     qd = TT["us_mp"]["events"][-1]["date"]
     r0 = echo.search(blk, "us_mp", qd, k=K, gap_days=GAPD)   # 그림 3·4가 같이 쓴다
     nc = r0["n_candidates"]
@@ -283,7 +283,7 @@ def main():
                    "neighbors": [{"date": n["date"], "size": n["size"], "distance": n["distance"]} for n in top3]}
     lap(3)
 
-    # ================= 4. 예시 질의 뒤 시장 =================
+    # ================= 4. 예시 질의 후 시장 =================
     def paths(ax, x0, xs, nb, med, act, zero_line):
         X = [x0] + list(xs)
         for p in nb:
@@ -339,10 +339,10 @@ def main():
                    "neighbors": [{"date": n["date"], "size": n["size"], "distance": n["distance"]} for n in nb4]}
     lap(4)
 
-    # ================= 5. 오래된 예시 뒤 주체 지표 =================
+    # ================= 5. 오래된 예시 후 경제주체 지표 =================
     qd5 = max(e["date"] for e in TT["us_mp"]["events"] if e["date"] <= "2022-06-15")
     GAPM = echo.GAP["monthly"]
-    r5 = echo.search(blk, "us_mp", qd5, k=K, gap_days=GAPM)   # 이웃의 12개월 경로가 질의일 전에 끝나게
+    r5 = echo.search(blk, "us_mp", qd5, k=K, gap_days=GAPM)   # 유사 사건의 12개월 경로가 기준일 전에 끝나게
     nb5 = r5["neighbors"]
     PAN = [(o, "monthly", OM[o]) for o in OM] + [(o, "quarterly", OQ[o]) for o in OQ]
     P5, n_in5, n_av5 = {}, 0, 0
@@ -379,7 +379,7 @@ def main():
                    "neighbors": [{"date": n["date"], "size": n["size"], "distance": n["distance"]} for n in nb5]}
     lap(5)
 
-    # ================= 6. 누가 이웃이 되나 =================
+    # ================= 6. 누가 유사 사건이 되나 =================
     CS = ("size", "regime", "both")
     G6, J6, N6 = {}, {}, {}
     for t in TY:
@@ -447,7 +447,7 @@ def main():
     NUM["fig6"] = {"gap_years": G6, "jaccard": J6, "queries": N6, "mean_regime": R6, "mean_size": S6, "types_compared": both_t, "gap_days": GAPD, "min_past": MIN_PAST}
     lap(6)
 
-    # ================= 7, 8. 걸어가며 평가 =================
+    # ================= 7, 8. 워크포워드 평가 =================
     def cell_stat(c, t, o, h):
         rows = bt(t, c)["rows"]
         cs = cells_of(rows, o, h)
@@ -521,9 +521,9 @@ def main():
                                                     for o in MK} for t in TY} for c in CRIT}}
     lap(8)
 
-    # ================= 9. 범위 적중 =================
+    # ================= 9. 범위 포함률 =================
     HM9 = [h for h in (1, 3, 6, 12) if h in HMo]
-    BASE = "kr_base"   # 변화가 0인 달이 대부분이라 경계를 포함해 세면 적중률이 부푼다: 평균·기준선에서 빼고 따로 그린다
+    BASE = "kr_base"   # 변화가 0인 달이 대부분이라 경계를 포함해 세면 포함률이 부푼다: 평균·기준선에서 빼고 따로 그린다
     SH9 = {t: SH[t] + ("" if TT[t]["size"] else "(국면만)") for t in TY}
     LW9 = 0.14 * max(len(s) for s in SH9.values()) + 0.45
 
@@ -538,7 +538,7 @@ def main():
         return [m[key] for t in CV for o in CV[t] if o not in skip for m in CV[t][o].values() if m and m.get(key) is not None]
     md, mm_ = mean(agg(CVd, "cover")), mean(agg(CVm, "cover", (BASE,)))
     qd_, qm_ = mean(agg(CVd, "cover_iqr")), mean(agg(CVm, "cover_iqr", (BASE,)))
-    ex_d, ex_m = mean(agg(CVd, "cover_exp")), mean(agg(CVm, "cover_exp", (BASE,)))   # 같은 분포라면 최소~최대가 담을 기대 비율(칸의 이웃 수로 칸마다 다르다)
+    ex_d, ex_m = mean(agg(CVd, "cover_exp")), mean(agg(CVm, "cover_exp", (BASE,)))   # 같은 분포라면 최소~최대가 담을 기대 비율(조합의 유사 사건 수로 조합마다 다르다)
     EXP = [(ex_d, ex_d / 2), (ex_m, ex_m / 2)]   # 사분위는 inclusive 분위수라 최소~최대 기대의 절반
     title = ("유사 사건 최소~최대 범위가 실현값을 포함한 비율은 시장 일별 평균 %s(유사 사건과 같은 분포라면 약 %s), 경제주체 월간 평균 %s(약 %s)이고, 사분위 범위는 %s(약 %s), %s(약 %s)이다"
              % (pct(md), pct(ex_d), pct(mm_), pct(ex_m), pct(qd_), pct(ex_d / 2), pct(qm_), pct(ex_m / 2)))
@@ -581,7 +581,7 @@ def main():
                    "monthly": {t: {o: {str(h): m and {k_: m.get(k_) for k_ in ("n", "cover", "cover_iqr", "cover_exp")} for h, m in d.items()} for o, d in CVm[t].items()} for t in TY}}
     lap(9)
 
-    # ================= 10. 주체 지표에서 이웃 평균 =================
+    # ================= 10. 경제주체 지표에서 유사 사건 평균 =================
     def pooled(o, h, kind):
         s_nn = s_0 = s_all = n = 0
         for t in TY:

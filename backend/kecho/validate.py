@@ -1,7 +1,7 @@
-"""확장 창 유사 표본 외 평가: 기준 전망(BVAR) vs 무변화(rw)·추세 무변화(rw_drift)·AR(1)·축소하지 않은 VAR. 아티팩트의 validation 블록.
+"""확장 윈도우 유사 표본 외 평가: 기준 전망(BVAR) vs 무변화(rw)·추세 무변화(rw_drift)·AR(1)·축소하지 않은 VAR. 아티팩트의 validation 블록.
 
 원점 E마다 원자료를 E에서 먼저 자르고(보간이 E 뒤 값을 못 쓰게) 같은 스펙·같은 fit으로 다시 적합해
-E+k를 전망하고, 전체 패널(최신 값, 보간값 포함)의 실제값과 비교한다.
+E+k를 전망하고, 전체 패널(최신 값, 보간값 포함)의 실현값과 비교한다.
 """
 import warnings
 
@@ -59,7 +59,7 @@ def at(raw, E, spec):
 
 def dm(e1, e2, k):
     """Diebold–Mariano t값(Harvey–Leybourne–Newbold 보정). e1·e2 = 원점 순서의 예측 오차. d = e1² − e2².
-    음수 = e1 모형이 낫다. 장기 분산 g = γ0 + 2·Σ_{j<k} γj(사각 창)가 0 이하이거나 표본이 모자라면 None."""
+    음수 = e1 모형이 낫다. 장기 분산 g = γ0 + 2·Σ_{j<k} γj(사각 윈도우)가 0 이하이거나 표본이 모자라면 None."""
     d = np.asarray(e1) ** 2 - np.asarray(e2) ** 2
     n = len(d)
     c = d - d.mean() if n else d
@@ -72,7 +72,7 @@ def dm(e1, e2, k):
 
 def scores(fc, actual, keep):
     """fc = {bvar, var, 기준모형, lo68, hi68, lo90, hi90: (원점, k, 변수)}, actual 같은 모양(NaN = 아직 없음),
-    keep (원점, k) = 넣을 대상. → n, 방법별 RMSE, BVAR/그 모형 RMSE 비율, DM t값(없으면 NaN), BVAR 구간의 68%·90% 적중률. 각 (k, 변수)."""
+    keep (원점, k) = 넣을 대상. → n, 방법별 RMSE, BVAR/그 모형 RMSE 비율, DM t값(없으면 NaN), BVAR 구간의 68%·90% 포함률. 각 (k, 변수)."""
     ok = ~np.isnan(actual) & keep[:, :, None]
     n = ok.sum(0)
 
@@ -80,7 +80,7 @@ def scores(fc, actual, keep):
         return np.where(ok, x, 0).sum(0) / n
     err = {m: fc[m] - actual for m in ("bvar", "var") + BENCH}
     rmse = {m: np.sqrt(mean(e ** 2)) for m, e in err.items()}
-    # ponytail: ex_covid는 뺀 달의 원점을 지우고 남은 오차를 이어 붙여 DM을 낸다(빠진 구간 양옆이 이웃으로 취급된다).
+    # ponytail: ex_covid는 뺀 달의 원점을 지우고 남은 오차를 이어 붙여 DM을 낸다(빠진 구간 양옆이 인접한 것으로 취급된다).
     t = {m: np.array([[np.nan if x is None else x for x in (
             dm(err["bvar"][:, j, i][ok[:, j, i]], err[m][:, j, i][ok[:, j, i]], KS[j]) for i in range(actual.shape[2]))]
                       for j in range(actual.shape[1])]) for m in BENCH + ("var",)}
@@ -131,7 +131,7 @@ def evaluate(raw, spec):
         "targets": {"first": str(tgt[0, 0]), "last": str(full.index[-1])},
         "horizons": list(KS),            # k: E+k 전망 = 기준 전망의 h = k − 1. 표의 리스트는 이 순서
         "exclude_targets": EXCLUDE,      # ex_covid 표에서 뺀 대상 달(양끝 포함)
-        "imputed_targets": [list(x) for x in imputed if x[1] >= tgt[0, 0]],  # 실제값 중 보간한 값
+        "imputed_targets": [list(x) for x in imputed if x[1] >= tgt[0, 0]],  # 실현값 중 보간한 값
         "bvar": spec["bvar"],
         "benchmarks": {"rw": "무변화: E 값", "rw_drift": "E 값 + k × (2000-01~E 월평균 변화)",
                        "ar1": "변수별 수준 AR(1), 상수·월 더미 11개, k번 반복",
@@ -154,11 +154,11 @@ def show(val, spec):
         o["first"], o["last"], o["n"], len(o["skipped"]), ", ".join(o["skipped"]) or "-", t["first"], t["last"]))
     b = val["bvar"]
     print("기준 전망 BVAR  시차 %d  lambda %g  tau %g" % (b["lags"], b["lambda"], b["tau"]))
-    print("비교용 VAR 시차(AIC) %s  불안정 원점 %d/%d  보간된 실제값 %s  경고 %s" % (
+    print("비교용 VAR 시차(AIC) %s  불안정 원점 %d/%d  보간된 실현값 %s  경고 %s" % (
         ", ".join("%s:%d" % x for x in val["lag_order"].items()), val["unstable"], o["n"],
         ", ".join("%s %s" % tuple(x) for x in val["imputed_targets"]) or "-", "; ".join(val["warnings"]) or "-"))
     ks, ms = val["horizons"], BENCH + ("var",)
-    print("\n검증(전체 대상): BVAR RMSE(모형 단위), RMSE 비율 BVAR/그 모형(>1 = BVAR이 짐, * = DM |t| ≥ 1.96), 68%·90% 구간 적중률")
+    print("\n검증(전체 대상): BVAR RMSE(모형 단위), RMSE 비율 BVAR/그 모형(>1 = BVAR이 짐, * = DM |t| ≥ 1.96), 68%·90% 구간 포함률")
     for j, k in enumerate(ks):
         print("k=%-2d n %-4d %9s %7s %7s %7s %7s %6s %6s" % (
             k, val["all"][spec["variables"][0]]["n"][j], "RMSE", "/rw", "/drift", "/ar1", "/var", "68%", "90%"))

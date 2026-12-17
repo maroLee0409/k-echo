@@ -1,10 +1,10 @@
-"""미국 통화정책 서프라이즈가 한국 가계·기업·정부·국가 간 지표 12개에 미치는 반응: 분석용 그림 10장과 numbers.json.
+"""미국 통화정책 서프라이즈가 한국 가계·기업·정부·대외 부문 지표 12개에 미치는 반응: 분석용 그림 10장과 numbers.json.
 
 실행(저장소 루트에서, 프로젝트 환경은 건드리지 않는다):
   uv run --no-project --with matplotlib --with pandas --with statsmodels python -B analysis/02_agent_outcomes/charts.py \
       [--artifact 모형산출물_id]
 기본은 data/models/current. 숫자는 kecho.events의 함수(load·review·apply·select·changes·regress·study)로 계산한다.
-DB와 산출물은 읽기만 한다. 미국 통화정책(us_mp) 주 표본 재계산(12개 결과 × 5개 지평의 mean·se·n)이
+DB와 산출물은 읽기만 한다. 미국 통화정책(us_mp) 주 표본 재계산(12개 결과 × 5개 시계의 mean·se·n)이
 산출물과 1e-6 안에서 같지 않으면 비정상 종료한다.
 """
 import argparse
@@ -51,7 +51,7 @@ def sig(m, k):
 
 
 def cell_text(ax, x, y, t, fs=8.5):
-    """t 값을 칸 중앙에. 어두운 칸만 흰 글씨, |t| ≥ 1.645면 굵게 + *."""
+    """t-통계량을 셀 중앙에. 어두운 셀만 흰 글씨, |t| ≥ 1.645면 굵게 + *."""
     rgb = cm((np.clip(t, -LIM, LIM) + LIM) / (2 * LIM))[:3]
     L = 0.2126 * rgb[0] ** 2.2 + 0.7152 * rgb[1] ** 2.2 + 0.0722 * rgb[2] ** 2.2
     s = abs(t) >= CRIT
@@ -75,7 +75,7 @@ def matplotlib_im(cmap):
 
 
 def layout(groups, step=1.0, gap=0.35):
-    """묶음별 항목 수 리스트 → 항목마다 위치(0부터, 묶음 사이에 gap)."""
+    """분류별 항목 수 리스트 → 항목마다 위치(0부터, 분류 사이에 gap)."""
     pos, p = [], 0.0
     for gi, n in enumerate(groups):
         for _ in range(n):
@@ -143,7 +143,7 @@ def main():
     src_id = "자료: K-Echo 모형 산출물 %s. 유형별 원자료 출처는 산출물에 있다" % mid
     unit = lambda o: "%p" if outs[o]["unit"] == "percentage points" else "%"
 
-    # 같은 사건으로 맞춘 비교: y를 target, 사건은 ref의 변화가 있는 것만
+    # 동일 표본 비교: y를 target, 사건은 ref의 변화가 있는 것만
     def same_sample(target, ref):
         res = {"mean": [], "se": [], "n": []}
         for k in HZ:

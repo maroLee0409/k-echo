@@ -6,7 +6,7 @@ import { byGroup, fmtDigits, fmtNum, fmtSigned, oosCounts, oosStar, oosSummary, 
 const Star = ({ why }: { why: string }) => <><span className="mark" aria-hidden="true">*</span><span className="sr-only">({why})</span></>
 const pct = (x: number | null) => (x === null ? '—' : `${fmtNum(x * 100, 0)}%`)
 
-/** 결과 × 지평 표. cell이 null이면 '—'. 행은 경제 주체 묶음별 */
+/** 결과 × 시계 표. cell이 null이면 '—'. 행은 경제주체 분류별 */
 function CheckTable({ id, caption, outcomes, groups, ids, hs, cell }: {
   id: string; caption: ReactNode; outcomes: Record<string, Outcome>; groups?: Groups; ids: string[]; hs: number[]; cell: (o: string, i: number) => ReactNode
 }) {
@@ -36,7 +36,7 @@ function CheckTable({ id, caption, outcomes, groups, ids, hs, cell }: {
   )
 }
 
-/** 유형별 과거 반응의 표본 밖 검증과 기간별 안정성(주 표본 결과). 자료에 없으면 그리지 않는다 */
+/** 유형별 과거 반응의 표본 외 검증과 기간별 안정성(주 표본 결과). 데이터에 없으면 그리지 않는다 */
 export function TypeChecks({ t, outcomes, groups, hs }: { t: TypeStudy; outcomes: Record<string, Outcome>; groups?: Groups; hs: number[] }) {
   const { oos, stability: st } = t
   const oosIds = oos ? Object.keys(outcomes).filter((o) => oos.cells[o]) : []
