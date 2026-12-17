@@ -391,7 +391,7 @@ export const countExcl = (bands: { lo90: number[]; hi90: number[] }[], idx?: num
 // FOMC 서프라이즈의 표준편차(2년물 기준). API가 주지 않아 DESIGN.md §10의 값을 쓴다
 export const TYPICAL_SURPRISE_BP = 4
 
-/** 이 이슈의 유형: type 키가 있으면 그것(null = 연결된 연구 없음), 없는 예전 API는 범주로 찾는다. 연구 목록을 못 받았으면 알 수 없어 undefined */
+/** 이 이슈의 유형: type 키가 있으면 그것(null = 연결된 연구 없음), 없는 예전 API는 범주로 찾는다. 연구 목록을 불러오지 못했으면 알 수 없어 undefined */
 export function typeOfIssue(e: IssueEvent, types: Record<string, { category: string | null }> | undefined): string | null | undefined {
   return e.type !== undefined ? e.type : types ? typeForCategory(types, e.category) : undefined
 }
@@ -496,7 +496,7 @@ export function summarizeCollect(r: CollectResult, label: (source: string) => st
     error: !!x.error,
     text: x.error
       ? `오류: ${x.error}`
-      : `새 ${x.new ?? 0}건${x.decisions ? `(정책 결정 ${x.decisions}건)` : ''} · 받음 ${x.fetched ?? 0}건${x.skipped ? ` · 건너뜀 ${x.skipped}건` : ''}`,
+      : `새 ${x.new ?? 0}건${x.decisions ? `(정책 결정 ${x.decisions}건)` : ''} · 수집 ${x.fetched ?? 0}건${x.skipped ? ` · 건너뜀 ${x.skipped}건` : ''}`,
   }))
   const added = (r.sources ?? []).reduce((n, x) => n + (x.error ? 0 : x.new ?? 0), 0)
   const failed = lines.filter((l) => l.error).length

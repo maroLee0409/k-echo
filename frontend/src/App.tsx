@@ -20,7 +20,7 @@ const META_POLL_MS = 10 * 60e3
 export function App() {
   const [s, setS] = useState<UrlState>(() => parseState(location.search))
   const [meta, setMeta] = useState<Meta | null>(null)
-  const [live, setLive] = useState<Meta['series'] | null>(null) // 10분마다 다시 받은 최신 관측(모형은 그대로)
+  const [live, setLive] = useState<Meta['series'] | null>(null) // 10분마다 다시 불러온 최신 관측(모형은 그대로)
   const [val, setVal] = useState<Validation | null>(null)
   const [series, setSeries] = useState<Record<string, Series> | null>(null)
   const [sim, setSim] = useState<Simulation | null>(null)
@@ -79,9 +79,9 @@ export function App() {
     return () => {
       live = false
     }
-  }, [s.v, retry]) // meta는 일부러 뺀다: v가 바뀌거나 다시 시도할 때만 받는다
+  }, [s.v, retry]) // meta는 일부러 뺀다: v가 바뀌거나 다시 시도할 때만 불러온다
 
-  // 상단 타일만 새로 고친다(meta를 바꾸면 검증·시뮬레이션을 다시 받으므로). 실패는 조용히 넘기고 다음 차례에 다시
+  // 상단 타일만 새로 고친다(meta를 바꾸면 검증·시뮬레이션을 다시 불러오므로). 실패는 조용히 넘기고 다음 차례에 다시
   usePoll(() => { if (meta) fetchMeta(meta.version).then((m) => setLive(m.series), () => {}) }, META_POLL_MS)
   const ser = live ?? meta?.series
   const newest = newestDaily(ser)
@@ -148,7 +148,7 @@ export function App() {
     tabRefs.current[0]?.focus()
   }
 
-  // 일정 탭의 전체 분석 보기 → 이슈 탭의 유형별 과거 반응(열어 둔 상세는 닫는다). 이슈 탭이 데이터를 받아 그린 뒤에 이동한다(IssuesView가 신호를 지운다)
+  // 일정 탭의 전체 분석 보기 → 이슈 탭의 유형별 과거 반응(열어 둔 상세는 닫는다). 이슈 탭이 데이터를 불러와 그린 뒤에 이동한다(IssuesView가 신호를 지운다)
   const [typesJump, setTypesJump] = useState(false)
   useEffect(() => { if (s.tab !== 'issues') setTypesJump(false) }, [s.tab]) // 이슈 탭을 그리지 못한 채 떠나면 신호를 지운다
   const toTypes = (type: string) => {

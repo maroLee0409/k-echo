@@ -18,7 +18,7 @@ export const titleLang = (s: string) => (HANGUL.test(s) ? undefined : 'en')
 
 /**
  * 같은 유형의 과거 한국 시장 반응(주 결과의 첫 시차, 90% 구간). 이슈가 아니라 유형 id와 연구 데이터만 받아서 일정 화면도 쓸 수 있다.
- * type: null = 연결된 연구 없음, undefined = 연구 목록을 받기 전이라 모름
+ * type: null = 연결된 연구 없음, undefined = 연구 목록을 불러오기 전이라 모름
  */
 export function ReactionSummary({ type, data, error, onRetry }: {
   type: string | null | undefined; data: EventStudies | null; error: ApiError | null; onRetry: () => void

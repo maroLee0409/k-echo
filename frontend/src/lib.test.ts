@@ -391,7 +391,7 @@ describe('수집 결과 요약', () => {
     expect(r.added).toBe(2)
     expect(r.failed).toBe(1)
     expect(r.head).toBe('새 이슈 2건, 실패한 출처 1곳')
-    expect(r.lines.map((l) => `${l.label}: ${l.text}`)).toEqual(['미 연준: 새 2건(정책 결정 1건) · 받음 20건', '유럽중앙은행: 오류: timeout', 'boj: 새 0건 · 받음 0건'])
+    expect(r.lines.map((l) => `${l.label}: ${l.text}`)).toEqual(['미 연준: 새 2건(정책 결정 1건) · 수집 20건', '유럽중앙은행: 오류: timeout', 'boj: 새 0건 · 수집 0건'])
     expect(summarizeCollect({ ok: false, sources: [] }, String).head).toBe('새 이슈 0건 (수집기가 실패를 알렸다)')
   })
 })

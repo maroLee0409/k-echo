@@ -228,7 +228,7 @@ def test_classify():
 
 def test_labels():
     """eia는 출처에서 빠졌다(설명 기사뿐). energy는 출처 없이도 유효한 category(시장 기반 유가 사건이 나중에 쓴다).
-    LABELS의 category = kecho.news.CATEGORIES. 연합뉴스(yna)와 GDELT는 받지 않는다: 출처·이름표에 없고 RETIRED에만 남는다.
+    LABELS의 category = kecho.news.CATEGORIES. 연합뉴스(yna)와 GDELT는 수집하지 않는다: 출처·이름표에 없고 RETIRED에만 남는다.
     출처마다 이용 조건 한 문장."""
     assert OFFICIAL == list(issues.DECISION) == ["fed", "ecb", "boj", "bok", "fedreg"]
     assert list(issues.SOURCES) == OFFICIAL
@@ -468,11 +468,11 @@ def test_run_one_failure():
     assert all("?" not in x and "conditions" not in x for x in bad), bad   # 쿼리 문자열은 출력하지 않는다
     got = dict(con.execute("SELECT source, COUNT(*) FROM event GROUP BY source").fetchall())
     assert got == {"fed": 2, "boj": 2, "bok": 2}, got
-    assert "fed    받음   2  신규   2  결정  0  건너뜀 0  최신 2026-11-19T09:00:00Z" in lines, lines
+    assert "fed    수집   2  신규   2  결정  0  건너뜀 0  최신 2026-11-19T09:00:00Z" in lines, lines
     code, lines = quiet(run, con, stub()[0])   # 다 되면 0, 이미 있는 것은 신규 0
     assert code == 0 and not any("실패" in x for x in lines)
-    assert "fed    받음   2  신규   0  결정  0  건너뜀 0  최신 2026-11-19T09:00:00Z" in lines, lines
-    assert any(x.startswith("fedreg 받음   6  신규   3  결정  2  건너뜀 8") for x in lines), lines   # 같은 표본 2번
+    assert "fed    수집   2  신규   0  결정  0  건너뜀 0  최신 2026-11-19T09:00:00Z" in lines, lines
+    assert any(x.startswith("fedreg 수집   6  신규   3  결정  2  건너뜀 8") for x in lines), lines   # 같은 표본 2번
     assert con.execute("SELECT COUNT(*) FROM event WHERE url LIKE '%R1-%' OR url LIKE '%C1-%'").fetchone() == (0,)
     assert con.execute("SELECT published FROM event WHERE source = 'fedreg' AND url LIKE '%2026-22385%'").fetchall() == [
         ("2026-10-28T00:00:00Z",)]   # 서명일, 한 번만

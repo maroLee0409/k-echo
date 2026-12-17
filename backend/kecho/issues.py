@@ -434,7 +434,7 @@ def run(con, get=fetch):
         if r["error"]:
             print("%-6s 실패: %s" % (r["source"], r["error"]))
         else:
-            print("%-6s 받음 %3d  신규 %3d  결정 %2d  건너뜀 %d  최신 %s"
+            print("%-6s 수집 %3d  신규 %3d  결정 %2d  건너뜀 %d  최신 %s"
                   % (r["source"], r["fetched"], r["new"], r["decisions"], r["skipped"], r["latest"]))
     return 0 if all(r["error"] is None for r in results) else 1
 

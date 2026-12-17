@@ -42,7 +42,7 @@ interface Props {
   onJumped: () => void
 }
 
-/** 상세가 가리키는 이슈를 id로 따로 받은 결과(성공이면 event, 실패면 err) */
+/** 상세가 가리키는 이슈를 id로 따로 불러온 결과(성공이면 event, 실패면 err) */
 type Pulled = { id: string; event?: IssueEvent; labels?: Events['labels']; err?: ApiError }
 
 export interface Review {
@@ -54,18 +54,18 @@ export interface Review {
 /** 이슈 탭: 불러오기, 매분 갱신, 연결 안 됨, 검토(낙관적 갱신). 불러온 뒤의 화면은 IssuesView */
 export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }: Props) {
   const [data, setData] = useState<Events | null>(null) // 화면의 목록
-  const [latest, setLatest] = useState<Events | null>(null) // 마지막으로 받은 목록(보일 새 이슈가 있으면 data보다 앞선다)
+  const [latest, setLatest] = useState<Events | null>(null) // 마지막으로 불러온 목록(보일 새 이슈가 있으면 data보다 앞선다)
   const [pollErr, setPollErr] = useState<ApiError | null>(null)
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState<ApiError | null>(null)
   const [studies, setStudies] = useState<EventStudies | null>(null)
   const [studiesErr, setStudiesErr] = useState<ApiError | null>(null)
   const [monthly, setMonthly] = useState<MonthlyLp | null>(null) // 없어도(404 등) 월간 구역만 빠진다
-  const [retry, setRetry] = useState(0) // 처음·지금 수집 뒤·연결 복구: 이슈와 연구를 다시 받는다
-  const [sRetry, setSRetry] = useState(0) // 연구만 다시 받는다(과거 반응의 다시 시도)
+  const [retry, setRetry] = useState(0) // 처음·지금 수집 뒤·연결 복구: 이슈와 연구를 다시 불러온다
+  const [sRetry, setSRetry] = useState(0) // 연구만 다시 불러온다(과거 반응의 다시 시도)
   const [busy, setBusy] = useState<Record<string, boolean>>({})
   const [errs, setErrs] = useState<Record<string, string>>({})
-  const [pulled, setPulled] = useState<Pulled | null>(null) // id로 따로 받은 이슈
+  const [pulled, setPulled] = useState<Pulled | null>(null) // id로 따로 불러온 이슈
 
   // 처음, 다시 시도, '지금 수집' 뒤: 바로 반영
   useEffect(() => {
@@ -85,7 +85,7 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
     return () => ctl.abort()
   }, [retry, sRetry])
 
-  // 매분: 받아 두기만 한다. 실패해도 화면은 그대로 두고 수집 칸에 알린다. 처음부터 못 받았으면 API가 돌아왔는지만 본다
+  // 매분: 불러와 두기만 한다. 실패해도 화면은 그대로 두고 수집 칸에 알린다. 처음부터 불러오지 못했으면 API가 돌아왔는지만 본다
   usePoll(() => {
     setNow(Date.now())
     if (!data) {
@@ -104,7 +104,7 @@ export function IssuesTab({ s, update, toScenario, closeIssue, jump, onJumped }:
     if (data && latest && latest !== data && !fresh) setData(latest)
   }, [data, latest, fresh])
 
-  // 상세가 가리키는 이슈가 받은 목록에 없으면(공유 링크·최근 목록 밖) id로 찾는다
+  // 상세가 가리키는 이슈가 불러온 목록에 없으면(공유 링크·최근 목록 밖) id로 찾는다
   const listed = (d: Events | null) => !!s.issue && !!d?.events.some((e) => e.id === s.issue)
   const lookup = !!s.issue && !!data && !listed(data) && !listed(latest)
   useEffect(() => {
@@ -288,7 +288,7 @@ export function IssuesView({ data, latest, pulled, s, update, toScenario, closeI
     was.current = s.issue
   }, [s.issue])
 
-  // 상세: 이슈 id로 찾는다(화면 목록 → 마지막으로 받은 목록 → id로 받은 것). 갱신으로 목록이 바뀌어도 id가 같으면 그대로
+  // 상세: 이슈 id로 찾는다(화면 목록 → 마지막으로 불러온 목록 → id로 불러온 것). 갱신으로 목록이 바뀌어도 id가 같으면 그대로
   const got = pulled?.id === s.issue ? pulled : null
   const cur = s.issue ? evs.find((e) => e.id === s.issue) ?? latest?.events.find((e) => e.id === s.issue) ?? got?.event : undefined
   useEffect(() => {

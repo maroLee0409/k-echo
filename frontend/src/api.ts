@@ -235,7 +235,7 @@ export const fetchValidation = (version: string) => get<Validation>('validation'
 export const fetchSeries = (id: string, start: string, version: string | null) => get<Series>(`series/${id}`, { start, version })
 export const fetchSimulation = (shock_bp: number, version: string, signal: AbortSignal) =>
   get<Simulation>('simulate', { shock_bp, version }, signal)
-// 최근 limit건을 한 번에 받는다(화면은 목록 그대로 보인다)
+// 최근 limit건을 한 번에 불러온다(화면은 목록 그대로 보인다)
 export const fetchEvents = (limit: number, signal?: AbortSignal) => get<Events>('events', { limit }, signal)
 /** 이슈 한 건. 404 = 모르는 id(한국어 detail) 또는 경로가 아직 없는 예전 API(detail 'Not Found') */
 export const fetchEvent = (id: string, signal?: AbortSignal) =>
