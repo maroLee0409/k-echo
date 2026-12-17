@@ -499,8 +499,8 @@ def main():
     assert G.min() < G[ci, cj], (G.min(), G[ci, cj])
     assert (np.diff(G, axis=0) > 0).all() and tuple(gmin) == (0, 0), (G.round(3).tolist(), gmin)   # λ가 작을수록 작고, 최솟값은 가장 작은 λ·τ 칸
     title = nb(f"더 강하게 축소할수록 RMSE가 낮아진다: 고른 값(λ {kb['lambda']:g}, τ {kb['tau']:g})은 {G[ci, cj]:.3f}, 격자에서 가장 좋은 값은 {G.min():.3f}(λ {LAMS[gmin[0]]:g}, τ {tl(TAUS[gmin[1]])})")
-    sub = (f"왼쪽: λ(Minnesota 축소 강도) × τ(계수 합 축소 강도) 격자의 rw 대비 RMSE 비율, 기하평균(32개 조합, 전체 대상, p = 6). 테두리 = 제품 고정값. "
-           f"사후에 가장 좋은 값으로 바꾸면 표본 외 평가가 오염되므로 고정값을 유지했다. 가운데: 원점마다 주변우도가 가장 큰 조합. 오른쪽: 시차 p. " + sub_b)
+    sub = (f"왼쪽: λ(Minnesota 축소 강도) × τ(계수 합 축소 강도) 격자의 rw 대비 RMSE 비율, 기하평균(32개 조합, 전체 대상, p = 6). 테두리\u00a0=\u00a0제품 고정값. "
+           f"사후에 가장 좋은 값으로 바꾸면 표본 외 평가가 오염되므로 고정값을 유지했다. 가운데: 원점마다 주변우도가 가장 큰 조합. 오른쪽: 시차\u00a0p. " + sub_b)
     fig = frame(11.6, 4.9, title, sub, SRC_B, left=0.95, right=0.3, bottom=0.7, wspace=0.55)
     axs = fig.subplots(1, 3, gridspec_kw={"width_ratios": [1.5, 1.0, 0.7]})
     heat(axs[0], G, [f"τ {tl(t)}" for t in TAUS], 1.0, max(abs(G - 1).max(), 0.01), rows=[f"λ {l:g}" for l in LAMS], fmt="%.3f")
